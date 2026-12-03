@@ -23,6 +23,7 @@ HISTORY = 30       # buckets in the baseline (5 minutes)
 SIGMA = 2.5        # spike = mean + SIGMA * stdev ...
 RATIO = 2.5        # ... and at least RATIO x the baseline mean
 MIN_MSGS = 8       # ... and at least this many messages in the bucket
+ARMED_AT = 6       # non-empty buckets of history before the spike detector (and the auto clips it drives) is armed
 COOLDOWN = 60      # seconds between two automatic clips
 INTERVALS = (0, 2, 5, 10, 15)
 try:MIN_FREE_GB = float(os.environ.get('NEONCLIPPING_MIN_FREE_GB', '8'))   # an unattended (auto) session stops below this much free disk space
@@ -52,9 +53,14 @@ def parse_target(text):
     return 'twitch', channel, f'https://twitch.tv/{channel}'
 
 
+def chat_ready(history):
+    """Non-empty buckets in the history: the number the detector needs to reach ARMED_AT."""
+    return len([h for h in history if h])
+
+
 def is_spike(count, history):
-    """Chat spike rule: needs 6+ non-empty buckets of history, then count >= MIN_MSGS, > mean + SIGMA*stdev and >= RATIO x mean."""
-    if len([h for h in history if h]) < 6:
+    """Chat spike rule: needs ARMED_AT non-empty buckets of history, then count >= MIN_MSGS, > mean + SIGMA*stdev and >= RATIO x mean."""
+    if chat_ready(history) < ARMED_AT:
         return False
     mu, sd = statistics.mean(history), statistics.pstdev(history) or 1.0
     return count >= MIN_MSGS and count > mu + SIGMA * sd and count >= RATIO * max(mu, 1.0)
@@ -116,7 +122,8 @@ class LiveSession:
         self.lock = threading.Lock()
         self.state = {'id': self.id, 'status': 'starting', 'stage': 'Starting the recorder', 'platform': self.kind, 'target': self.ref,
                       'clips': [], 'chat_now': 0, 'chat_unique': 0, 'hist_n': 0, 'msgs30': 0, 'hype': 0, 'hype_label': 'quiet', 'title': '', 'baseline': 0.0, 'spikes': 0, 'elapsed': 0, 'chat': 'connecting', 'pending': 0, 'error': None,
-                      'reconnecting': False, 'reconnects': 0}
+                      'reconnecting': False, 'reconnects': 0,
+                      'chat_bucket': None, 'chat_last': 0, 'chat_ready': 0, 'chat_armed': False, 'started': None}
 
     # ---- helpers
     def _set(self, **kw):
@@ -277,7 +284,7 @@ class LiveSession:
                 time.sleep(0.5)
             threading.Thread(target=self._twitch_chat if self.kind == 'twitch' else self._youtube_chat, daemon=True).start()
             threading.Thread(target=self._fetch_title, daemon=True).start()
-            self._set(status='recording', stage='Recording and watching chat')
+            self._set(status='recording', stage='Recording and watching chat', started=self.t0)   # started: unix time of second 0, to place clip marks on the chat buckets
             last_clip, seen = -1e9, None
             cadence = self.clip_every * 60
             next_clip = cadence
@@ -331,7 +338,9 @@ class LiveSession:
                             self.reactions.pop(bucket, None)
                 self._set(hist_n=len(hist))
                 self._set(baseline=round(statistics.mean(hist), 1) if hist else 0.0)
-                if len([h for h in hist if h]) < 6:
+                ready = chat_ready(hist)                       # last COMPLETED bucket and the gate below, for the page
+                self._set(chat_bucket=done_bucket, chat_last=c, chat_ready=ready, chat_armed=ready >= ARMED_AT)
+                if ready < ARMED_AT:
                     continue                                   # not enough chat history yet
                 mu = statistics.mean(hist)
                 at = done_bucket * BUCKET + BUCKET / 2 - self.t0

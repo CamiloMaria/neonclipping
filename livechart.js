@@ -1,32 +1,33 @@
 // The live state card: which phase a session is in, and the barcode of chat speed under it.
 // bucketize, cutBuckets and liveView are pure (node tests cover them); drawBarcode only writes the DOM.
+// The server counts chat in wall-clock ten-second buckets. The card reads its completed buckets (state.chat_bucket,
+// state.chat_last) and its own "armed" flag, so what the card shows is what the spike detector sees.
 
-const LIVE_BUCKET = 10;       // seconds of chat per bar
-const LIVE_WARMUP = 6;        // non-empty ten-second windows before the spike detector can trust "usual"
+const LIVE_BUCKET = 10;       // seconds of chat per bar: the server's bucket length
+const LIVE_WARMUP = 6;        // non-empty buckets the server needs before its spike detector is armed
 const LIVE_STARTING_MAX = 90; // seconds in "starting" before the card says the stream did not open
 const LIVE_BARS = 60;         // bars on screen: the last ten minutes
+const LIVE_NORMAL_MAX = 80;   // a normal bar never reaches the height of a cut bar, so a cut is not told by colour alone
 
-// Samples {t: session seconds, chat_now} -> one value per ten-second window, counted from the first sample.
-// A window's value is the last chat_now seen in it; a window with no sample is 0.
-function bucketize(samples, bucketSec = LIVE_BUCKET) {
-  if (!samples.length) return [];
-  const t0 = samples[0].t, out = [];
+// Samples {bucket, count}: one per completed server bucket (a repeat of a bucket keeps the latest). -> {first, values},
+// one value per bucket from the first one seen to the last, 0 for a bucket the page missed.
+function bucketize(samples) {
+  if (!samples.length) return { first: 0, values: [] };
+  const first = Math.min(...samples.map(s => s.bucket)), values = [];
   for (const s of samples) {
-    const k = Math.floor((s.t - t0) / bucketSec);
-    if (k < 0) continue;
-    while (out.length <= k) out.push(0);
-    out[k] = s.chat_now;
+    while (values.length <= s.bucket - first) values.push(0);
+    values[s.bucket - first] = s.count;
   }
-  return out;
+  return { first, values };
 }
 
-// Clip times in session seconds -> the window each one falls in. A cut made before the first sample has no bar.
-function cutBuckets(clipTimes, t0, bucketSec = LIVE_BUCKET) {
-  return clipTimes.map(t => Math.floor((t - t0) / bucketSec)).filter(k => k >= 0);
+// Clip moments in session seconds -> server bucket index, given the unix time of second 0 (state.started).
+function cutBuckets(clipTimes, started, bucketSec = LIVE_BUCKET) {
+  return clipTimes.map(t => Math.floor((started + t) / bucketSec));
 }
 
 // What the card shows for a server state. state.waited is how long this page has seen "starting" (the server has no clock then).
-function liveView(state, buckets) {
+function liveView(state) {
   if (!state || !state.status) return { phase: 'idle', primary: 'live-start', message: '' };
   const over = ['stopped', 'ended', 'error'].includes(state.status);
   if (state.status === 'starting') {
@@ -43,25 +44,24 @@ function liveView(state, buckets) {
     return { phase: 'chat-connecting', primary: 'live-now',
       message: !state.chat || state.chat === 'connecting' ? 'Recording. Connecting to the chat…' : 'Chat: ' + state.chat };
   }
-  const talking = buckets.filter(v => v > 0).length;
-  if (talking < LIVE_WARMUP) {
-    return { phase: 'warmup', primary: 'live-now', message: 'Learning the usual chat speed (' + talking + '/' + LIVE_WARMUP + ')' };
+  if (!state.chat_armed) {
+    return { phase: 'warmup', primary: 'live-now', message: 'Learning the usual chat speed (' + Math.min(state.chat_ready || 0, LIVE_WARMUP) + '/' + LIVE_WARMUP + ')' };
   }
   return { phase: 'recording', primary: 'live-now', message: 'Watching the chat for spikes.' };
 }
 
-// One thin bar per ten seconds, at most the last LIVE_BARS. A bar where a clip was cut is full height and uses the live hue,
-// so it does not depend on colour alone.
-function drawBarcode(el, buckets, cuts) {
-  const cut = new Set(cuts);
-  const total = Math.max(buckets.length, cuts.length ? Math.max(...cuts) + 1 : 0);
-  const first = Math.max(0, total - LIVE_BARS);
-  const peak = Math.max(1, ...buckets.slice(first));
+// One thin bar per ten seconds, at most the last LIVE_BARS. series is bucketize's answer, cuts are bucket indexes. A bar where a
+// clip was cut is full height and uses the live hue; normal bars stop short of it. Nothing seen yet: nothing drawn.
+function drawBarcode(el, series, cuts) {
+  const { first, values } = series;
+  if (!values.length) { el.replaceChildren(); return; }
+  const last = Math.max(first + values.length - 1, ...cuts);
+  const from = Math.max(first, last - LIVE_BARS + 1), cut = new Set(cuts);
+  const peak = Math.max(1, ...values.slice(Math.max(0, from - first)));
   const bars = [];
-  for (let k = first; k < total; k++) {
-    const bar = document.createElement('i');
-    const isCut = cut.has(k);
-    bar.style.height = (isCut ? 100 : Math.max(4, Math.round(100 * (buckets[k] || 0) / peak))) + '%';
+  for (let k = from; k <= last; k++) {
+    const bar = document.createElement('i'), isCut = cut.has(k);
+    bar.style.height = (isCut ? 100 : Math.max(4, Math.round(LIVE_NORMAL_MAX * (values[k - first] || 0) / peak))) + '%';
     bar.style.background = isCut ? 'var(--hue-2)' : 'var(--brand-text)';
     if (isCut) bar.className = 'cut';
     bars.push(bar);

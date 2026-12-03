@@ -1,24 +1,26 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { bucketize, cutBuckets, liveView } = require('../../livechart.js');
+const { bucketize, cutBuckets, liveView, drawBarcode } = require('../../livechart.js');
 const { primaryFor } = require('../../ui-state.js');
 
-test('bucketize keeps the last chat_now of each ten seconds', () => {
-  assert.deepEqual(bucketize([{ t: 0, chat_now: 3 }, { t: 4, chat_now: 5 }, { t: 12, chat_now: 2 }]), [5, 2]);
+test('bucketize gives one value per completed server bucket, from the first seen', () => {
+  assert.deepEqual(bucketize([{ bucket: 100, count: 3 }, { bucket: 101, count: 5 }]), { first: 100, values: [3, 5] });
 });
-test('bucketize of nothing is nothing', () => assert.deepEqual(bucketize([]), []));
-test('bucketize fills the gap with zeros', () => {
-  assert.deepEqual(bucketize([{ t: 0, chat_now: 7 }, { t: 35, chat_now: 9 }]), [7, 0, 0, 9]);
+test('bucketize of nothing is nothing', () => assert.deepEqual(bucketize([]), { first: 0, values: [] }));
+test('bucketize fills a bucket the page missed with zero', () => {
+  assert.deepEqual(bucketize([{ bucket: 7, count: 7 }, { bucket: 10, count: 9 }]), { first: 7, values: [7, 0, 0, 9] });
 });
-test('bucketize counts from the first sample, not from zero', () => {
-  assert.deepEqual(bucketize([{ t: 100, chat_now: 1 }, { t: 111, chat_now: 2 }]), [1, 2]);
+test('bucketize keeps the latest count of a bucket seen twice', () => {
+  assert.deepEqual(bucketize([{ bucket: 4, count: 6 }, { bucket: 5, count: 2 }, { bucket: 4, count: 1 }]), { first: 4, values: [1, 2] });
 });
 
-test('cutBuckets maps session seconds to bucket indexes', () => assert.deepEqual(cutBuckets([0, 25], 0), [0, 2]));
-test('cutBuckets drops a cut made before the first sample', () => assert.deepEqual(cutBuckets([5, 130], 100), [3]));
+test('cutBuckets puts a clip moment on the server bucket of its wall-clock second', () => {
+  assert.deepEqual(cutBuckets([0, 25], 1000), [100, 102]);
+  assert.deepEqual(cutBuckets([8], 1005), [101]);
+});
 
-const view = (state, buckets = []) => liveView(state, buckets);
-const six = [3, 4, 5, 6, 7, 8];
+const view = state => liveView(state);
+const armed = { chat: 'connected (read-only)', chat_armed: true, chat_ready: 6 };
 
 test('no session: idle, start again', () => {
   const v = view(null);
@@ -43,30 +45,30 @@ test('recording while the chat reconnects', () => {
   assert.equal(view({ status: 'recording', chat: 'reconnecting (TimeoutError)' }).phase, 'chat-connecting');
 });
 test('a chat that cannot start is not warm-up', () => {
-  const v = view({ status: 'recording', chat: 'pytchat is not installed (pip install pytchat)' }, six);
+  const v = view({ status: 'recording', chat: 'pytchat is not installed (pip install pytchat)', chat_armed: true });
   assert.equal(v.phase, 'chat-connecting');
   assert.match(v.message, /pytchat is not installed/);
 });
-test('warm-up needs six non-empty ten-second windows', () => {
+test('warm-up lasts until the server says its spike detector is armed, and counts its buckets', () => {
   const chat = { status: 'recording', chat: 'connected (read-only)' };
-  assert.equal(view(chat, [0, 0, 0, 0, 0, 0, 0]).phase, 'warmup');
-  assert.equal(view(chat, [1, 0, 2, 0, 3, 0, 4, 0, 5]).phase, 'warmup');
-  assert.equal(view(chat, six).phase, 'recording');
+  assert.equal(view({ ...chat, chat_armed: false, chat_ready: 0 }).phase, 'warmup');
+  assert.equal(view({ ...chat, chat_armed: false, chat_ready: 3 }).message, 'Learning the usual chat speed (3/6)');
+  assert.equal(view({ ...chat, chat_armed: false }).message, 'Learning the usual chat speed (0/6)');
+  assert.equal(view({ ...chat, chat_armed: true, chat_ready: 6 }).phase, 'recording');
 });
 test('recording with chat: Clip now is the primary', () => {
-  const v = view({ status: 'recording', chat: 'connected (read-only)' }, six);
-  assert.equal(v.primary, 'live-now');
+  assert.equal(view({ status: 'recording', ...armed }).primary, 'live-now');
 });
 test('the stream dropped: reconnecting, with the server sentence', () => {
   const stage = 'Connection to the stream dropped. Reconnecting (2/5)';
-  const v = view({ status: 'recording', reconnecting: true, stage, chat: 'connected (read-only)' }, six);
+  const v = view({ status: 'recording', reconnecting: true, stage, ...armed });
   assert.equal(v.phase, 'reconnecting');
   assert.equal(v.primary, 'live-now');
   assert.equal(v.message, stage);
 });
 test('stopped, ended and error start again', () => {
   for (const status of ['stopped', 'ended', 'error']) {
-    const v = view({ status, chat: 'connected (read-only)', clips: [] }, six);
+    const v = view({ status, clips: [], ...armed });
     assert.equal(v.phase, status);
     assert.equal(v.primary, 'live-start');
   }
@@ -82,6 +84,29 @@ test('the primary always agrees with the one the page highlights by status', () 
   for (const status of ['starting', 'recording', 'stopped', 'ended', 'error'])
     for (const chat of chats)
       for (const reconnecting of [false, true])
-        for (const b of [[], six])
-          assert.equal(view({ status, chat, reconnecting, clips: [] }, b).primary, primaryFor({ mode: 'live', liveStatus: status }), `${status}/${chat}/${reconnecting}`);
+        for (const chat_armed of [false, true])
+          assert.equal(view({ status, chat, reconnecting, chat_armed, clips: [] }).primary, primaryFor({ mode: 'live', liveStatus: status }), `${status}/${chat}/${reconnecting}/${chat_armed}`);
+});
+
+// drawBarcode writes the DOM: a stand-in with the two calls it makes
+global.document = { createElement: () => ({ style: {}, className: '' }) };
+const strip = () => ({ kids: [], replaceChildren(...k) { this.kids = k; } });
+const draw = (series, cuts) => { const el = strip(); drawBarcode(el, series, cuts); return el.kids; };
+
+test('no samples: no bars and no cut marks', () => assert.equal(draw({ first: 0, values: [] }, [3, 4]).length, 0));
+test('a cut bar is full height and no normal bar reaches it', () => {
+  const bars = draw(bucketize([{ bucket: 10, count: 9 }, { bucket: 11, count: 2 }, { bucket: 12, count: 5 }]), [11]);
+  assert.deepEqual(bars.map(b => b.style.height), ['80%', '100%', '44%']);
+  assert.deepEqual(bars.map(b => b.className), ['', 'cut', '']);
+  assert.equal(bars[1].style.background, 'var(--hue-2)');
+  assert.equal(bars[0].style.background, 'var(--brand-text)');
+});
+test('at most 60 bars, the latest ones', () => {
+  const values = Array.from({ length: 100 }, (_, k) => k + 1);
+  const bars = draw({ first: 500, values }, []);
+  assert.equal(bars.length, 60);
+  assert.equal(bars[59].style.height, '80%');
+});
+test('a cut before the first sample is not drawn', () => {
+  assert.equal(draw({ first: 50, values: [1, 2] }, [10]).length, 2);
 });

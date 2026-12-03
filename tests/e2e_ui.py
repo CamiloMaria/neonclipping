@@ -14,6 +14,7 @@ import os
 import re
 import sys
 import tempfile
+import time
 from urllib.parse import urlparse
 
 from playwright.sync_api import Error as PlaywrightError
@@ -324,7 +325,8 @@ THEME_MISMATCH = []  # states whose applied theme differs from the requested one
 LIVE_BASE = {"id": "lw", "status": "recording", "stage": "Recording and watching chat", "platform": "youtube", "target": "Dxi1CRQMQZo",
              "clips": [], "chat_now": 4, "chat_unique": 3, "hist_n": 8, "msgs30": 12, "hype": 35, "hype_label": "building momentum",
              "title": "La Casa de Alofoke: noche de pleitos", "baseline": 3.0, "spikes": 1, "elapsed": 75, "chat": "connected (read-only)",
-             "pending": 0, "error": None, "reconnecting": False, "reconnects": 0}
+             "pending": 0, "error": None, "reconnecting": False, "reconnects": 0,
+             "chat_bucket": 100, "chat_last": 4, "chat_ready": 6, "chat_armed": True, "started": 1000.0}
 LIVE_CLIP = {"file": "x.mp4", "title": "Pleito en vivo", "hook": "esto se puso pegao", "why": "Chat spike: 14 msgs/10s vs 3 normal", "viral": 71,
              "axes": {"chat": 80, "energy": 60, "words": 50, "ai": 70}, "at": 400, "start": 380, "end": 418}
 LIVE_FAILED = {"error": "Could not cut the clip from the recording: Invalid data found when processing input", "title": "Clip failed", "why": "You pressed Clip now"}
@@ -333,7 +335,8 @@ LIVE_CARD_STATES = {
     "starting": ("starting", dict(LIVE_BASE, status="starting", stage="Starting the recorder", elapsed=0, chat="connecting", title=""), 0),
     "starting-stuck": ("starting", dict(LIVE_BASE, status="starting", stage="Starting the recorder", elapsed=0, chat="connecting", title=""), 0),
     "chat-connecting": ("chat-connecting", dict(LIVE_BASE, chat="connecting", elapsed=20, title=""), 0),
-    "warmup": ("warmup", dict(LIVE_BASE, elapsed=0), 2),
+    "warmup": ("warmup", dict(LIVE_BASE, elapsed=0, chat_armed=False, chat_ready=0), 2),
+    "cuts-without-samples": ("warmup", dict(LIVE_BASE, chat_armed=False, chat_ready=0, chat_bucket=None, clips=[dict(LIVE_CLIP, start=30, end=50)]), 0),
     "recording": ("recording", dict(LIVE_BASE, elapsed=0, clips=[dict(LIVE_CLIP, start=30, end=50)]), 8),
     "reconnecting": ("reconnecting", dict(LIVE_BASE, reconnecting=True, stage="Connection to the stream dropped. Reconnecting (2/5)", elapsed=0), 7),
     "failed-clip": ("recording", dict(LIVE_BASE, elapsed=0, clips=[dict(LIVE_CLIP, start=30, end=50), LIVE_FAILED]), 8),
@@ -345,47 +348,79 @@ LIVE_CARD_STATES = {
 
 
 class LiveMock:
-    """The server side of one fake live session. `on` False: every request goes to the real server."""
+    """The server side of fake live sessions ('lw', and 'lb' as a second one). `on` False: every request goes to the real server."""
     ID = "lw"
 
     def __init__(self):
-        self.on, self.calls = False, 0
-        self.state, self.series, self.active, self.extra = None, False, True, []
+        self.on = False
+        self.use({})
+        self.on = False
 
     def use(self, state, series=False, active=True):
-        self.on, self.calls, self.state, self.series, self.active, self.extra = True, 0, dict(state), series, active, []
+        """Session lw has `state`. series: each request is one more completed chat bucket (the barcode grows)."""
+        self.on, self.series, self.extra = True, series, []
+        self.sessions = {self.ID: dict(state)} if state else {}
+        self.calls_by = {}
+        self.current = self.ID if active else None  # what /live-active answers
+        self.next_start = self.ID
+        self.net = "ok"  # "down": requests fail like a lost connection, "gone": the session is unknown (404)
+        self.hold_id, self.held = None, []  # a reply to hold back: (route, body)
+        self.hold_start, self.start_held = False, []  # the answer of /live/start, held back
+        self.down_at = []  # when each request failed, to see the pauses between retries
+
+    @property
+    def calls(self):
+        return sum(self.calls_by.values())
+
+    @property
+    def state(self):
+        return self.sessions[self.ID]
 
     def off(self):
         self.on = False
 
-    def body(self):
-        self.calls += 1
-        s = dict(self.state)
-        if self.series:
-            s["elapsed"] = 10 * self.calls
-            s["chat_now"] = 2 + (self.calls * 3) % 7  # never 0: every window has chat
-        s["clips"] = list(s["clips"]) + self.extra
-        s["pending"] = s["pending"] + sum(1 for c in self.extra if c.get("_cutting"))
-        return {k: v for k, v in s.items()}
+    def body(self, sid):
+        n = self.calls_by[sid] = self.calls_by.get(sid, 0) + 1
+        s = dict(self.sessions[sid])
+        if self.series and sid == self.ID:
+            s["elapsed"], s["chat_bucket"], s["chat_last"] = 10 * n, 100 + n, 2 + (n * 3) % 7  # never 0
+            if not s["chat_armed"]:
+                s["chat_ready"] = min(n, 5)
+        s["clips"] = list(s["clips"]) + (self.extra if sid == self.ID else [])
+        return s
 
     def clip_now(self):
-        t = 10 * self.calls
+        t = 10 * self.calls_by.get(self.ID, 0)
         self.extra.append(dict(LIVE_CLIP, title="Corte manual", why="You pressed Clip now", at=t, start=t - 30, end=t))
 
     def stop(self):
         self.state.update(status="stopped", stage="Stopped. Clips already made stay in My clips.")
-        self.active = False
+        self.current = None
 
     def route(self, route):
         path = urlparse(route.request.url).path
         if not self.on:
             return route.fallback()
+        if self.net == "down":
+            self.down_at.append(time.time())
+            return route.abort("connectionrefused")
         if path == "/live-active":
-            return route.fulfill(json={"live": self.ID if self.active else None})
+            return route.fulfill(json={"live": self.current})
         if path == "/live/start":
-            return route.fulfill(json={"live": self.ID})
-        if path == f"/live/{self.ID}":
-            return route.fulfill(json=self.body())
+            if self.hold_start:
+                self.start_held.append(route)
+                return None
+            self.current = self.next_start
+            return route.fulfill(json={"live": self.next_start})
+        sid = path.split("/")[2] if path.startswith("/live/") else None
+        if self.net == "gone":
+            return route.fulfill(status=404, json={"detail": "Live session not found (the app was restarted)."})
+        if path == f"/live/{sid}" and sid in self.sessions:
+            body = self.body(sid)
+            if sid == self.hold_id:  # answered later, by whoever releases it
+                self.held.append((route, body))
+                return None
+            return route.fulfill(json=body)
         if path.endswith("/clip-now"):
             self.clip_now()
             return route.fulfill(json={"ok": True})
@@ -395,7 +430,7 @@ class LiveMock:
         return route.fallback()
 
     def attach(self, ctx):
-        ctx.route(re.compile(r"/live(-active|/start|/lw(/clip-now|/stop)?)$"), self.route)
+        ctx.route(re.compile(r"/live(-active|/start|/l[wb](/clip-now|/stop)?)$"), self.route)
 
 
 LIVE_MOCK = LiveMock()
@@ -1176,6 +1211,8 @@ JS_LIVE_CARD = """() => { const q = id => document.getElementById(id), card = q(
   return { phase: card.dataset.phase, shown: __e2e.shown(card), chip: o(q('live-phase')).trim(), chipShown: q('live-phase').textContent.trim(),
     line: o(q('live-stats')).trim(), lineShown: q('live-stats').textContent.trim(), bars: q('live-barcode').children.length,
     cuts: q('live-barcode').querySelectorAll('i.cut').length, nowOff: q('live-now').disabled, stopOff: q('live-stop').disabled,
+    cutH: Math.max(0, ...[...q('live-barcode').querySelectorAll('i.cut')].map(b => parseFloat(b.style.height))),
+    normalMax: Math.max(0, ...[...q('live-barcode').querySelectorAll('i:not(.cut)')].map(b => parseFloat(b.style.height))),
     startOff: q('live-start').disabled, primary: [...document.querySelectorAll('#live-start, #live-now')].filter(b => b.classList.contains('primary')).map(b => b.id),
     errors: q('live-error').querySelectorAll('.error-box').length, failedClips: q('live-grid').querySelectorAll('.mk .error-box').length,
     clips: q('live-grid').children.length, cutting: q('lv-cutting').hidden ? '' : o(q('lv-cutting')).trim(),
@@ -1188,6 +1225,7 @@ LIVE_CARD_WANT = {
     "starting": dict(chip="Starting", line="Starting the recorder…", bars=0, **NOT_STARTED),
     "starting-stuck": dict(chip="Starting", **NOT_STARTED),
     "chat-connecting": dict(chip="Recording", line="Recording. Connecting to the chat…", **CAN_CUT),
+    "cuts-without-samples": dict(chip="Recording", bars=0, cuts=0, clips=1, **CAN_CUT),
     "warmup": dict(chip="Recording", **CAN_CUT),
     "recording": dict(chip="Recording", line="Watching the chat for spikes.", cuts=1, clips=1, errors=0, **CAN_CUT),
     "reconnecting": dict(chip="Reconnecting", line="Connection to the stream dropped. Reconnecting (2/5)", **CAN_CUT),
@@ -1239,6 +1277,8 @@ def check_live_card(args):
                     failures.append({"step": name, "problem": "unexpected warm-up message", "line": got["line"]})
                 if name == "warmup" and not 3 <= got["bars"] <= 4:
                     failures.append({"step": name, "problem": "barcode bars", "bars": got["bars"]})
+                if name == "recording" and not (got["cutH"] == 100 and 0 < got["normalMax"] <= 80):
+                    failures.append({"step": name, "problem": "a cut bar must differ in height, not only in colour", "cut": got["cutH"], "normal_max": got["normalMax"]})
                 if name in ("recording", "failed-clip") and got["bars"] < 9:
                     failures.append({"step": name, "problem": "barcode bars", "bars": got["bars"]})
                 if name == "reconnecting" and got["lineShown"] != "Se cortó la conexión con el directo. Reconectando (2/5)":
@@ -1305,6 +1345,99 @@ def check_live_card(args):
             left = snap(page)["errors"]
             if left != 0:
                 failures.append({"step": "closed error", "problem": "the box came back after being closed", "boxes": left})
+            ctx.close()
+            # a late reply of the previous session must not touch the new one
+            ctx, page = live_ctx(browser)
+            LIVE_MOCK.use(LIVE_CARD_STATES["ended-with-pending"][1])
+            LIVE_MOCK.sessions["lb"] = dict(LIVE_BASE, id="lb", title="Session B", clips=[], elapsed=40)
+            LIVE_MOCK.next_start = "lb"
+            page.goto(f"{args.base}/?theme=dark")
+            settle(page)
+            wait_until(page, "document.getElementById('live-card').dataset.phase === 'ended'")
+            LIVE_MOCK.hold_id = "lw"  # from now on session A's replies wait
+            for _ in range(40):
+                if LIVE_MOCK.held:
+                    break
+                page.wait_for_timeout(100)
+            page.fill("#live-url", "https://www.youtube.com/watch?v=AAAAAAAAAAA")
+            page.click("#live-start")
+            wait_until(page, "document.getElementById('live-title').textContent === 'Session B'")
+            LIVE_MOCK.hold_id = None
+            released = len(LIVE_MOCK.held)
+            for route, body in LIVE_MOCK.held:
+                route.fulfill(json=body)
+            LIVE_MOCK.held.clear()
+            page.wait_for_timeout(600)
+            if not released:
+                failures.append({"step": "late reply", "problem": "no reply of the first session was held back; the step proved nothing"})
+            diff("late reply of the previous session", snap(page), dict(phase="recording", startOff=True, clips=0, cutting=""))
+            before = LIVE_MOCK.calls_by.get("lb", 0)
+            page.wait_for_timeout(4500)
+            if LIVE_MOCK.calls_by.get("lb", 0) <= before:
+                failures.append({"step": "late reply", "problem": "the new session stopped being polled"})
+            ctx.close()
+            # while the start request is in flight the previous session's polls must not repaint the card or re-enable Start
+            ctx, page = live_ctx(browser)
+            LIVE_MOCK.use(LIVE_CARD_STATES["ended-with-pending"][1])
+            LIVE_MOCK.sessions["lb"] = dict(LIVE_BASE, id="lb", title="Session B", clips=[], elapsed=40)
+            LIVE_MOCK.next_start = "lb"
+            page.goto(f"{args.base}/?theme=dark")
+            settle(page)
+            wait_until(page, "document.getElementById('live-card').dataset.phase === 'ended'")
+            LIVE_MOCK.hold_start = True
+            page.fill("#live-url", "https://www.youtube.com/watch?v=AAAAAAAAAAA")
+            page.click("#live-start")
+            page.wait_for_timeout(2800)  # the previous session would be polled once more in this time
+            diff("start in flight", snap(page), dict(phase="starting", startOff=True, clips=0))
+            LIVE_MOCK.hold_start = False
+            for route in LIVE_MOCK.start_held:
+                LIVE_MOCK.current = "lb"
+                route.fulfill(json={"live": "lb"})
+            wait_until(page, "document.getElementById('live-title').textContent === 'Session B'")
+            ctx.close()
+            # a failed poll keeps the session and retries with growing pauses; a 404 ends it
+            ctx, page = live_ctx(browser)
+            LIVE_MOCK.use(LIVE_CARD_STATES["recording"][1])
+            page.goto(f"{args.base}/?theme=dark")
+            settle(page)
+            wait_until(page, "document.getElementById('live-card').dataset.phase === 'recording'")
+            LIVE_MOCK.net = "down"
+            wait_until(page, "I18n.original(document.getElementById('live-stats')).trim() === 'Lost contact with the app, retrying…'")
+            for _ in range(80):
+                if len(LIVE_MOCK.down_at) >= 3:
+                    break
+                page.wait_for_timeout(100)
+            gaps = [round(b - a, 1) for a, b in zip(LIVE_MOCK.down_at, LIVE_MOCK.down_at[1:])]
+            if len(gaps) < 2 or not (gaps[0] >= 1.5 and gaps[1] >= gaps[0] * 1.5):
+                failures.append({"step": "retry pauses", "expected": "growing (about 2 s then 4 s)", "gaps": gaps})
+            diff("while the app is out of reach", snap(page), dict(phase="recording", startOff=True))
+            LIVE_MOCK.net = "ok"
+            if not wait_until(page, "I18n.original(document.getElementById('live-stats')).trim() === 'Watching the chat for spikes.'", timeout=12000):
+                failures.append({"step": "retry", "problem": "the card did not recover when the app came back"})
+            calls = LIVE_MOCK.calls
+            page.wait_for_timeout(4500)
+            if LIVE_MOCK.calls - calls < 2:
+                failures.append({"step": "retry", "problem": "normal polling did not resume after recovery", "calls": LIVE_MOCK.calls - calls})
+            LIVE_MOCK.net = "gone"
+            wait_until(page, "document.querySelectorAll('#live-error .error-box').length === 1", timeout=8000)
+            calls = LIVE_MOCK.calls
+            page.wait_for_timeout(4500)
+            diff("the app forgot the session", snap(page), dict(phase="idle", errors=1, startOff=False))
+            if LIVE_MOCK.calls != calls:
+                failures.append({"step": "404", "problem": "kept polling a session the app does not know"})
+            ctx.close()
+            # re-attach honours "show" even when already attached; the sidebar dot follows the creators poll
+            ctx, page = live_ctx(browser, mode="video")
+            LIVE_MOCK.use(LIVE_CARD_STATES["recording"][1])
+            page.goto(f"{args.base}/?theme=dark")
+            settle(page)
+            wait_until(page, "document.getElementById('live-card').dataset.phase === 'recording'")
+            page.click('#input-seg [data-mode="video"]')
+            page.evaluate("attachLive(liveId, true)")
+            diff("attach while attached", snap(page), dict(mode=["live"]))
+            LIVE_MOCK.current = None
+            if not wait_until(page, "!document.querySelector('#side-live .nav-live-dot')", timeout=12000):
+                failures.append({"step": "sidebar dot", "problem": "the dot stayed on after /live-active said no session"})
             ctx.close()
             browser.close()
     except PlaywrightError as e:  # a missing element or a timeout is a failed step, not a crash

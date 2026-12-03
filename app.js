@@ -10,7 +10,7 @@ const status=t=>$('status').textContent=t;
 const jobError=s=>Object.assign(Error(s.error),{detail:s.error_detail});
 const fail=e=>{status('Something went wrong.');showError($('composer-note')||$('status'),e);};
 const failLibrary=e=>showError($('library-error')||$('status'),e);
-async function request(path,body){let response;try{response=await fetch(path,body===undefined?{}:{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});}catch(e){throw Error('Cannot reach the Pegao app. Its window was probably closed or it stopped. Start Pegao again from the desktop shortcut and try once more.');}const data=await response.json();if(!response.ok)throw Error(data.detail||'Request failed');return data;}
+async function request(path,body){let response;try{response=await fetch(path,body===undefined?{}:{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});}catch(e){throw Error('Cannot reach the Pegao app. Its window was probably closed or it stopped. Start Pegao again from the desktop shortcut and try once more.');}const data=await response.json();if(!response.ok)throw Object.assign(Error(data.detail||'Request failed'),{status:response.status});return data;}
 function signature(){return [id,Number($('start').value),Number($('end').value),$('language').value].join(':');}
 function clearWords(){words=null;wordRange='';$('words').replaceChildren();}
 function setRange(start,end){$('start').value=start;$('end').value=end;clearWords();}
@@ -321,18 +321,18 @@ const setText=(el,text)=>{if((window.I18n?I18n.original(el):el.textContent)!==te
 const clipMoment=c=>c.start!=null&&c.end!=null?(c.start+c.end)/2:c.at!=null?c.at:c.start;
 function renderLive(s){
  liveStartingSince=s&&s.status==='starting'?liveStartingSince||Date.now():null;
+ // one sample per completed server bucket; buckets the page missed while the tab slept stay gaps
  const last=liveSamples[liveSamples.length-1];
- if(s&&s.status==='recording'&&(!last||s.elapsed>last.t))liveSamples.push({t:s.elapsed,chat_now:s.chat_now});
- const buckets=bucketize(liveSamples);
- const view=liveView(s&&{...s,waited:liveStartingSince?(Date.now()-liveStartingSince)/1000:0},buckets);
+ if(s&&s.status==='recording'&&s.chat_bucket!=null&&(!last||s.chat_bucket>last.bucket))liveSamples.push({bucket:s.chat_bucket,count:s.chat_last});
+ const view=liveView(s&&{...s,waited:liveStartingSince?(Date.now()-liveStartingSince)/1000:0});
  $('live-card').dataset.phase=view.phase;
  setText($('live-phase'),PHASE_LABEL[view.phase]||'');
  setText($('live-clock'),s&&s.elapsed&&view.phase!=='starting'?liveClock(s.elapsed):'');
  setText($('live-title'),s&&s.title?s.title.slice(0,80):'');
  setText($('live-stats'),view.phase==='error'?'':view.message);
  if(view.phase==='error')liveFail(Object.assign(Error(view.message),{detail:''}));
- const clips=s?s.clips:[],t0=liveSamples.length?liveSamples[0].t:0;
- drawBarcode($('live-barcode'),buckets,cutBuckets(clips.filter(c=>!c.error).map(clipMoment).filter(t=>t!=null),t0));
+ const clips=s?s.clips:[],started=s&&s.started;
+ drawBarcode($('live-barcode'),bucketize(liveSamples),started?cutBuckets(clips.filter(c=>!c.error).map(clipMoment).filter(t=>t!=null),started):[]);
  const h=s?s.hype||0:0;
  $('lv-hype-bar').style.width=h+'%';
  setText($('lv-hype-label'),s?h+'% · '+(s.hype_label||''):'waiting…');
@@ -352,26 +352,37 @@ function setLiveDot(on){const nav=$('side-live');if(!nav)return;let dot=nav.quer
  if(on&&!dot){dot=document.createElement('span');dot.className='nav-live-dot';dot.setAttribute('role','img');dot.setAttribute('aria-label','Live session in progress');nav.append(dot);}
  else if(!on&&dot)dot.remove();}
 async function refreshLiveDot(){if(document.hidden)return;try{setLiveDot(!!(await request('/live-active')).live);}catch(e){/* the app is restarting: keep the dot as it was */}}
-function startLivePolling(){clearInterval(liveTimer);liveTimer=setInterval(livePoll,2000);livePoll();}
-function attachLive(id,show){if(liveId===id)return;liveId=id;liveReset();$('live-box').hidden=false;$('live-start').disabled=true;if(show)setInputMode('live');setLiveDot(true);startLivePolling();}
-async function livePoll(){if(!liveId)return;try{const s=await request('/live/'+liveId);liveState=s.status;renderLive(s);
- s.clips.forEach((c,i)=>{if(liveShown.has(i))return;liveShown.add(i);$('live-grid').prepend(liveCard(c));});
- if(LIVE_OVER.includes(s.status)){$('live-start').disabled=false;if(!s.pending){clearInterval(liveTimer);liveTimer=null;}}
- updatePrimary();}
- catch(e){liveFail(e);clearInterval(liveTimer);liveTimer=null;$('live-start').disabled=false;liveState=null;renderLive(null);updatePrimary();}}
+// Polling: every 2 s. A failed poll keeps the session and retries with a growing pause; only a 404 (the app forgot the session) or Stop ends it.
+// A reply that comes back after the page moved to another session is dropped (it compares the id it asked for with the current one).
+let liveFails=0,liveRetry=null;
+const LIVE_LOST='Lost contact with the app, retrying…';
+function stopLivePolling(){clearInterval(liveTimer);liveTimer=null;clearTimeout(liveRetry);liveRetry=null;}
+function startLivePolling(){stopLivePolling();liveFails=0;liveTimer=setInterval(livePoll,2000);livePoll();}
+function attachLive(id,show){if(show)setInputMode('live');if(liveId===id)return;liveId=id;liveReset();$('live-box').hidden=false;$('live-start').disabled=true;setLiveDot(true);startLivePolling();}
+async function livePoll(){const id=liveId;if(!id)return;
+ try{const s=await request('/live/'+id);if(id!==liveId)return;
+  if(liveFails){liveFails=0;if(!liveTimer)liveTimer=setInterval(livePoll,2000);}
+  liveState=s.status;renderLive(s);
+  s.clips.forEach((c,i)=>{if(liveShown.has(i))return;liveShown.add(i);$('live-grid').prepend(liveCard(c));});
+  if(LIVE_OVER.includes(s.status)){$('live-start').disabled=false;if(!s.pending)stopLivePolling();}
+  updatePrimary();}
+ catch(e){if(id!==liveId)return;
+  if(e.status!==404){liveFails++;clearInterval(liveTimer);liveTimer=null;clearTimeout(liveRetry);liveRetry=setTimeout(livePoll,Math.min(15000,2000*2**(liveFails-1)));setText($('live-stats'),LIVE_LOST);return;}
+  liveFail(e);stopLivePolling();liveId=null;$('live-start').disabled=false;liveState=null;renderLive(null);updatePrimary();}}
 $('live-start').onclick=async()=>{const url=$('live-url').value.trim();
  if(!url){$('live-box').hidden=false;liveFail(Error('Paste a Twitch or YouTube Live link first.'));liveErrorKey='';return;}
+ stopLivePolling();liveId=null;// the previous session (still cutting clips, maybe) is left behind: its late replies are ignored
  $('live-start').disabled=true;$('live-box').hidden=false;liveReset();liveState='starting';renderLive({status:'starting',clips:[]});updatePrimary();
- try{const r=await request('/live/start',{url,layout:makeLayout(),aspect:$('aspect').value,resolution:Number($('resolution').value),fps:Number($('fps').value),cam:rect.cam,game:rect.game,top:Number($('top').value)/100,caption_style:style,language:$('language').value})
+ try{const r=await request('/live/start',{url,layout:makeLayout(),aspect:$('aspect').value,resolution:Number($('resolution').value),fps:Number($('fps').value),cam:rect.cam,game:rect.game,top:Number($('top').value)/100,caption_style:style,language:$('language').value});
   liveId=r.live;refreshLiveDot();startLivePolling();}
  catch(e){liveFail(e);$('live-start').disabled=false;liveState=null;renderLive(null);updatePrimary();
-  if(/already running/.test(e.message)){try{const r=await request('/live-active');if(r.live){liveId=null;attachLive(r.live,false);}}catch(_){}}}};
-$('live-now').onclick=async()=>{if(!liveId)return;try{await request('/live/'+liveId+'/clip-now',{});}catch(e){liveFail(e);liveErrorKey='';}};
-$('live-stop').onclick=async()=>{if(!liveId)return;try{await request('/live/'+liveId+'/stop',{});}catch(e){}await livePoll();refreshLiveDot();};
+  if(/already running/.test(e.message)){try{const r=await request('/live-active');if(r.live&&!liveId)attachLive(r.live,false);}catch(_){}}}};
+$('live-now').onclick=async()=>{const id=liveId;if(!id)return;try{await request('/live/'+id+'/clip-now',{});}catch(e){if(id===liveId){liveFail(e);liveErrorKey='';}}};
+$('live-stop').onclick=async()=>{const id=liveId;if(!id)return;try{await request('/live/'+id+'/stop',{});}catch(e){}if(id===liveId)await livePoll();refreshLiveDot();};
 
-// Re-attach to a live session that is already running (after a page reload) so Stop always works, and keep the sidebar dot honest.
+// Re-attach to a live session that is already running (after a page reload) so Stop always works, and light the sidebar dot.
+// The creators poll (every 8 s) keeps the dot honest afterwards.
 (async()=>{try{const r=await request('/live-active');setLiveDot(!!r.live);if(r.live)attachLive(r.live,true);}catch(e){}})();
-setInterval(refreshLiveDot,10000);
 
 // ---- Creators: a list of streamers that Pegao watches and clips automatically when they go live.
 const creatorOpts=()=>({cam_auto:$('cam-auto')?.checked??!rectEdited,layout:makeLayout(),aspect:$('aspect').value,resolution:Number($('resolution').value),fps:Number($('fps').value),cam:rect.cam,game:rect.game,top:Number($('top').value)/100,caption_style:style,language:$('language').value});
@@ -397,7 +408,7 @@ function chipFor(c){const s=document.createElement('span');s.className='chip';
 async function loadCreators(force){
  const r=await request('/creators');
  const sig=JSON.stringify(r.creators.map(c=>[c.id,c.status,c.auto,c.clips,c.waiting,c.session,!!c.paused_until,Math.floor((c.checked||0)/30)]));
- const act=await request('/live-active').catch(()=>({}));if(act.live&&!liveId)attachLive(act.live);
+ const act=await request('/live-active').catch(()=>null);if(act){setLiveDot(!!act.live);if(act.live&&!liveId)attachLive(act.live);}
  if(!force&&sig===creatorSig)return;creatorSig=sig;
  const host=$('creator-list');host.replaceChildren();
  if(!r.creators.length){const p=document.createElement('p');p.className='muted';p.textContent='No creators yet. Add a streamer above and Pegao will clip them whenever they go live.';host.append(p);return;}

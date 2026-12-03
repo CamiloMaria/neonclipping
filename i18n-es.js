@@ -1334,6 +1334,7 @@
     'Chat speed since you opened this tab': 'Velocidad del chat desde que abriste esta pestaña',
     'Chat speed, one bar per 10 seconds. Tall red bars are clips that were cut.': 'Velocidad del chat, una barra cada 10 segundos. Las barras altas y rojas son clips que se cortaron.',
     'Live session in progress': 'Sesión en vivo en curso',
+    'Lost contact with the app, retrying…': 'Se perdió el contacto con la app. Reintentando…',
     // Python endpoints: creators, storage, social, reedit, subtitles, styling and the rest
     'Type a Twitch name or paste a Twitch / YouTube channel link.': 'Escribe un nombre de Twitch o pega el enlace de un canal de Twitch o YouTube.',
     'Type a Twitch name (like kaicenat), a twitch.tv link, or a YouTube channel link.': 'Escribe un nombre de Twitch (como kaicenat), un enlace de twitch.tv o el enlace de un canal de YouTube.',
