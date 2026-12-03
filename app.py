@@ -709,6 +709,16 @@ def start_make(b, previous=None):
    import friendly;plain,original=friendly.explain(str(e)[-600:]);save(job,{'status':'error','error':plain,'error_detail':original})
  threading.Thread(target=work,daemon=True).start();return {'job':job}
 LIVE={}
+LIVE_LOCK=threading.Lock()
+def live_busy():
+ """A session that records, or a stopped one still cutting clips (live_render has no VOD row until export starts)."""
+ return any(s_.state['status'] in ('starting','recording') or s_.state.get('pending',0)>0 for s_ in list(LIVE.values()))
+def busy():
+ return any(row.get('status') in ('running','queued','starting','recording') for row in list(state.values())) or live_busy()
+def prune_live(keep=3):
+ """Drop finished sessions beyond the newest `keep`; in place, because creators.attach holds this same dict."""
+ done=[k for k,s_ in LIVE.items() if s_.state['status'] in ('stopped','ended','error') and not s_.state.get('pending',0)]
+ for k in done[:max(0,len(done)-keep)]:LIVE.pop(k,None)
 
 def live_render(sess,start,dur,why,chat_feature):
  """Cut the backdated window out of the growing recording, caption it, write a hook, export with the user's layout."""
@@ -765,19 +775,19 @@ def live_render(sess,start,dur,why,chat_feature):
 def start_live(target,opts,creator=None,before=24,after=14):
  """Start one live-clipping session (used by the Live panel and by the creator watcher). Only one runs at a time."""
  import live_session
- for s_ in LIVE.values():
-  if s_.state['status'] in ('starting','recording'):raise RuntimeError('A live session is already running. Stop it first.')
- clip_every=live_session.clip_interval(opts.get('clip_every',0))
- sess=live_session.LiveSession(target,DATA,live_render,before,after)
- sess.creator=creator;sess.auto=bool(creator);sess.max_seconds=LIVE_AUTO_HOURS*3600 if creator else None
- sess.clip_every=clip_every
- sess.opts={'layout':opts.get('layout','blur'),'caption_style':opts.get('caption_style',captions.DEFAULT_STYLE),'language':opts.get('language') or None,
-            'cam':opts.get('cam') or {'x':0,'y':0,'w':.25,'h':.3},'game':opts.get('game') or {'x':.25,'y':0,'w':.75,'h':1},
-            'aspect':opts.get('aspect','vertical'),'resolution':opts.get('resolution',1080),'fps':opts.get('fps',0),'top':opts.get('top') if isinstance(opts.get('top'),(int,float)) else .32,'creator':creator,
-            'captions':opts.get('captions',True) is not False,'hook_mode':opts.get('hook_mode') if opts.get('hook_mode') in ('ai','title','custom') else 'ai','hook_text':str(opts.get('hook_text') or '')[:70]}
- for k in styling.KEYS+brands.KEYS+hooks.KEYS:
-  if opts.get(k) not in (None,''):sess.opts[k]=opts[k]
- LIVE[sess.id]=sess;sess.start();return sess.id
+ with LIVE_LOCK:
+  if any(s_.state['status'] in ('starting','recording') for s_ in LIVE.values()):raise RuntimeError('A live session is already running. Stop it first.')
+  clip_every=live_session.clip_interval(opts.get('clip_every',0))
+  sess=live_session.LiveSession(target,DATA,live_render,before,after)
+  sess.creator=creator;sess.auto=bool(creator);sess.max_seconds=LIVE_AUTO_HOURS*3600 if creator else None
+  sess.clip_every=clip_every
+  sess.opts={'layout':opts.get('layout','blur'),'caption_style':opts.get('caption_style',captions.DEFAULT_STYLE),'language':opts.get('language') or None,
+             'cam':opts.get('cam') or {'x':0,'y':0,'w':.25,'h':.3},'game':opts.get('game') or {'x':.25,'y':0,'w':.75,'h':1},
+             'aspect':opts.get('aspect','vertical'),'resolution':opts.get('resolution',1080),'fps':opts.get('fps',0),'top':opts.get('top') if isinstance(opts.get('top'),(int,float)) else .32,'creator':creator,
+             'captions':opts.get('captions',True) is not False,'hook_mode':opts.get('hook_mode') if opts.get('hook_mode') in ('ai','title','custom') else 'ai','hook_text':str(opts.get('hook_text') or '')[:70]}
+  for k in styling.KEYS+brands.KEYS+hooks.KEYS:
+   if opts.get(k) not in (None,''):sess.opts[k]=opts[k]
+  prune_live();LIVE[sess.id]=sess;sess.start();return sess.id
 
 @app.post('/live/start')
 def live_start(b:dict):
@@ -988,7 +998,7 @@ def llm_models(body:dict):
 import assistant
 assistant.attach(app)
 import storage
-storage.attach(app,DATA,ROOT,lambda:any(row.get('status') in ('running','queued','starting','recording') for row in list(state.values())),
+storage.attach(app,DATA,ROOT,busy,
                lambda:__import__('threading').Timer(1.5,__import__('updater').restart,[ROOT]).start())      # answer first, then restart on the new folder
 
 @app.get('/ytdl/settings')
@@ -1013,12 +1023,11 @@ def ytdl_settings_set(b:dict):
 @app.get('/update/status')
 def update_status():
  import updater
- busy=any(row.get('status') in ('running','queued','starting','recording') for row in list(state.values()))
- return updater.status(ROOT,busy)
+ return updater.status(ROOT,busy())
 @app.post('/update/apply')
 def update_apply():
  import updater
- ok,msg=updater.apply(ROOT,lambda:any(row.get('status') in ('running','queued','starting','recording') for row in list(state.values())))
+ ok,msg=updater.apply(ROOT,busy)
  if not ok:raise HTTPException(409,msg)
  return {'ok':True,'message':msg}
 
