@@ -111,8 +111,6 @@ html body .result-source-map .result-marker.ready{background:var(--hue-4)!import
 .selecting .clip-card .pick{display:block}
 .selecting .clip-card{cursor:pointer}
 .clip-card.picked{outline:2px solid var(--brand);outline-offset:-2px}
-.clip-card .trash{margin-left:auto;padding:5px 9px;font-size:13px;border-radius:8px;background:var(--sunken);border-color:var(--hairline)}
-.selecting .clip-card .trash{display:none}
 
 /* caption style tiles show how the burned subtitles look: they keep their own colours */
 .caption-choice.cs-karaoke>span{color:#fff;text-shadow:2px 2px 0 #000,-2px -2px 0 #000,2px -2px 0 #000,-2px 2px 0 #000}.cs-karaoke strong{color:#ffe500}

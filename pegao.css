@@ -189,3 +189,25 @@ main{margin:var(--inset) var(--inset) var(--inset) var(--side-w);padding:28px 32
 #editor-view .panel{margin:0;padding:18px 0;border:0;border-top:1px solid var(--hairline);border-radius:0;background:none;box-shadow:none}
 #editor-view .create-head~.import-panel{border-top:0;padding-top:0}
 @media(max-width:760px){.create-title h2{font-size:26px}#sys-pill{min-height:44px}}
+
+/* My clips card: video on --media, a two-line title, pills, then the two main actions and a menu for the rest */
+.library-grid{grid-template-columns:repeat(auto-fill,minmax(min(100%,290px),1fr))}
+.clip-card h3{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;overflow-wrap:anywhere;font:600 14px/1.35 var(--font-sans)}
+.pill[data-tone=warn]{color:var(--warn-fg);background:var(--warn-bg);border-color:var(--warn-line)}
+.card-actions{position:relative;display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:8px 4px 2px}
+.card-actions>.btn-secondary{flex:1 1 auto;min-width:0;padding:0 12px;white-space:nowrap;font-size:13px}
+.card-menu{flex:none}
+.card-menu .menu-trigger{min-width:40px;padding:0 10px;font-size:18px;line-height:1}
+.card-menu .menu{position:absolute;right:4px;bottom:calc(100% + 4px);z-index:6;min-width:176px;width:max-content;max-width:calc(100% - 8px)}
+.menu .danger{color:var(--bad-fg)}
+.selecting .clip-card .card-menu{display:none}
+@media(max-width:760px){.card-actions>.btn-secondary,.card-menu .menu-trigger,.card-menu .menu button,.card-menu .menu a{min-height:44px}.card-menu .menu-trigger{min-width:44px}}
+
+/* empty states: one sentence and the view's one filled action; loading states: silhouettes of what will arrive */
+.empty-state{display:flex;flex-direction:column;align-items:center;gap:14px;margin:0;padding:40px 20px;text-align:center;color:var(--text-muted)}
+.empty-state p{margin:0;max-width:46ch}
+.clip-skeleton{aspect-ratio:9/16;max-height:370px}
+.youtube-skeleton{aspect-ratio:16/9}
+.campaign-skeleton{min-height:140px}
+.creator-skeleton{min-height:64px}
+#toasts{position:fixed;right:16px;bottom:16px;z-index:60;display:flex;flex-direction:column;gap:8px;pointer-events:none}

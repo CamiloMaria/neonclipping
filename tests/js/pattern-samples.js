@@ -120,6 +120,8 @@ module.exports = {
   '^Three frames reviewed(.*)\\. Check the observations against the frames\\.$': 'Three frames reviewedfoo. Check the observations against the frames.',
   '^Watch on YouTube: (.+)$': 'Watch on YouTube: foo',
   '^(.+) added\\. Enable auto-clipping in Creators\\.$': 'foo added. Enable auto-clipping in Creators.',
+  '^Updated (.+) · (\\d+)\\/(\\d+) live feeds checked · 1 channel did not answer$': 'Updated foo · 5/5 live feeds checked · 1 channel did not answer',
+  '^Updated (.+) · (\\d+)\\/(\\d+) live feeds checked · (\\d+) channels did not answer$': 'Updated foo · 5/5 live feeds checked · 3 channels did not answer',
   '^Updated (.+) · (\\d+)\\/(\\d+) live feeds checked(.*)$': 'Updated foo · 5/5 live feeds checkedfoo',
   '^(.+) LIVE$': 'foo LIVE',
   '^(.+) · (.+) \\(opens in new tab\\)$': 'foo · foo (opens in new tab)',

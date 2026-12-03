@@ -60,4 +60,28 @@ function showError(el, err) {
   el.hidden = false;
   if (el.scrollIntoView) el.scrollIntoView({ block: 'nearest' });
 }
-if (typeof module !== 'undefined') module.exports = { primaryFor };
+// What "Copy text" puts on the clipboard: the title, and the caption under it after a blank line when there is one.
+function captionText(title, caption) {
+  const t = String(title || '').trim(), c = String(caption || '').trim();
+  return c ? t + '\n\n' + c : t;
+}
+
+// Copy without needing a secure page: the clipboard API first, a hidden textarea and execCommand when it refuses. false when both fail.
+async function copyText(text) {
+  try { await navigator.clipboard.writeText(text); return true; } catch (e) { /* not a secure page, or denied */ }
+  const before = document.activeElement, ta = document.createElement('textarea');
+  ta.value = text; ta.setAttribute('aria-hidden', 'true'); ta.style.cssText = 'position:fixed;top:0;left:0;opacity:0';
+  document.body.appendChild(ta); ta.select();
+  let done = false; try { done = document.execCommand('copy'); } catch (e) { /* reported by the caller */ }
+  ta.remove(); if (before && before.focus) before.focus();
+  return done;
+}
+
+// A short confirmation that disappears by itself, announced politely.
+function toast(text) {
+  let host = document.getElementById('toasts');
+  if (!host) { host = document.createElement('div'); host.id = 'toasts'; host.setAttribute('role', 'status'); document.body.appendChild(host); }
+  const t = document.createElement('div'); t.className = 'toast'; t.textContent = text; host.appendChild(t);
+  setTimeout(() => t.remove(), 2500);
+}
+if (typeof module !== 'undefined') module.exports = { primaryFor, captionText };

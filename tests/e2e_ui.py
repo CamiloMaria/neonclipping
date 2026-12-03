@@ -2,7 +2,7 @@
 
     uv run -q --with playwright python tests/e2e_ui.py --base http://127.0.0.1:8790 <check> [...]
 
-Checks: views, overflow, contrast, inventory, crawl, primaries, primaries-by-state, live-panel, live-card, sys-pill, i18n, appearance, errors.
+Checks: views, overflow, contrast, inventory, crawl, primaries, primaries-by-state, live-panel, live-card, sys-pill, i18n, appearance, errors, library.
 Each prints a JSON report and exits 1 when it fails. To add a check, write a
 function ``(args) -> (ok, report)`` and register it in CHECKS.
 """
@@ -12,9 +12,13 @@ import glob
 import json
 import os
 import re
+import shutil
+import socket
+import subprocess
 import sys
 import tempfile
 import time
+import urllib.request
 from urllib.parse import urlparse
 
 from playwright.sync_api import Error as PlaywrightError
@@ -260,6 +264,95 @@ def advanced_states(page, state):
     page.wait_for_timeout(200)
 
 
+# --- empty and loading states of My clips, the YouTube feed, Creators and Campaigns, from mocked answers -------------------------
+def feed_payload(**extra):
+    return {"updated": int(time.time()), "refreshing": False, "channels": 12, "live_checked": 12, "failures": 0, "live": [], "latest": [], "popular": [],
+            "saved_feed": {"live": [], "latest": [], "popular": []}, "saved_channels": [], "saved_ids": [], **extra}
+
+
+# state -> the elements that are filled with the brand colour in it (the page's one primary per state)
+EMPTY_PRIMARIES = {
+    "view:library/empty": ["button.btn-primary"], "view:library/loading": [],
+    "view:youtube/empty": ["button.btn-primary"], "view:youtube/empty-one-failed": ["button.btn-primary"], "view:youtube/loading": [],
+    "view:creators/empty": ["creator-add"], "view:creators/loading": ["creator-add"],
+    "dialog:side-campaigns/empty": ["button.btn-primary"], "dialog:side-campaigns/loading": [],
+}
+
+
+def release(page, held):
+    """Answer the requests a state held back (they fail, the page is reloaded after) and drop the page's routes."""
+    for route in held:
+        try:
+            route.abort()
+        except PlaywrightError:
+            pass
+    held.clear()
+    page.unroute_all()
+
+
+def empty_states(page):
+    """Visit each view with nothing to show (and with its answer still on the way) so overflow, contrast and the crawl cover them."""
+    def show(view):
+        page.click(f'[data-view="{view}"]')
+        page.wait_for_timeout(300)
+
+    def poll_feed():
+        page.evaluate("document.dispatchEvent(new Event('creator-watchlist-change'))")
+
+    page.route(re.compile(r"/library$"), lambda r: r.fulfill(json=[]))
+    show("library")
+    page.evaluate("document.getElementById('refresh-library').click()")
+    page.wait_for_selector("#library .empty-state")
+    yield "view:library/empty"
+    page.route(re.compile(r"/youtube-feed$"), lambda r: r.fulfill(json=feed_payload(failures=3)))
+    show("youtube")
+    poll_feed()
+    page.wait_for_function("document.getElementById('youtube-refresh-note').textContent.includes('3 canales no respondieron')")  # a timeout fails the run
+    yield "view:youtube/empty"
+    page.route(re.compile(r"/youtube-feed$"), lambda r: r.fulfill(json=feed_payload(failures=1)))
+    poll_feed()
+    page.wait_for_function("document.getElementById('youtube-refresh-note').textContent.includes('1 canal no respondió')")
+    yield "view:youtube/empty-one-failed"
+    page.route(re.compile(r"/creators$"), lambda r: r.fulfill(json={"creators": []}))
+    show("creators")
+    page.wait_for_selector("#creator-list .empty-state")
+    yield "view:creators/empty"
+    # the answers are still on the way: reload with them held back, and look at each view's silhouettes
+    page.unroute_all()
+    held = []
+    for pattern in (r"/library$", r"/creators$", r"/youtube-feed$"):
+        page.route(re.compile(pattern), lambda r: held.append(r))
+    page.reload()
+    settle(page)
+    page.evaluate(JS_LIB)
+    show("library")
+    page.wait_for_selector("#library .clip-skeleton")
+    yield "view:library/loading"
+    show("youtube")
+    page.wait_for_selector("#youtube-live .youtube-skeleton")
+    yield "view:youtube/loading"
+    show("creators")
+    page.wait_for_selector("#creator-list .creator-skeleton")
+    yield "view:creators/loading"
+    release(page, held)
+    if page.locator("#side-campaigns").count() and page.locator("#side-campaigns").is_visible():
+        page.route(re.compile(r"/campaigns$"), lambda r: held.append(r))
+        page.click("#side-campaigns")
+        page.wait_for_selector("dialog[open] .campaign-skeleton")
+        yield "dialog:side-campaigns/loading"
+        close_dialogs(page)
+        release(page, held)
+        page.route(re.compile(r"/campaigns$"), lambda r: r.fulfill(json={"platforms": []}))
+        page.click("#side-campaigns")
+        page.wait_for_selector("dialog[open] .campaign-feedback .empty-state")
+        yield "dialog:side-campaigns/empty"
+        close_dialogs(page)
+        page.unroute_all()
+    page.reload()
+    settle(page)
+    page.evaluate(JS_LIB)
+
+
 def states(page):
     """Visit every sidebar view with its Advanced tabs, then every sidebar dialog with its tabs."""
     views = page.eval_on_selector_all("[data-view]", "els => els.map(e => e.dataset.view)")
@@ -267,6 +360,11 @@ def states(page):
         page.click(f'[data-view="{view}"]')
         page.wait_for_timeout(400)
         yield f"view:{view}"
+        if view == "library" and page.locator("#library .menu-trigger").count():  # the card's menu open: it must fit and read well too
+            page.locator("#library .menu-trigger").first.click()
+            page.wait_for_timeout(200)
+            yield "view:library/menu"
+            page.keyboard.press("Escape")
         if view == "editor" and page.locator(INPUT_SEG).count():  # the other input mode shows the video controls the default hides
             for mode in ("video", "live"):
                 page.click(f'{INPUT_SEG} [data-mode="{mode}"]')
@@ -280,6 +378,7 @@ def states(page):
                     page.evaluate(JS_ERRORS_CLEAR)
             yield from live_card_states(page)
         yield from advanced_states(page, f"view:{view}")
+    yield from empty_states(page)
     editor = page.locator(CLIP_EDITOR_NAV)
     if editor.count() and editor.is_visible():
         editor.click()
@@ -642,11 +741,11 @@ def i18n_zones(browser, args):
     # creator mini cards are built by fillCreatorFeed from the library: the scratch record belongs to creator c1
     page.evaluate("() => { const g = document.createElement('div'); g.id = 'zone-creator'; document.body.append(g); return fillCreatorFeed('c1', g); }")
     page.wait_for_selector("#zone-creator .mk b", state="attached", timeout=8000)
-    if not wait_until(page, "document.querySelector('#library .clip-card .card-links button')?.textContent.trim() === 'Editar clip'"):
+    if not wait_until(page, "document.querySelector('#library .clip-card .menu button:first-child')?.textContent.trim() === 'Editar clip'"):
         failures.append({"part": "zones", "problem": "the library card control never showed its translation"})
     got = page.evaluate(r"""() => {
       const orig = el => I18n.original(el).trim(), txt = el => el.textContent.trim();
-      const btn = document.querySelector('#library .clip-card .card-links button');
+      const btn = document.querySelector('#library .clip-card .menu button:first-child');
       return {
         ui: { shown: txt(btn), original: orig(btn) },
         library: txt(document.querySelector('#library .clip-card h3')),
@@ -939,6 +1038,8 @@ def check_primaries_by_state(args):
         page.set_input_files("#file", {"name": "a.mp4", "mimeType": "video/mp4", "buffer": b"x"})
         wait_until(page, "!!document.getElementById('link-status') && I18n.original(document.getElementById('link-status')).trim() === 'File ready'")
         expect(page, "video, file uploaded and no link", ["make"])
+        for state in empty_states(page):  # one filled element in each empty and loading state of the other views
+            expect(page, state, EMPTY_PRIMARIES[state])
         ctx.close()
         browser.close()
     return not failures, {"failures": failures, "states": seen}
@@ -1447,10 +1548,282 @@ def check_live_card(args):
     return not failures, {"failures": failures}
 
 
+# --- My clips: the card actions, the menu, the delete path and the empty state, on a throwaway data dir ------------------------
+LIB_CLIPS = {  # id -> (title, caption, has subtitles, source video)
+    "a" * 32: ("Guardaespaldas para famosos?", "Mira esto #viral", True, "5" * 32),
+    "b" * 32: ("Pleito en la casa", "", False, "6" * 32),
+    "c" * 32: ("Tercer clip de prueba", "otro texto", True, "7" * 32),
+}
+
+
+def make_library_dir(path, clips=LIB_CLIPS):
+    """A data dir with finished clips (and the source video each was cut from). Placeholder bytes: the check never plays them."""
+    for cid, (title, caption, srt, source) in clips.items():
+        record = {"source": source, "settings": {"title": title, "post_caption": caption, "layout": "stack", "viral_score": 82 if cid[0] == "a" else 40,
+                                                   "viral_parts": {"hook": 20, "engagement": 18, "value": 12, "shareability": 9}},
+                  "result": {"status": "done", "file": cid + ".mp4", "meta": {"duration": 12.5}, "srt": srt and f"/text/{cid}/srt"}}
+        with open(os.path.join(path, cid + ".json"), "w", encoding="utf-8") as fh:
+            json.dump(record, fh)
+        for name in (cid + ".mp4", source + ".mp4") + ((cid + ".srt",) if srt else ()):
+            with open(os.path.join(path, name), "wb") as fh:
+                fh.write(b"\0" * 64)
+
+
+def serve(data_dir):
+    """Start the app on a free port over data_dir (auto-update off). Returns (process, base URL)."""
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        port = s.getsockname()[1]
+    python = os.path.join(ROOT, ".venv", "bin", "python")
+    env = dict(os.environ, NEONCLIPPING_NO_AUTOUPDATE="1", NEONCLIPPING_PORT=str(port), NEONCLIPPING_DATA_DIR=data_dir)
+    log = open(os.path.join(data_dir, "..", os.path.basename(data_dir) + ".log"), "wb")
+    proc = subprocess.Popen([python if os.path.exists(python) else sys.executable, os.path.join(ROOT, "app.py")], cwd=ROOT, env=env, stdout=log, stderr=log)
+    base = f"http://127.0.0.1:{port}"
+    for _ in range(120):
+        try:
+            urllib.request.urlopen(base + "/library", timeout=2).read()
+            return proc, base
+        except OSError:
+            if proc.poll() is not None:
+                break
+            time.sleep(0.5)
+    proc.kill()
+    raise SystemExit(f"the app did not start over {data_dir}; see its log next to the directory")
+
+
+def stop(proc):
+    proc.terminate()
+    try:
+        proc.wait(10)
+    except subprocess.TimeoutExpired:
+        proc.kill()
+        proc.wait()
+
+
+JS_CARD = r"""
+(title) => {
+  const card = [...document.querySelectorAll('#library .clip-card')].find(c => c.querySelector('h3').textContent === title);
+  if (!card) return null;
+  const q = s => card.querySelector(s), menu = q('.menu'), trigger = q('.menu-trigger');
+  const dl = q('[data-act=download]'), copy = q('[data-act=copy]');
+  return { download: dl && dl.getAttribute('download'), href: dl && dl.getAttribute('href'), dlText: dl && dl.textContent.trim(), copyText: copy && copy.textContent.trim(),
+    dlClass: dl && dl.className, copyClass: copy && copy.className, expanded: trigger && trigger.getAttribute('aria-expanded'),
+    menuHidden: menu ? menu.hidden : null, items: menu ? [...menu.querySelectorAll('[role=menuitem]')].map(i => ({ text: i.textContent.trim(), href: i.getAttribute('href'), download: i.getAttribute('download') })) : [],
+    focusOnTrigger: document.activeElement === trigger, pills: [...card.querySelectorAll('.pill')].map(p => p.textContent.trim()),
+    parts: card.querySelectorAll('.vp').length, titleOff: q('h3').dataset.i18n, clamp: getComputedStyle(q('h3')).webkitLineClamp };
+}
+"""
+JS_PATCH_CLIPBOARD = r"""
+(mode) => {
+  window.__copied = null;
+  if (mode === 'api-fails') { navigator.clipboard.writeText = () => Promise.reject(new Error('denied')); }
+  if (mode === 'all-fail') { navigator.clipboard.writeText = () => Promise.reject(new Error('denied')); document.execCommand = () => false; }
+}
+"""
+
+
+def check_library(args):
+    """My clips over a throwaway data dir: the card's actions and download names, the copy fallbacks, the menu, the delete confirm
+    (cancelled, then accepted) and what it removes, and the empty state."""
+    failures = []
+    work = tempfile.mkdtemp(prefix="pegao-library-")
+    data, empty = os.path.join(work, "data"), os.path.join(work, "empty")
+    os.makedirs(data)
+    os.makedirs(empty)
+    make_library_dir(data)
+    procs = []
+
+    def expect(step, got, **want):
+        if got is None:
+            failures.append({"step": step, "problem": "not on the page"})
+            return
+        diff = {k: [v, got.get(k)] for k, v in want.items() if got.get(k) != v}
+        if diff:
+            failures.append({"step": step, "expected_vs_observed": diff})
+
+    def exists(name):
+        return os.path.exists(os.path.join(data, name))
+
+    try:
+        proc, base = serve(data)
+        procs.append(proc)
+        with sync_playwright() as p:
+            browser = p.chromium.launch(executable_path=args.chromium or chromium_path(), headless=True)
+            ctx = browser.new_context(viewport={"width": 1440, "height": 900}, permissions=["clipboard-read", "clipboard-write"])
+            ctx.add_init_script("localStorage.setItem('nc_auto_update','0');")
+            page = ctx.new_page()
+            page.set_default_timeout(6000)
+            posts, dialogs = [], []
+            page.on("request", lambda r: posts.append(r.post_data_json) if r.method == "POST" and r.url.endswith("/library/delete") else None)
+            page.goto(f"{base}/?theme=dark")
+            settle(page)
+            page.evaluate(JS_LIB)
+            page.click('[data-view="library"]')
+            page.wait_for_selector("#library .clip-card")
+            title_a, title_b = LIB_CLIPS["a" * 32][0], LIB_CLIPS["b" * 32][0]
+            a = page.evaluate(JS_CARD, title_a)
+            expect("download name and label", a, download=f"pegao-guardaespaldas-para-famosos-{'a' * 32}.mp4", href=f"/media/{'a' * 32}",
+                   dlText="Descargar MP4", copyText="Copiar texto", titleOff="off")
+            expect("both main actions are outlined buttons", a, dlClass="btn-secondary", copyClass="btn-secondary")
+            expect("viral pill, status pill and sub-scores", a, parts=4)
+            if a and not (len(a["pills"]) == 2 and a["pills"][0].endswith("82")):
+                failures.append({"step": "pills", "observed": a["pills"]})
+            expect("two-line title", a, clamp="2")
+            # on a phone the actions and the menu items are at least 44 px tall
+            phone = browser.new_context(viewport={"width": 390, "height": 844})
+            phone.add_init_script("localStorage.setItem('nc_auto_update','0');")
+            small_page = phone.new_page()
+            small_page.set_default_timeout(6000)
+            small_page.goto(f"{base}/?theme=dark")
+            settle(small_page)
+            small_page.evaluate(JS_LIB)
+            small_page.click('[data-view="library"]')
+            small_page.wait_for_selector("#library .clip-card")
+            small_page.locator("#library .menu-trigger").first.click()
+            small = small_page.evaluate(JS_SMALL, "#library .card-actions > *, #library .card-actions .menu-trigger, #library .menu [role=menuitem]")
+            if small:
+                failures.append({"step": "touch targets at 390", "under_44": small})
+            phone.close()
+            # copy: the title, a blank line and the caption; the title alone without a caption
+            def copy_and_read(title):
+                page.evaluate("document.querySelector('#toasts') && (document.querySelector('#toasts').innerHTML = '')")
+                page.locator("#library .clip-card", has_text=title).locator("[data-act=copy]").click()
+                return page.evaluate("navigator.clipboard.readText()")
+            got = copy_and_read(title_a)
+            if got != f"{title_a}\n\nMira esto #viral":
+                failures.append({"step": "copy text", "observed": got})
+            if not wait_until(page, "!!document.querySelector('#toasts .toast') && document.querySelector('#toasts .toast').textContent.trim() === 'Copiado'", 3000):
+                failures.append({"step": "copy toast", "problem": "no 'Copiado' toast after a successful copy"})
+            got = copy_and_read(title_b)
+            if got != title_b:
+                failures.append({"step": "copy text without a caption", "observed": got})
+            # the clipboard API refuses: the textarea fallback still copies
+            page.evaluate(JS_PATCH_CLIPBOARD, "api-fails")
+            got = copy_and_read(title_a)
+            if got != f"{title_a}\n\nMira esto #viral":
+                failures.append({"step": "copy fallback", "observed": got})
+            # nothing can copy: an error box, never "Copied"
+            page.evaluate(JS_PATCH_CLIPBOARD, "all-fail")
+            page.evaluate("document.querySelector('#toasts').innerHTML = ''")
+            page.locator("#library .clip-card", has_text=title_a).locator("[data-act=copy]").click()
+            if not wait_until(page, "!!document.querySelector('#library-error .error-box')", 3000):
+                failures.append({"step": "copy failure", "problem": "no error box when nothing could copy"})
+            page.wait_for_timeout(300)
+            if page.evaluate("[...document.querySelectorAll('#toasts .toast')].some(t => /Copiado|Copied/.test(t.textContent))"):
+                failures.append({"step": "copy failure", "problem": "a false 'Copiado' toast"})
+            page.reload()
+            settle(page)
+            page.evaluate(JS_LIB)
+            page.click('[data-view="library"]')
+            page.wait_for_selector("#library .clip-card")
+            # the menu
+            a = page.evaluate(JS_CARD, title_a)
+            expect("menu closed at first", a, expanded="false", menuHidden=True)
+            card_a = page.locator("#library .clip-card", has_text=title_a)
+            card_a.locator(".menu-trigger").click()
+            a = page.evaluate(JS_CARD, title_a)
+            expect("menu open", a, expanded="true", menuHidden=False)
+            texts = [i["text"] for i in a["items"]] if a else []
+            if texts != ["Editar clip", "Portada", "Subtítulos SRT", "Enviar a campaña", "Borrar"]:
+                failures.append({"step": "menu items", "observed": texts})
+            by = {i["text"]: i for i in a["items"]} if a else {}
+            if by.get("Portada", {}).get("download") != f"pegao-guardaespaldas-para-famosos-{'a' * 32}-portada.jpg" or by.get("Portada", {}).get("href") != f"/cover/{'a' * 32}":
+                failures.append({"step": "cover link", "observed": by.get("Portada")})
+            if by.get("Subtítulos SRT", {}).get("download") != f"pegao-guardaespaldas-para-famosos-{'a' * 32}.srt":
+                failures.append({"step": "subtitles link", "observed": by.get("Subtítulos SRT")})
+            page.keyboard.press("Escape")
+            a = page.evaluate(JS_CARD, title_a)
+            expect("Escape closes the menu and returns to its button", a, expanded="false", menuHidden=True, focusOnTrigger=True)
+            card_a.locator(".menu-trigger").click()
+            page.mouse.click(5, 5)
+            expect("a click outside closes the menu", page.evaluate(JS_CARD, title_a), expanded="false", menuHidden=True)
+            page.locator("#library .clip-card", has_text=title_b).locator(".menu-trigger").click()
+            b = page.evaluate(JS_CARD, title_b)
+            texts = [i["text"] for i in b["items"]] if b else []
+            if "Subtítulos SRT" in texts or "Portada" not in texts:
+                failures.append({"step": "menu of a clip without subtitles", "observed": texts})
+            page.keyboard.press("Escape")
+            # delete, cancelled: the confirm names the title and not the sources; nothing is deleted
+            def delete_via_menu(title, accept):
+                msg = []
+                def on_dialog(d):
+                    msg.append(d.message)
+                    d.accept() if accept else d.dismiss()
+                page.once("dialog", on_dialog)
+                page.locator("#library .clip-card", has_text=title).locator(".menu-trigger").click()
+                page.locator("#library .clip-card", has_text=title).get_by_role("menuitem", name="Borrar").click()
+                page.wait_for_timeout(600)
+                return msg
+            msg = delete_via_menu(title_a, accept=False)
+            if len(msg) != 1 or title_a not in msg[0] or "videos originales" in msg[0] or "Antes descarga" not in msg[0]:
+                failures.append({"step": "delete confirm", "observed": msg})
+            if posts or not exists("a" * 32 + ".mp4"):
+                failures.append({"step": "delete cancelled", "problem": "something was deleted or requested", "posts": posts})
+            # Select mode with the sources box ticked, left again: the menu's Delete must not delete sources
+            page.click("#lib-select")
+            page.check("#lib-sources")
+            page.click("#lib-done")
+            if page.is_checked("#lib-sources"):
+                failures.append({"step": "leave Select mode", "problem": "the sources box stayed ticked"})
+            msg = delete_via_menu(title_a, accept=True)
+            if len(msg) != 1 or "videos originales" in msg[0]:
+                failures.append({"step": "delete after Select mode", "observed": msg})
+            page.wait_for_function(f"![...document.querySelectorAll('#library h3')].some(h => h.textContent === {json.dumps(title_a)})")
+            if len(posts) != 1 or posts[0].get("with_sources") is not False or posts[0].get("ids") != ["a" * 32]:
+                failures.append({"step": "delete request", "observed": posts})
+            if exists("a" * 32 + ".mp4") or exists("a" * 32 + ".json"):
+                failures.append({"step": "delete accepted", "problem": "the clip files are still there"})
+            if not exists("5" * 32 + ".mp4"):
+                failures.append({"step": "delete accepted", "problem": "the source video was deleted by the menu's Delete"})
+            # the other path: Select mode with the box ticked does delete the sources (so the check above is not vacuous)
+            posts.clear()
+            page.click("#lib-select")
+            page.check("#lib-sources")
+            page.locator("#library .clip-card", has_text=LIB_CLIPS["c" * 32][0]).locator(".pick").check()
+            msg = []
+            page.once("dialog", lambda d: (msg.append(d.message), d.accept()))
+            page.click("#lib-delete")
+            page.wait_for_function(f"![...document.querySelectorAll('#library h3')].some(h => h.textContent === {json.dumps(LIB_CLIPS['c' * 32][0])})")
+            if len(msg) != 1 or "videos originales" not in msg[0] or len(posts) != 1 or posts[0].get("with_sources") is not True or exists("7" * 32 + ".mp4"):
+                failures.append({"step": "Select mode delete with sources", "observed": msg, "posts": posts, "source_left": exists("7" * 32 + ".mp4")})
+            ctx.close()
+            # the empty state
+            proc2, base2 = serve(empty)
+            procs.append(proc2)
+            ctx = browser.new_context(viewport={"width": 1440, "height": 900})
+            ctx.add_init_script("localStorage.setItem('nc_auto_update','0');")
+            page = ctx.new_page()
+            page.set_default_timeout(6000)
+            page.goto(f"{base2}/?theme=dark")
+            settle(page)
+            page.evaluate(JS_LIB)
+            page.click('[data-view="library"]')
+            page.wait_for_selector("#library .empty-state")
+            got = page.evaluate("""() => { const e = document.querySelector('#library .empty-state'), b = e.querySelector('button');
+                return { text: e.querySelector('p').textContent.trim(), button: b && b.textContent.trim(), cards: document.querySelectorAll('#library .clip-card').length }; }""")
+            if got != {"text": "Aquí va tu primer clip. Exporta un momento para empezar tu biblioteca.", "button": "Crear clips", "cards": 0}:
+                failures.append({"step": "empty state", "observed": got})
+            filled = page.evaluate(JS_PRIMARIES)
+            if filled["count"] != 1:
+                failures.append({"step": "empty state primaries", "observed": filled["ids"]})
+            page.click("#library .empty-state button")
+            if not wait_until(page, "!document.getElementById('editor-view').hidden && document.getElementById('library-view').hidden", 3000):
+                failures.append({"step": "empty state button", "problem": "Create clips did not open the editor"})
+            ctx.close()
+            browser.close()
+    except PlaywrightError as e:  # a missing element or a timeout is a failed step, not a crash
+        failures.append({"step": "browser", "problem": str(e).splitlines()[0]})
+    finally:
+        for proc in procs:
+            stop(proc)
+        shutil.rmtree(work, ignore_errors=True)
+    return not failures, {"failures": failures}
+
+
 CHECKS = {"views": check_views, "overflow": check_overflow, "contrast": check_contrast,
           "inventory": check_inventory, "crawl": check_crawl, "primaries": check_primaries, "primaries-by-state": check_primaries_by_state,
           "live-panel": check_live_panel, "live-card": check_live_card, "sys-pill": check_sys_pill, "i18n": check_i18n,
-          "appearance": check_appearance, "errors": check_errors}
+          "appearance": check_appearance, "errors": check_errors, "library": check_library}
 
 
 def main():

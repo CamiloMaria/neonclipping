@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { primaryFor } = require('../../ui-state.js');
+const { primaryFor, captionText } = require('../../ui-state.js');
 
 const video = extra => primaryFor({ mode: 'video', hasUrl: false, running: false, interrupted: false, liveStatus: null, ...extra });
 const live = liveStatus => primaryFor({ mode: 'live', hasUrl: false, running: false, interrupted: false, liveStatus });
@@ -28,4 +28,9 @@ test('one primary at most, always one of the four known ones', () => {
   for (const mode of ['live', 'video']) for (const hasUrl of [true, false]) for (const running of [true, false])
     for (const interrupted of [true, false]) for (const liveStatus of [null, 'starting', 'recording', 'stopped', 'ended', 'error', 'x'])
       assert.ok(known.has(primaryFor({ mode, hasUrl, running, interrupted, liveStatus })));
+});
+
+test('copied text is the title, a blank line and the caption', () => assert.equal(captionText('Title', 'Caption #tag'), 'Title\n\nCaption #tag'));
+test('copied text is the title alone without a caption', () => {
+  for (const empty of ['', '  \n', null, undefined]) assert.equal(captionText('Title', empty), 'Title');
 });

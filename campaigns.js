@@ -171,8 +171,16 @@
       if (currentFilter === 'gaming') return platform.good_for.some(tag => tag === 'GTA' || tag === 'Streams');
       return platform.good_for.includes(currentFilter);
     });
-    feedback.textContent = visible.length ? '' : platforms.length ? 'No platforms match this filter.' :
-      'Campaigns will appear here when their partner links are available.';
+    feedback.replaceChildren();
+    if (!visible.length) {
+      const empty = element('div', 'empty-state');
+      empty.append(element('p', '', platforms.length ? 'No platforms match this filter.' : 'Campaigns will appear here when their partner links are available.'));
+      const again = element('button', 'btn-primary', platforms.length ? 'All platforms' : 'Try again');
+      again.type = 'button';
+      again.onclick = platforms.length ? () => { currentFilter = 'all'; render(); } : () => open(currentFilter);
+      empty.append(again);
+      feedback.append(empty);
+    }
     grid.replaceChildren(...visible.map(cardFor));
   }
 
@@ -195,6 +203,11 @@
     dealsGrid.replaceChildren();
     grid.replaceChildren();
     feedback.textContent = 'Loading campaigns…';
+    grid.replaceChildren(...[1, 2, 3].map(() => {
+      const silhouette = element('div', 'skeleton campaign-skeleton');
+      silhouette.setAttribute('aria-hidden', 'true');
+      return silhouette;
+    }));
     if (!dialog.open) dialog.showModal();
     dialog.scrollTop = 0;
     try {
@@ -209,6 +222,7 @@
       loadDeals(platforms.find(platform => platform.id === 'contentrewards'), attempt);
     } catch {
       if (attempt !== loadNumber) return;
+      grid.replaceChildren();
       showError(feedback, 'Campaigns could not load.');
       const retry = element('button', 'mini-btn', 'Retry');
       retry.type = 'button';

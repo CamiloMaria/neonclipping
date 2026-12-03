@@ -99,11 +99,37 @@
     if (shown !== message) element.textContent = message;
   }
 
-  function updateGrid(grid, entries, message) {
-    const signature = JSON.stringify([entries, message, entries.map(isSaved)]);
+  // Before the first answer, and while a refresh has nothing to show yet: 16:9 silhouettes where the cards will be.
+  function showLoading(grid) {
+    if (rendered[grid.id] === 'loading') return;
+    rendered[grid.id] = 'loading';
+    grid.replaceChildren(...[1, 2, 3].map(() => {
+      const silhouette = node('div', 'skeleton youtube-skeleton');
+      silhouette.setAttribute('aria-hidden', 'true');
+      return silhouette;
+    }));
+  }
+
+  // The empty state is one sentence; `action` is the one filled button (label, handler) that goes with it.
+  function updateGrid(grid, entries, message, action) {
+    const signature = JSON.stringify([entries, message, !!action, entries.map(isSaved)]);
     if (rendered[grid.id] === signature) return;
     rendered[grid.id] = signature;
-    grid.replaceChildren(...(entries.length ? entries.map(card) : [node('p', 'youtube-empty', message)]));
+    if (entries.length) { grid.replaceChildren(...entries.map(card)); return; }
+    const empty = node('div', 'empty-state youtube-empty');
+    empty.append(node('p', '', message));
+    if (action) {
+      const button = node('button', 'btn-primary', action[0]);
+      button.type = 'button';
+      button.onclick = action[1];
+      empty.append(button);
+    }
+    grid.replaceChildren(empty);
+  }
+
+  function addChannel() {
+    document.querySelector('[data-view="creators"]').click();
+    document.getElementById('creator-url').focus();
   }
 
   function render() {
@@ -116,16 +142,17 @@
     const note = refreshing ? 'Checking YouTube…' :
       !updated ? 'YouTube is temporarily unavailable. Retrying automatically.' :
       'Updated ' + checked + ' · ' + liveChecked + '/' + channels + ' live feeds checked' +
-        (failures ? ' · Some sources unavailable' : '');
+        (failures ? ' · ' + failures + (failures === 1 ? ' channel did not answer' : ' channels did not answer') : '');
     setText(refreshNote, note);
     sidebarCount.hidden = !payload.live.length;
     setText(sidebarCount, payload.live.length ? String(payload.live.length) + ' LIVE' : '');
-    updateGrid(liveGrid, live, noSaved ? 'Add a YouTube channel in Creators or save one from this feed.' :
-      refreshing ? 'Checking for live streams…' :
+    if (refreshing && !noSaved && !live.length) showLoading(liveGrid);
+    else updateGrid(liveGrid, live, noSaved ? 'Add a YouTube channel in Creators or save one from this feed.' :
       liveChecked ? 'No live streams found among the checked creators.' : 'Live status is temporarily unavailable.');
-    updateGrid(videoGrid, sort.value === 'latest' ? latest : popular,
-      noSaved ? 'Saved YouTube channels will appear here.' :
-        refreshing ? 'Finding videos…' : 'No videos available here yet.');
+    const videos = sort.value === 'latest' ? latest : popular;
+    if (refreshing && !noSaved && !videos.length) showLoading(videoGrid);
+    else updateGrid(videoGrid, videos, noSaved ? 'Saved YouTube channels will appear here.' : 'No videos available here yet.',
+      videos.length ? null : ['Add creator', addChannel]);
   }
 
   async function poll() {
@@ -139,6 +166,7 @@
       render();
     } catch {
       setText(refreshNote, 'Could not update the feed. Retrying automatically.');
+      if (!payload) for (const grid of [liveGrid, videoGrid]) updateGrid(grid, [], 'Could not update the feed. Retrying automatically.');
     } finally {
       running = false;
       timer = setTimeout(poll, queued ? 0 : payload?.refreshing ? 2500 : 45000);
@@ -153,5 +181,7 @@
     else poll();
   });
   document.addEventListener('visibilitychange', poll);
+  showLoading(liveGrid);
+  showLoading(videoGrid);
   poll();
 })();

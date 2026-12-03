@@ -108,6 +108,12 @@ function realDictionary() {
   return globalThis.I18N_ES;
 }
 
+test('the real dictionary: a clip title in the delete confirm stays as written, even when it is a dictionary entry', () => {
+  const dict = realDictionary(), tail = '? This cannot be undone. Download anything you want to keep first.';
+  assert.match(translate('Permanently delete "Delete"' + tail, dict), /^¿Borrar "Delete" para siempre\?/);
+  assert.match(translate('Permanently delete "Make clips" and their source videos' + tail, dict), /^¿Borrar "Make clips" y sus videos originales/);
+});
+
 test('the real dictionary: every pattern is the first one that matches its own sample, so none hides another', () => {
   const dict = realDictionary(), samples = require('./pattern-samples.js'), problems = [];
   dict.patterns.forEach(([rx], i) => {
@@ -135,6 +141,10 @@ const PRODUCED = [
   ['Neon glow hook', 'gancho estilo Brillo neón'],
   ['Permanently delete 3 clips and their source videos? This cannot be undone. Download anything you want to keep first.',
     '¿Borrar 3 clips y sus videos originales para siempre? No se puede deshacer. Antes descarga lo que quieras conservar.'],
+  ['Permanently delete 1 clip? This cannot be undone. Download anything you want to keep first.',
+    '¿Borrar 1 clip para siempre? No se puede deshacer. Antes descarga lo que quieras conservar.'],
+  ['Updated 5:20 PM · 12/30 live feeds checked · 1 channel did not answer', 'Actualizado 5:20 PM · 12/30 feeds en vivo revisados · 1 canal no respondió'],
+  ['Updated 5:20 PM · 12/30 live feeds checked · 3 channels did not answer', 'Actualizado 5:20 PM · 12/30 feeds en vivo revisados · 3 canales no respondieron'],
   ['Permanently delete 3 clips? This cannot be undone. Download anything you want to keep first.',
     '¿Borrar 3 clips para siempre? No se puede deshacer. Antes descarga lo que quieras conservar.'],
   ['Downloading the part with FFmpeg: 120 MB so far, 45 s (long parts take a few minutes)',

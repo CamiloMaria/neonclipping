@@ -80,7 +80,134 @@ function campaignButton(game, tags = []) {
   button.textContent = 'Submit to a campaign';
   return button;
 }
-async function refreshLibrary(){const clips=await request('/library');const lerr=$('library-error');if(lerr)lerr.replaceChildren();$('library-count').textContent=clips.length;const host=$('library');host.replaceChildren();if(!clips.length){const empty=document.createElement('div');empty.className='empty-library';empty.textContent='Your first clip belongs here. Export a moment to start your library.';host.append(empty);}for(const clip of clips){const card=document.createElement('article');card.className='clip-card';const video=document.createElement('video');video.src='/media/'+clip.id;video.controls=true;lazyVideo(video);const title=document.createElement('h3');title.textContent=clip.title;title.dataset.i18n='off';const meta=document.createElement('p');meta.textContent=(clip.meta.duration||0).toFixed(1)+' seconds · '+(clip.settings.layout||'stack')+' · '+new Date(clip.created*1000).toLocaleDateString();const links=document.createElement('div');links.className='card-links';const download=document.createElement('a');download.href='/media/'+clip.id;download.download=fileName(clip.title,clip.id,'mp4');download.textContent='↓ MP4';links.append(download);if(clip.srt){const sub=document.createElement('a');sub.href='/text/'+clip.id+'/srt';sub.textContent='↓ SRT';links.append(sub);}const edit=document.createElement('button');edit.textContent='Edit clip';edit.onclick=()=>openSavedClip(clip.id).catch(fail);links.append(edit,campaignButton(clip.settings.game_name,clip.settings.hashtags));const sc=document.createElement('div');sc.className='viral lib';if(clip.score!=null){const pt=clip.score_parts||{},bar=(k,n)=>pt[k]==null?'':'<span class="vp"><i>'+n+'</i><em style="width:'+Math.round(Math.max(0,Math.min(25,pt[k]))*4)+'%"></em><small>'+pt[k]+'</small></span>';sc.innerHTML='<b>🔥 Viral '+clip.score+'</b><span class="vr '+(clip.score>=70?'ok':'rv')+'">'+(clip.score>=70?'Ready to post':'Review first')+'</span>'+(Object.keys(pt).length?'<div class="vparts">'+bar('hook','Hook')+bar('engagement','Engagement')+bar('value','Value')+bar('shareability','Share')+'</div>':'');}card.append(video,title,sc,meta,links);appendVisualReview(card,clip.settings.visual_review);if(clip.settings.features)liveStars(card,clip.id);host.append(card);}}
+// A "⋯" button that opens a small menu of actions. Esc closes it and returns focus to the button, Up/Down/Home/End move between
+// items, a click outside or on an item closes it. The items are links or buttons the caller built.
+function overflowMenu(label, items) {
+  const wrap = document.createElement('div');
+  wrap.className = 'card-menu';
+  const trigger = document.createElement('button');
+  trigger.type = 'button';
+  trigger.className = 'btn-secondary menu-trigger';
+  trigger.textContent = '⋯';
+  trigger.title = label;
+  trigger.setAttribute('aria-label', label);
+  trigger.setAttribute('aria-haspopup', 'menu');
+  trigger.setAttribute('aria-expanded', 'false');
+  const menu = document.createElement('div');
+  menu.className = 'menu';
+  menu.setAttribute('role', 'menu');
+  menu.hidden = true;
+  for (const item of items) { item.setAttribute('role', 'menuitem'); menu.append(item); }
+  const close = back => { menu.hidden = true; trigger.setAttribute('aria-expanded', 'false'); if (back) trigger.focus(); };
+  wrap.closeMenu = () => close(false);
+  trigger.onclick = () => {
+    const opening = menu.hidden;
+    document.querySelectorAll('.card-menu').forEach(w => w.closeMenu());
+    if (!opening) return;
+    menu.hidden = false;
+    trigger.setAttribute('aria-expanded', 'true');
+    menu.firstElementChild.focus();
+  };
+  menu.addEventListener('click', event => { if (event.target.closest('[role=menuitem]')) close(false); });
+  wrap.addEventListener('keydown', event => {
+    if (menu.hidden) return;
+    if (event.key === 'Escape') { event.stopPropagation(); close(true); return; }
+    const list = [...menu.children], at = list.indexOf(document.activeElement);
+    const to = { ArrowDown: (at + 1) % list.length, ArrowUp: (at - 1 + list.length) % list.length, Home: 0, End: list.length - 1 }[event.key];
+    if (to !== undefined) { event.preventDefault(); list[to].focus(); }
+  });
+  wrap.append(trigger, menu);
+  return wrap;
+}
+document.addEventListener('click', event => document.querySelectorAll('.card-menu').forEach(w => { if (!w.contains(event.target)) w.closeMenu(); }));
+
+function clipCard(clip) {
+  const settings = clip.settings || {};
+  const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text) n.textContent = text; return n; };
+  const card = el('article', 'clip-card');
+  const video = el('video');
+  video.src = '/media/' + clip.id;
+  video.controls = true;
+  lazyVideo(video);
+  const title = el('h3', '', clip.title);
+  title.title = clip.title;
+  title.dataset.i18n = 'off';
+  const meta = el('p', '', (clip.meta.duration || 0).toFixed(1) + ' seconds · ' + (settings.layout || 'stack') + ' · ' + new Date(clip.created * 1000).toLocaleDateString());
+  const scores = el('div', 'viral lib');
+  if (clip.score != null) {
+    const pill = (tone, text) => { const p = el('span', 'pill', text); p.dataset.tone = tone; return p; };
+    scores.append(pill('muted', '🔥 Viral ' + clip.score), clip.score >= 70 ? pill('ok', 'Ready to post') : pill('warn', 'Review first'));
+    const parts = clip.score_parts || {};
+    const bar = (key, name) => parts[key] == null ? '' : '<span class="vp"><i>' + name + '</i><em style="width:' + Math.round(Math.max(0, Math.min(25, parts[key])) * 4) + '%"></em><small>' + parts[key] + '</small></span>';
+    if (Object.keys(parts).length) {
+      const grid = el('div', 'vparts');
+      grid.innerHTML = bar('hook', 'Hook') + bar('engagement', 'Engagement') + bar('value', 'Value') + bar('shareability', 'Share');
+      scores.append(grid);
+    }
+  }
+  const download = el('a', 'btn-secondary', 'Download MP4');
+  download.href = '/media/' + clip.id;
+  download.download = fileName(clip.title, clip.id, 'mp4');
+  download.dataset.act = 'download';
+  download.dataset.cover = 'menu'; // the cover link lives in the menu, not beside this one
+  const copy = el('button', 'btn-secondary', 'Copy text');
+  copy.type = 'button';
+  copy.dataset.act = 'copy';
+  copy.onclick = async () => {
+    if (await copyText(captionText(settings.title || clip.title, settings.post_caption))) toast('Copied');
+    else failLibrary(new Error('Could not copy the text.'));
+  };
+  const edit = el('button', '', 'Edit clip');
+  edit.type = 'button';
+  edit.onclick = () => openSavedClip(clip.id).catch(fail);
+  const cover = el('a', '', 'Cover');
+  cover.href = '/cover/' + clip.id;
+  cover.download = fileName(clip.title, clip.id, 'jpg', 'portada');
+  const items = [edit, cover];
+  if (clip.srt) {
+    const srt = el('a', '', 'SRT subtitles');
+    srt.href = '/text/' + clip.id + '/srt';
+    srt.download = fileName(clip.title, clip.id, 'srt');
+    items.push(srt);
+  }
+  const campaign = campaignButton(settings.game_name, settings.hashtags);
+  campaign.className = '';
+  const del = el('button', 'danger', 'Delete');
+  del.type = 'button';
+  del.onclick = () => window.removeClips([clip.id], clip.title, { withSources: false });
+  items.push(campaign, del);
+  const actions = el('div', 'card-actions');
+  actions.append(download, copy, overflowMenu('More actions', items));
+  card.append(video, title, scores, meta, actions);
+  appendVisualReview(card, settings.visual_review);
+  if (settings.features) liveStars(card, clip.id);
+  return card;
+}
+async function refreshLibrary() {
+  const host = $('library');
+  const first = !host.children.length;
+  if (first) host.replaceChildren(...[1, 2, 3].map(() => { const s = document.createElement('div'); s.className = 'skeleton clip-skeleton'; s.setAttribute('aria-hidden', 'true'); return s; }));
+  let clips;
+  try { clips = await request('/library'); } catch (e) { if (first) host.replaceChildren(); throw e; }
+  const lerr = $('library-error');
+  if (lerr) lerr.replaceChildren();
+  $('library-count').textContent = clips.length;
+  host.replaceChildren();
+  if (!clips.length) {
+    const empty = document.createElement('div');
+    empty.className = 'empty-state empty-library';
+    const sentence = document.createElement('p');
+    sentence.textContent = 'Your first clip belongs here. Export a moment to start your library.';
+    const go = document.createElement('button');
+    go.type = 'button';
+    go.className = 'btn-primary';
+    go.textContent = 'Create clips';
+    go.onclick = () => document.querySelector('[data-view="editor"]').click();
+    empty.append(sentence, go);
+    host.append(empty);
+  }
+  for (const clip of clips) host.append(clipCard(clip));
+}
 document.querySelectorAll('[data-view]').forEach(button => {
   button.onclick = () => {
     const view = button.dataset.view;
@@ -411,7 +538,7 @@ async function loadCreators(force){
  const act=await request('/live-active').catch(()=>null);if(act){setLiveDot(!!act.live);if(act.live&&!liveId)attachLive(act.live);}
  if(!force&&sig===creatorSig)return;creatorSig=sig;
  const host=$('creator-list');host.replaceChildren();
- if(!r.creators.length){const p=document.createElement('p');p.className='muted';p.textContent='No creators yet. Add a streamer above and Pegao will clip them whenever they go live.';host.append(p);return;}
+ if(!r.creators.length){const p=document.createElement('p');p.className='empty-state';p.textContent='No creators yet. Add a streamer above and Pegao will clip them whenever they go live.';host.append(p);return;}
  for(const c of r.creators){
   const row=document.createElement('div');row.className='creator-row';
   const top=document.createElement('div');top.className='creator-top';
@@ -481,7 +608,8 @@ async function saveTrackedCreator(url, auto) {
 $('creators-browse').onclick = () => document.querySelector('[data-view=youtube]').click();
 $('creator-add').onclick=async()=>{const url=$('creator-url').value.trim();if(!url){$('creator-note').textContent='Type a Twitch name or paste a channel link first.';return;}
  try{await saveTrackedCreator(url, true);$('creator-url').value='';$('creator-note').textContent='Added. Checking if they are live…';await loadCreators(true);}catch(e){showError($('creator-note'),e);}};
-loadCreators(true).catch(()=>{});setInterval(()=>{if(!document.hidden)loadCreators().catch(()=>{});},8000);
+{const s=document.createElement('div');s.className='skeleton creator-skeleton';s.setAttribute('aria-hidden','true');$('creator-list').replaceChildren(s);}
+loadCreators(true).catch(error=>{$('creator-list').replaceChildren();showError($('creator-note'),error);});setInterval(()=>{if(!document.hidden)loadCreators().catch(()=>{});},8000);
 
 $('download-bundle').onclick=async()=>{try{if(!editingClip)throw Error('Open a saved clip first.');status('Preparing this video’s saved clips — no rendering.');const result=await request('/bundles',{file:editingClip,scope:'video'});const link=$('bundle-link');link.href=result.download;link.hidden=false;link.textContent='Download '+result.clips+' clips + subtitles ZIP';status('Bundle ready. Original MP4s, subtitles and post copy are included.');}catch(e){fail(e);}};
 
@@ -537,7 +665,7 @@ const camReset=document.getElementById('cam-reset');if(camReset)camReset.onclick
 })();
 
 // "Cover image" link next to every MP4 download link (cards, library, live clips).
-(()=>{const add=a=>{try{const m=(a.getAttribute('href')||'').match(/^\/media\/([A-Za-z0-9]+)$/);if(!m||!/MP4/.test((window.I18n?I18n.original(a):a.textContent)||'')||a.dataset.cover)return;a.dataset.cover='1';const c=document.createElement('a');c.href='/cover/'+m[1];c.download=(a.download||'').replace(/\.mp4$/,'-portada.jpg')||fileName('',m[1],'jpg','portada');c.textContent='Cover image';c.className=a.className;c.style.marginLeft='10px';a.after(c);}catch(e){}};
+(()=>{const add=a=>{try{const m=(a.getAttribute('href')||'').match(/^\/media\/([A-Za-z0-9]+)$/);if(!m||!a.hasAttribute('download')||a.dataset.cover)return;a.dataset.cover='1';const c=document.createElement('a');c.href='/cover/'+m[1];c.download=(a.download||'').replace(/\.mp4$/,'-portada.jpg')||fileName('',m[1],'jpg','portada');c.textContent='Cover image';c.className=a.className;c.style.marginLeft='10px';a.after(c);}catch(e){}};
  const scan=r=>{if(r.nodeType!==1)return;if(r.tagName==='A')add(r);r.querySelectorAll&&r.querySelectorAll('a[href^="/media/"]').forEach(add);};
  new MutationObserver(ms=>ms.forEach(m=>m.addedNodes.forEach(scan))).observe(document.body,{childList:true,subtree:true});scan(document.body);})();
 
