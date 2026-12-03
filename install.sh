@@ -5,7 +5,7 @@
 # Everything goes into ~/NeonClipping. Delete that folder to uninstall.
 set -e
 DIR="${NEONCLIPPING_DIR:-$HOME/NeonClipping}"
-ZIP="${NEONCLIPPING_ZIP:-https://github.com/iamajmeena/neonclipping/archive/refs/heads/main.zip}"
+ZIP="${NEONCLIPPING_ZIP:-https://github.com/CamiloMaria/neonclipping/archive/refs/heads/main.zip}"
 say() { printf '\n==> %s\n' "$1"; }
 need() { command -v "$1" >/dev/null 2>&1 || { echo "Missing: $1. $2"; MISSING=1; }; }
 

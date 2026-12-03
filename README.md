@@ -33,11 +33,9 @@ Copia de [iamajmeena/neonclipping](https://github.com/iamajmeena/neonclipping) c
 
 **Para actualizar:** `git pull` dentro de la carpeta.
 
-**No uses** `NeonClipping-Setup.bat` ni el botón **Update now** de la app: descargan el proyecto original y quitan estos arreglos. Instalado con `git clone`, la actualización automática queda apagada.
+`NeonClipping-Setup.bat` y el botón **Update now** de la app descargan este fork; instalado con `git clone`, la actualización sigue siendo `git pull` y la automática queda apagada.
 
 Con una tarjeta AMD (por ejemplo una RX 580) los subtítulos y el render van por la CPU, así que cada clip tarda más que con una NVIDIA.
-
-🌐 **Website with one-click Windows setup:** <https://iamajmeena.github.io/neonclipping/>
 
 **Made by [Ajay K Meena](https://www.instagram.com/iamajmeena/)** (Director, DOP, colorist, DaVinci Resolve educator, Jaipur). If NeonClipping saves you time, please ⭐ star the repo and follow [@iamajmeena](https://www.instagram.com/iamajmeena/) on Instagram.
 
@@ -140,12 +138,12 @@ Run the portable regression tests with `python -m unittest discover -s tests -v`
 
 ## Install
 
-**Easiest (Windows):** download [`NeonClipping-Setup.bat`](https://github.com/iamajmeena/neonclipping/releases/latest/download/NeonClipping-Setup.bat) from the [website](https://iamajmeena.github.io/neonclipping/) or the Releases page and double-click it. It checks your PC, installs Python and FFmpeg if missing, installs NeonClipping into `%LOCALAPPDATA%\NeonClipping`, creates a Desktop shortcut and opens the app. Mac/Linux: `install.sh` (new, not yet tested on a real Mac). Or follow the steps below.
+**Easiest (Windows):** download [`NeonClipping-Setup.bat`](https://raw.githubusercontent.com/CamiloMaria/neonclipping/main/NeonClipping-Setup.bat) and double-click it. It checks your PC, installs Python and FFmpeg if missing, installs NeonClipping into `%LOCALAPPDATA%\NeonClipping`, creates a Desktop shortcut and opens the app. Mac/Linux: `install.sh` (new, not yet tested on a real Mac). Or follow the steps below.
 
 Requirements: Python 3.10 to 3.13 (the newest Python often has no wheels for the speech/vision packages yet; the Mac/Linux installer picks a supported one for you), FFmpeg on PATH. Optional but recommended: [Ollama](https://ollama.com) with `ollama pull llama3.2:3b` for AI titles, hooks and scores (without it clips are picked by the audio/motion score), and an NVIDIA GPU for NVENC and faster-whisper.
 
 ```bash
-git clone https://github.com/iamajmeena/neonclipping
+git clone https://github.com/CamiloMaria/neonclipping
 cd neonclipping
 # Windows
 ./run.ps1
