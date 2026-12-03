@@ -91,7 +91,7 @@ def _turbo_spec():
             from huggingface_hub import snapshot_download
             snapshot_download(repo)
             ok=complete()
-        except Exception as e:reason=f'large-v3-turbo download failed: {e}'
+        except Exception as e:reason=f'large-v3-turbo download failed: {type(e).__name__}'   # no message: it can carry the home path
         else:reason='large-v3-turbo download incomplete'
         if ok:FALLBACK.clear()
         else:FALLBACK.update(model='small',reason=reason[:200],at=time.time())
@@ -114,10 +114,13 @@ def transcribe(source,start,end,data,report=lambda message:None,language=None,mo
     if not spec:
         spec=_turbo_spec()
     model_tag=Path(spec).name[:14]
-    live=source.parent.name if source.parent.name.startswith('live_') else ''   # every live recording is named recording.ts
+    live=source.parent.name if source.name=='recording.ts' and source.parent.name.startswith('live_') else ''   # every live session records to its own recording.ts
     key=f'{live+"-" if live else ""}{source.stem}-{start:.2f}-{end:.2f}-{language or "auto"}-{model_tag}-v3'
     cached=data/(key+'.words.json')
-    if cached.exists():return json.loads(cached.read_text(encoding='utf-8'))
+    if cached.exists():
+        result=json.loads(cached.read_text(encoding='utf-8'))
+        result['words']=[w for w in result.get('words',[]) if w['end']>w['start']]   # caches written before the tail-word clamp fix
+        return result
     with LOCK:
         MODEL=MODELS.get(spec)
         if MODEL is None:

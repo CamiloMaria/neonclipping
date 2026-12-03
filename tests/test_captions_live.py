@@ -1,4 +1,4 @@
-import sys,tempfile,unittest
+import json,sys,tempfile,unittest
 from pathlib import Path
 from types import SimpleNamespace as NS
 from unittest import mock
@@ -37,6 +37,16 @@ class Transcribe(unittest.TestCase):
     def test_vod_cache_key_unchanged(self):
         self.run_one('data/abc.mp4')
         self.assertEqual([p.name for p in self.data.glob('*.words.json')],['abc-0.00-30.00-auto-fake-v3.words.json'])
+    def test_vod_key_ignores_a_data_folder_named_live(self):
+        self.run_one('/x/live_data/abc.mp4')
+        self.assertEqual([p.name for p in self.data.glob('*.words.json')],['abc-0.00-30.00-auto-fake-v3.words.json'])
+    def test_cached_words_with_broken_times_are_dropped(self):
+        old={'words':[{'start':29.5,'end':30.0,'text':'hola'},{'start':30.1,'end':30.0,'text':'chao'}],'language':'es','duration':30,'model':'fake'}
+        (self.data/'abc-0.00-30.00-auto-fake-v3.words.json').write_text(json.dumps(old),encoding='utf-8')
+        result=self.run_one('data/abc.mp4')
+        self.assertEqual(self.fake.calls,0)
+        subtitles.validate_words(result['words'],30)
+        self.assertEqual([w['text'] for w in result['words']],['hola'])
 
 class Fallback(unittest.TestCase):
     def setUp(self):
@@ -45,10 +55,11 @@ class Fallback(unittest.TestCase):
     def test_small_fallback_is_recorded(self):
         with mock.patch('pathlib.Path.home',return_value=Path(self.tmp.name)), \
              mock.patch.object(captions,'internet_ok',return_value=True), \
-             mock.patch.dict(sys.modules,{'huggingface_hub':NS(snapshot_download=mock.Mock(side_effect=OSError('blocked')))}):
+             mock.patch.dict(sys.modules,{'huggingface_hub':NS(snapshot_download=mock.Mock(side_effect=OSError('blocked '+self.tmp.name)))}):
             self.assertEqual(captions._turbo_spec(),'small')
         self.assertEqual(captions.FALLBACK['model'],'small')
         self.assertTrue(captions.FALLBACK['reason'])
+        self.assertNotIn(self.tmp.name,captions.FALLBACK['reason'])
         self.assertIn('at',captions.FALLBACK)
     def test_fallback_clears_once_snapshot_is_complete(self):
         captions.FALLBACK.update(model='small',reason='x',at=1)
