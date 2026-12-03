@@ -38,6 +38,18 @@ def allowed(path):
     return any(path == p or path.startswith(p + '/') for p in ALLOW)
 
 
+def host_allowed(host_header, lan):
+    """True when the Host header names this PC. The port is ignored: the name is what defeats DNS rebinding."""
+    host = (host_header or '').strip().lower()
+    host = host[1:].split(']')[0] if host.startswith('[') else host.rsplit(':', 1)[0] if host.count(':') == 1 else host
+    return host in LOCAL or (lan and host in lan_ips())
+
+
+def origin_ok(method, origin, base_url):
+    """Writes must come from this same site. A request with no Origin is not a browser page, so it passes."""
+    return method in ('GET', 'HEAD', 'OPTIONS') or origin is None or origin == base_url.rstrip('/')
+
+
 def lan_enabled():
     return os.environ.get('NEONCLIPPING_LAN') == '1'
 
@@ -98,6 +110,10 @@ def attach(app, data, root):
 
     @app.middleware('http')
     async def gate(request: Request, call_next):
+        if not host_allowed(request.headers.get('host', ''), lan_enabled()):
+            return JSONResponse({'detail': f'Open the app at http://127.0.0.1:{port_of(request)}.'}, status_code=403)
+        if not origin_ok(request.method, request.headers.get('origin'), str(request.base_url)):
+            return JSONResponse({'detail': 'Blocked a request from another website.'}, status_code=403)
         host = request.client.host if request.client else ''
         if is_local(host):
             return await call_next(request)

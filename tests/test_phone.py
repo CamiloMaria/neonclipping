@@ -4,10 +4,13 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 ROOT = Path(__file__).resolve().parent.parent
+PC = 'http://127.0.0.1:8770'
+WIFI = 'http://192.168.1.10:8770'
 PHONE_ROUTES = ('/live-active', '/library', '/creators')
 
 
@@ -22,11 +25,14 @@ class PhoneGate(unittest.TestCase):
         importlib.reload(A)
         cls.A = A
         from fastapi.testclient import TestClient
-        cls.phone = TestClient(A.app, client=('192.168.1.50', 40000))      # a phone on the Wi-Fi
-        cls.pc = TestClient(A.app, client=('127.0.0.1', 40001))            # the PC itself
+        cls.lan = patch('phone.lan_ips', return_value=['192.168.1.10'])
+        cls.lan.start()
+        cls.phone = TestClient(A.app, client=('192.168.1.50', 40000), base_url=WIFI)      # a phone on the Wi-Fi
+        cls.pc = TestClient(A.app, client=('127.0.0.1', 40001), base_url=PC)              # the PC itself
 
     @classmethod
     def tearDownClass(cls):
+        cls.lan.stop()
         os.environ.pop('NEONCLIPPING_LAN', None)
         os.environ.pop('NEONCLIPPING_DATA_DIR', None)
         cls.tmp.cleanup()
@@ -46,12 +52,12 @@ class PhoneGate(unittest.TestCase):
 
     def test_wrong_pin_then_lockout_then_right_pin_works_for_another_phone(self):
         from fastapi.testclient import TestClient
-        other = TestClient(self.A.app, client=('192.168.1.99', 40010))
+        other = TestClient(self.A.app, client=('192.168.1.99', 40010), base_url=WIFI)
         for _ in range(5):
             self.assertEqual(other.post('/m/login', json={'pin': '000000'}).status_code in (401,), True)
         r = other.post('/m/login', json={'pin': self.pin()})
         self.assertEqual(r.status_code, 429)                                  # locked even with the right PIN for 10 minutes
-        fresh = TestClient(self.A.app, client=('192.168.1.77', 40011))
+        fresh = TestClient(self.A.app, client=('192.168.1.77', 40011), base_url=WIFI)
         ok = fresh.post('/m/login', json={'pin': self.pin()})
         self.assertEqual(ok.status_code, 200)
         self.assertIn('nc_phone', ok.headers.get('set-cookie', ''))
@@ -61,7 +67,7 @@ class PhoneGate(unittest.TestCase):
 
     def test_pc_only_routes_stay_closed_even_with_the_pin(self):
         from fastapi.testclient import TestClient
-        c = TestClient(self.A.app, client=('192.168.1.60', 40020))
+        c = TestClient(self.A.app, client=('192.168.1.60', 40020), base_url=WIFI)
         self.assertEqual(c.post('/m/login', json={'pin': self.pin()}).status_code, 200)
         for method, path in (('get', '/phone/status'), ('post', '/phone/newpin'), ('get', '/queue'), ('post', '/upload'), ('post', '/upload-asset'),
                              ('post', '/facecam/detect'), ('post', '/ai/parts'), ('post', '/export'), ('post', '/captions/parse'), ('get', '/layouts')):
@@ -70,7 +76,7 @@ class PhoneGate(unittest.TestCase):
 
     def test_new_pin_logs_everyone_out(self):
         from fastapi.testclient import TestClient
-        c = TestClient(self.A.app, client=('192.168.1.61', 40030))
+        c = TestClient(self.A.app, client=('192.168.1.61', 40030), base_url=WIFI)
         self.assertEqual(c.post('/m/login', json={'pin': self.pin()}).status_code, 200)
         self.assertEqual(c.get('/library').status_code, 200)
         old = self.pin()
@@ -103,10 +109,10 @@ class PhoneOff(unittest.TestCase):
             import app as A
             importlib.reload(A)
             from fastapi.testclient import TestClient
-            phone = TestClient(A.app, client=('192.168.1.50', 40000))
+            phone = TestClient(A.app, client=('192.168.1.50', 40000), base_url=WIFI)
             for p in ('/m', '/library', '/live-active'):
                 self.assertEqual(phone.get(p).status_code, 403, p)
-            self.assertFalse(TestClient(A.app, client=('127.0.0.1', 1)).get('/phone/status').json()['enabled'])
+            self.assertFalse(TestClient(A.app, client=('127.0.0.1', 1), base_url=PC).get('/phone/status').json()['enabled'])
             os.environ.pop('NEONCLIPPING_DATA_DIR', None)
 
 

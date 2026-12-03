@@ -158,7 +158,7 @@ class Endpoints(unittest.TestCase):
             import app as neon_app
         except Exception as e:                      # noqa: BLE001
             raise unittest.SkipTest('TestClient unavailable: ' + str(e))
-        cls.c = TestClient(neon_app.app, client=('127.0.0.1', 50000))
+        cls.c = TestClient(neon_app.app, client=('127.0.0.1', 50000), base_url='http://127.0.0.1:8770')
 
     def test_info_and_download(self):
         j = self.c.get('/report/info').json()
