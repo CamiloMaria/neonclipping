@@ -1,4 +1,5 @@
 """The live recorder survives a network drop: Streamlink exiting with an error is restarted and keeps appending to the same recording."""
+import json
 import sys
 import tempfile
 import textwrap
@@ -176,6 +177,38 @@ class Reconnect(unittest.TestCase):
             self.assertTrue(self.wait(lambda: s.state['status'] in ('ended', 'error'), 15), s.state)
         self.assertEqual(s.state['status'], 'error')
         self.assertIn('GB free', s.state['error'])
+
+    def chat_log(self):
+        files = list((self.tmp / 'chatlogs').glob('*.jsonl'))
+        return [json.loads(line) for line in files[0].read_text(encoding='utf-8').splitlines()] if files else []
+
+    def chatty(self):
+        s = self.make('run')
+
+        def chat():
+            for _ in range(3):
+                s._note_chat('UCa', 'jajaja', 'text', '')
+            s.stop_ev.wait()
+        s._youtube_chat = chat
+        return s
+
+    def test_chat_log_is_written_while_recording(self):
+        s = self.chatty()
+        s.start()
+        self.assertTrue(self.wait(lambda: s.t0, 10), s.state)
+        self.assertTrue(self.wait(lambda: len(self.chat_log()) == 4, 3), self.chat_log())
+        self.assertEqual(self.chat_log()[0]['session'], s.id)
+
+    def test_last_messages_are_flushed_on_stop(self):
+        s = self.chatty()
+        run = threading.Thread(target=s._run, daemon=True)
+        run.start()
+        self.assertTrue(self.wait(lambda: len(self.chat_log()) == 4, 15), self.chat_log())
+        s._note_chat('UCa', 'ultimo', 'text', '')
+        s.stop()
+        run.join(10)
+        self.assertFalse(run.is_alive(), s.state)
+        self.assertEqual(len(self.chat_log()), 5)
 
 
 if __name__ == '__main__':

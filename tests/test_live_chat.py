@@ -1,4 +1,6 @@
-"""The YouTube chat reader shows fetch errors, backs off between attempts and ends when the session stops."""
+"""The YouTube chat reader shows fetch errors, backs off between attempts and ends when the session stops; every session keeps a chat log."""
+import json
+import os
 import shutil
 import sys
 import tempfile
@@ -10,6 +12,7 @@ from pathlib import Path
 from unittest import mock
 
 import live_session
+import storage
 
 
 class FakeChat:
@@ -114,6 +117,113 @@ class YoutubeChat(unittest.TestCase):
                     self.assertEqual(state['chat_errors'], 0)
                     self.assertIsNone(state['chat_error'])
                     self.assertEqual(state['chat'], 'ended')
+
+
+class ChatLog(unittest.TestCase):
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.sess = live_session.LiveSession(('youtube', 'abcdefghijk', 'https://www.youtube.com/watch?v=abcdefghijk'), self.tmp, lambda *a: None)
+
+    def lines(self):
+        files = list((self.tmp / 'chatlogs').glob('*.jsonl'))
+        self.assertEqual(len(files), 1)
+        return [json.loads(line) for line in files[0].read_text(encoding='utf-8').splitlines()]
+
+    def test_chat_log_has_header_and_every_message(self):
+        s = self.sess
+        s.t0 = time.time()
+        s._note_chat('UCa', 'jajaja', 'text', '')
+        s._note_chat('UCb', 'tremendo', 'superchat', 'US$5.00')
+        s._flush_chatlog()
+        lines = self.lines()
+        self.assertEqual(len(lines), 3)
+        self.assertEqual(lines[0]['session'], s.id)
+        self.assertEqual((lines[0]['platform'], lines[0]['target'], lines[0]['t0']), ('youtube', 'abcdefghijk', s.t0))
+        self.assertEqual((lines[1]['k'], lines[1]['x'], lines[1]['m']), ('text', 'jajaja', ''))
+        self.assertEqual((lines[2]['k'], lines[2]['m']), ('superchat', 'US$5.00'))
+
+    def test_youtube_items_map_to_kinds(self):
+        fake = FakePytchat(lambda exc: None)
+        fake.install(self)
+        kinds = {'textMessage': 'text', 'superChat': 'superchat', 'superSticker': 'sticker', 'newSponsor': 'member'}
+        fake.items = [types.SimpleNamespace(type=t, amountString='RD$100' if t != 'textMessage' else '', message='hola',
+                                            author=types.SimpleNamespace(channelId='UC' + t)) for t in kinds]
+        s = self.sess
+        s.t0 = time.time()
+        t = threading.Thread(target=s._youtube_chat, daemon=True)
+        t.start()
+        end = time.time() + 10
+        while len(s.chatlog) < len(kinds) and time.time() < end:
+            time.sleep(0.01)
+        s.stop_ev.set()
+        t.join(5)
+        s._flush_chatlog()
+        got = {line['k']: line['m'] for line in self.lines()[1:len(kinds) + 1]}
+        self.assertEqual(got, {'text': '', 'superchat': 'RD$100', 'sticker': 'RD$100', 'member': 'RD$100'})
+
+    def test_authors_are_not_stored_raw(self):
+        s = self.sess
+        s.t0 = time.time()
+        for author in ('UCrealchannelid', 'UCrealchannelid', 'UCother'):
+            s._note_chat(author, 'hola')
+        s._flush_chatlog()
+        raw = next((self.tmp / 'chatlogs').glob('*.jsonl')).read_text(encoding='utf-8')
+        self.assertNotIn('UCrealchannelid', raw)
+        self.assertNotIn('UCother', raw)
+        self.assertNotIn(s.chat_salt.hex(), raw)
+        a = [line['a'] for line in self.lines()[1:]]
+        self.assertEqual(a[0], a[1])
+        self.assertNotEqual(a[0], a[2])
+        self.assertNotEqual(live_session.LiveSession(('youtube', 'abcdefghijk', ''), self.tmp, lambda *a: None).chat_salt, s.chat_salt)
+
+    def test_storage_recordings_cleanup_skips_chat_logs(self):
+        (self.tmp / 'chatlogs').mkdir()
+        (self.tmp / 'chatlogs' / 'x.jsonl').write_text('{}\n')
+        rec = self.tmp / 'live_abc'
+        rec.mkdir()
+        (rec / 'recording.ts').write_bytes(b'x')
+        listed = storage.plan(self.tmp, 'recordings', now=time.time() + 7200)['files']
+        self.assertIn(rec, listed)
+        self.assertFalse([f for f in listed if 'chatlogs' in f.parts])
+
+    def test_old_chat_logs_are_pruned(self):
+        folder = self.tmp / 'chatlogs'
+        folder.mkdir()
+        old, fresh = folder / 'old.jsonl', folder / 'fresh.jsonl'
+        old.write_text('{}\n')
+        fresh.write_text('{}\n')
+        os.utime(old, (time.time() - 8 * 86400,) * 2)
+        self.assertEqual(live_session.prune_chatlogs(folder), 1)
+        self.assertFalse(old.exists())
+        self.assertTrue(fresh.exists())
+
+    def test_starting_a_session_prunes_old_chat_logs(self):
+        folder = self.tmp / 'chatlogs'
+        folder.mkdir()
+        old = folder / 'old.jsonl'
+        old.write_text('{}\n')
+        os.utime(old, (time.time() - 8 * 86400,) * 2)
+        live_session.LiveSession(('youtube', 'abcdefghijk', ''), self.tmp, lambda *a: None)
+        self.assertFalse(old.exists())
+
+    def test_log_survives_unattended_cleanup(self):
+        s = self.sess
+        s.auto, s.t0 = True, time.time()
+        s._note_chat('UCa', 'hola')
+        s._flush_chatlog()
+        with mock.patch('time.sleep'):
+            s._cleanup_recording()
+        self.assertEqual(len(self.lines()), 2)
+        self.assertFalse(s.dir.exists())
+
+    def test_unwritable_log_does_not_stop_the_session(self):
+        s = self.sess
+        s.t0 = time.time()
+        (self.tmp / 'chatlogs').write_text('a file where the folder should be')
+        s._note_chat('UCa', 'hola')
+        s._flush_chatlog()
+        self.assertTrue(s.state['chatlog_error'])
 
 
 if __name__ == '__main__':

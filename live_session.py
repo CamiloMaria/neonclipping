@@ -5,6 +5,8 @@ Pattern used by the live clippers (heistclips, Claude Clipper, stream-clipper): 
 Chat is read anonymously (Twitch IRC, no login; YouTube Live via pytchat). Recording uses Streamlink.
 """
 import collections
+import hashlib
+import json
 import os
 import re
 import shutil
@@ -31,6 +33,9 @@ RECONNECTS = 5     # attempts to resume the recording after the connection drops
 RETRY_PAUSE = 5    # seconds x attempt number between two reconnect attempts
 CHAT_BACKOFF = 3       # seconds before the YouTube chat reader retries; doubles on every failure ...
 CHAT_BACKOFF_MAX = 120  # ... up to this
+CHATLOG_DIR = 'chatlogs'   # under the data folder, and never named live_*: the recordings clean-up deletes those
+CHATLOG_DAYS = 7
+CHAT_KINDS = {'textMessage': 'text', 'superChat': 'superchat', 'superSticker': 'sticker', 'newSponsor': 'member'}
 
 
 def recorder_cmd(url):
@@ -126,12 +131,29 @@ def hype_label(h):
     return 'quiet' if h < 25 else 'building momentum' if h < 50 else 'hot' if h < 80 else 'peak viral hype'
 
 
+def prune_chatlogs(folder, days=CHATLOG_DAYS):
+    """Deletes the chat logs older than `days`; returns how many."""
+    gone = 0
+    for f in Path(folder).glob('*.jsonl'):
+        try:
+            if f.stat().st_mtime < time.time() - days * 86400:
+                f.unlink()
+                gone += 1
+        except OSError:
+            pass
+    return gone
+
+
 class LiveSession:
     def __init__(self, target, data, render, before=24, after=14):
         self.kind, self.ref, self.url = target
         self.id = uuid.uuid4().hex
         self.dir = Path(data) / ('live_' + self.id)
         self.dir.mkdir(parents=True, exist_ok=True)
+        self.chat_dir = Path(data) / CHATLOG_DIR
+        prune_chatlogs(self.chat_dir)
+        self.chat_salt = os.urandom(16)   # per session and never written: authors stay countable without being identifiable
+        self.chatlog, self.chatlog_file = [], None
         self.rec = self.dir / 'recording.ts'
         self.render, self.before, self.after = render, before, after
         self.creator = None          # set when the creator watcher started this session
@@ -148,7 +170,7 @@ class LiveSession:
         self.lock = threading.Lock()
         self.state = {'id': self.id, 'status': 'starting', 'stage': 'Starting the recorder', 'platform': self.kind, 'target': self.ref,
                       'clips': [], 'chat_now': 0, 'chat_unique': 0, 'hist_n': 0, 'msgs30': 0, 'hype': 0, 'hype_label': 'quiet', 'title': '', 'baseline': 0.0, 'spikes': 0, 'elapsed': 0, 'chat': 'connecting', 'pending': 0, 'error': None,
-                      'reconnecting': False, 'reconnects': 0, 'timer_skipped': 0, 'chat_errors': 0, 'chat_error': None}
+                      'reconnecting': False, 'reconnects': 0, 'timer_skipped': 0, 'chat_errors': 0, 'chat_error': None, 'chatlog_error': None}
 
     # ---- helpers
     def _set(self, **kw):
@@ -158,9 +180,11 @@ class LiveSession:
     def now(self):
         return (time.time() - self.t0) if self.t0 else 0.0
 
-    def _note_chat(self, author, text):
+    def _note_chat(self, author, text, kind='text', amount=''):
         bucket = int(time.time() // BUCKET)
+        who = hashlib.sha256(self.chat_salt + author.encode()).hexdigest()[:16] if author else ''
         with self.lock:
+            self.chatlog.append({'t': round(self.now(), 2), 'a': who, 'k': kind, 'x': text[:500], 'm': amount})
             self.counts[bucket] += 1
             authors = self.authors[bucket]
             if author and len(authors) < 4096:
@@ -168,6 +192,22 @@ class LiveSession:
             for kind in ('funny', 'hype', 'scare', 'fail'):
                 if KINDS[kind].search(text):
                     self.reactions[bucket][kind] += 1
+
+    def _flush_chatlog(self):
+        if not self.t0:
+            return
+        with self.lock:
+            batch, self.chatlog = self.chatlog, []
+        path = self.chatlog_file or self.chat_dir / (time.strftime('%Y%m%d-%H%M%S', time.gmtime(self.t0)) + '-' + self.id[:8] + '.jsonl')
+        if not self.chatlog_file:
+            batch.insert(0, {'session': self.id, 'platform': self.kind, 'target': self.ref, 't0': self.t0})
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            with open(path, 'a', encoding='utf-8') as f:
+                f.write(''.join(json.dumps(r, ensure_ascii=False) + '\n' for r in batch))
+            self.chatlog_file = path
+        except OSError as e:
+            self._set(chatlog_error=type(e).__name__ + ': ' + str(e)[:120])
 
     # ---- chat readers
     def _twitch_chat(self):
@@ -209,7 +249,8 @@ class LiveSession:
                     for item in chat.get().sync_items():
                         author = getattr(item, 'author', None)
                         self._note_chat(getattr(author, 'channelId', '') or getattr(author, 'name', ''),
-                                        str(getattr(item, 'message', '') or ''))
+                                        str(getattr(item, 'message', '') or ''),
+                                        CHAT_KINDS.get(getattr(item, 'type', ''), 'text'), getattr(item, 'amountString', '') or '')
                     if chat.is_alive():   # pytchat swallows a failed fetch inside get() and just stops being alive
                         self._set(chat='connected (read-only)')
                         delay = CHAT_BACKOFF
@@ -371,6 +412,7 @@ class LiveSession:
             next_clip = cadence
             lost = False
             while not self.stop_ev.is_set():
+                self._flush_chatlog()
                 time.sleep(1)
                 if self.proc.poll() is not None:
                     if self.proc.returncode == 0 or self.stop_ev.is_set():
@@ -443,6 +485,7 @@ class LiveSession:
         finally:
             self.stop_ev.set()
             self._terminate()
+            self._flush_chatlog()
             if self.auto:
                 threading.Thread(target=self._cleanup_recording, daemon=True).start()
 
