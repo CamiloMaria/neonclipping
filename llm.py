@@ -26,6 +26,8 @@ PRESETS = {
             'key_url': 'https://console.x.ai', 'free': 'New accounts have received free trial credits; the console shows the current offer. Press Find models.'},
     'openrouter': {'label': 'OpenRouter', 'base_url': 'https://openrouter.ai/api/v1', 'model': 'meta-llama/llama-3.3-70b-instruct',
                    'key_url': 'https://openrouter.ai/keys', 'free': 'Many models, one key; some models are free with limits.'},
+    'anthropic': {'label': 'Anthropic Claude', 'base_url': 'https://api.anthropic.com/v1', 'model': 'claude-haiku-5-5',
+                  'key_url': 'https://platform.claude.com/settings/keys', 'free': 'Paid. Claude Haiku 5.5 costs well under $0.01 per clip.'},
     'openai': {'label': 'OpenAI', 'base_url': 'https://api.openai.com/v1', 'model': 'gpt-4o-mini', 'key_url': 'https://platform.openai.com/api-keys', 'free': 'Paid.'},
     'lmstudio': {'label': 'LM Studio on this PC', 'base_url': 'http://127.0.0.1:1234/v1', 'model': '', 'key_url': 'https://lmstudio.ai', 'free': 'Free, runs on this PC.'},
 }
@@ -143,8 +145,21 @@ def _scrub(text, key):
     return re.sub(r'(?i)(bearer\s+)[A-Za-z0-9._\-]+', r'\1***', text)[-300:]
 
 
+def _claude(cfg, prompt, budget, timeout):
+    import anthropic
+    client = anthropic.Anthropic(api_key=cfg['api_key'], base_url=re.sub(r'/v1$', '', cfg['base_url']), timeout=timeout)
+    # Thinking off so the whole budget is the JSON answer; no temperature, Claude Haiku 5.5 rejects non-default sampling.
+    r = client.messages.create(model=cfg['model'], max_tokens=int(budget), thinking={'type': 'disabled'},
+                               messages=[{'role': 'user', 'content': prompt}])
+    if r.stop_reason == 'refusal':
+        raise RuntimeError('Claude declined this clip.')
+    return ''.join(b.text for b in r.content if b.type == 'text')
+
+
 def _chat(cfg, prompt, budget, temperature, json_mode, timeout=60):
-    body = {'model': cfg['model'], 'messages': [{'role': 'user', 'content': prompt}], 'temperature': temperature, 'max_tokens': int(budget)}
+    if cfg['model'].startswith('claude-'):
+        return _claude(cfg, prompt, budget, timeout)
+    body ={'model': cfg['model'], 'messages': [{'role': 'user', 'content': prompt}], 'temperature': temperature, 'max_tokens': int(budget)}
     if json_mode:
         body['response_format'] = {'type': 'json_object'}
     headers = {'Content-Type': 'application/json', 'User-Agent': 'NeonClipping'}

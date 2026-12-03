@@ -132,6 +132,30 @@ class LlmTests(unittest.TestCase):
         self.assertIn('POCKET', result['hook'])
         self.assertIn('I found my keys', Mock.log[0]['body']['messages'][0]['content'] + 'I found my keys')
 
+    def claude(self, text, stop='end_turn'):
+        return (200, {'id': 'msg_1', 'type': 'message', 'role': 'assistant', 'model': 'claude-haiku-5-5', 'stop_reason': stop,
+                      'stop_sequence': None, 'content': [{'type': 'text', 'text': text}], 'usage': {'input_tokens': 5, 'output_tokens': 3}})
+
+    def test_claude_models_use_the_messages_api(self):
+        llm.save(True, f'http://127.0.0.1:{self.port}/v1', 'claude-haiku-5-5', 'sk-ant-SECRET')
+        Mock.script = [self.claude('{"score": 8}')]
+        self.assertEqual(llm.complete('cloud:claude-haiku-5-5', {'prompt': 'clip text', 'format': 'json', 'options': {'num_predict': 420, 'temperature': .25}}),
+                         '{"score": 8}')
+        sent = Mock.log[0]
+        self.assertEqual(sent['path'], '/v1/messages')
+        self.assertEqual(sent['body']['model'], 'claude-haiku-5-5')
+        self.assertEqual(sent['body']['messages'], [{'role': 'user', 'content': 'clip text'}])
+        self.assertEqual(sent['body']['thinking'], {'type': 'disabled'})       # all of max_tokens goes to the answer
+        self.assertNotIn('temperature', sent['body'])                           # Haiku 5.5 rejects non-default sampling
+        self.assertEqual(sent['body']['max_tokens'], 420)
+
+    def test_claude_refusal_is_an_error_not_an_empty_answer(self):
+        llm.save(True, f'http://127.0.0.1:{self.port}/v1', 'claude-haiku-5-5', 'sk-ant-SECRET')
+        Mock.script = [self.claude('', 'refusal')]
+        with self.assertRaises(RuntimeError) as e:
+            llm.cloud_complete('clip text')
+        self.assertNotIn('sk-ant-SECRET', str(e.exception))
+
     def test_env_variables_switch_it_on(self):
         llm.save(False, None, None)
         os.environ['NEONCLIPPING_LLM_BASE_URL'] = f'http://127.0.0.1:{self.port}/v1'
