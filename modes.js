@@ -164,7 +164,7 @@
   async function init() {
     ensureBalancedOption(); wrap(); addSidebarItem(); setTimeout(addSidebarItem, 800);
     const ls = $('link-status');      // the default help line under the link box only shows once something happens
-    if (ls) { const upd = () => ls.classList.toggle('quiet', /^Frames arrive first/.test(ls.textContent.trim())); upd(); new MutationObserver(upd).observe(ls, { childList: true, characterData: true, subtree: true }); }
+    if (ls) { const upd = () => ls.classList.toggle('quiet', /^Frames arrive first/.test((window.I18n ? I18n.original(ls) : ls.textContent).trim())); upd(); new MutationObserver(upd).observe(ls, { childList: true, characterData: true, subtree: true }); }
     let seen = false; try { seen = localStorage.getItem('nc-quick') === '1'; } catch (e) { }      // first-run quick start: three steps, gone for good after one click
     const row = $('make') && $('make').closest('.url-row');
     if (!seen && row && !$('quick-start')) {

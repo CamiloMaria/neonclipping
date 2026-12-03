@@ -2,11 +2,12 @@
 
     uv run -q --with playwright python tests/e2e_ui.py --base http://127.0.0.1:8790 <check> [...]
 
-Checks: views, overflow, contrast, inventory, crawl, primaries.
+Checks: views, overflow, contrast, inventory, crawl, primaries, i18n.
 Each prints a JSON report and exits 1 when it fails. To add a check, write a
 function ``(args) -> (ok, report)`` and register it in CHECKS.
 """
 import argparse
+import ast
 import glob
 import json
 import os
@@ -369,8 +370,167 @@ def check_primaries(args):
                 "total_across_states": sum(r["count"] for r in res), "states": res}
 
 
+# --- i18n: content zones, readers of displayed text, round trip ---------------------------------
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+JS_SNAPSHOT = r"""
+() => {
+  const out = [], w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+  for (let n; (n = w.nextNode());) {
+    const el = n.parentElement;
+    if (!el || ['SCRIPT', 'STYLE'].includes(el.tagName) || !n.nodeValue.trim()) continue;
+    out.push('T ' + __e2e.hint(el) + ' ' + n.nodeValue.trim());
+  }
+  for (const a of ['placeholder', 'title', 'aria-label', 'alt'])
+    for (const el of document.body.querySelectorAll('[' + a + ']')) out.push('A ' + a + ' ' + __e2e.hint(el) + ' ' + el.getAttribute(a));
+  return out;
+}
+"""
+JS_BOT = "(t) => { const n = document.getElementById('link-status'); n.textContent = t; }"
+JS_READERS = r"""
+() => {
+  const n = document.getElementById('link-status'), tab = document.querySelector('#adv .tab[data-key="options"]');
+  return { shown: n.textContent, original: I18n.original(n), ytLogin: document.getElementById('yt-login').open,
+           optionsTab: !!tab && tab.classList.contains('on') && tab.getAttribute('aria-selected') === 'true' };
+}
+"""
+BOT_TEXTS = (  # what reaches #link-status: the yt-dlp line as it is, and the guide ytdl.py raises after retries
+    "ERROR: [youtube] a1b2c3d4e5f: Sign in to confirm you’re not a bot. Use --cookies-from-browser or --cookies for the authentication.",
+    None,  # filled with ytdl.GUIDE
+)
+
+
+def ytdl_guide():
+    """ytdl.GUIDE read from its source (importing ytdl would update yt-dlp)."""
+    tree = ast.parse(open(os.path.join(ROOT, "ytdl.py"), encoding="utf-8").read())
+    for node in tree.body:
+        if isinstance(node, ast.Assign) and any(getattr(t, "id", "") == "GUIDE" for t in node.targets):
+            return ast.literal_eval(node.value)
+    raise SystemExit("ytdl.GUIDE not found")
+
+
+def i18n_page(browser, args, lang, width=1440):
+    ctx = browser.new_context(viewport={"width": width, "height": 900})
+    ctx.add_init_script(f"localStorage.setItem('nc_auto_update','0'); localStorage.setItem('pegao-lang','{lang}');")
+    page = ctx.new_page()
+    page.goto(f"{args.base}/?theme=dark")
+    settle(page)
+    page.evaluate(JS_LIB)
+    return ctx, page
+
+
+def i18n_zones(browser, args):
+    """Content stays as written; UI around it is translated."""
+    ctx, page = i18n_page(browser, args, "es")
+    clip = page.evaluate("fetch('/library').then(r => r.json()).then(l => l.map(c => c.id))")
+    failures = []
+    if not clip:
+        return ["the scratch data dir has no clip: the content zones cannot be built"]
+    cid = clip[0]
+    job = {"status": "done", "progress": 1, "stage": "done", "elapsed_seconds": 1, "engine": "x", "phase": "done",
+           "clips": [{"file": cid, "title": "Live", "start": 0, "end": 10, "score": 80, "viral": 80, "hook": "Hook line",
+                      "reason": "A reason", "axes": {}, "parts": {}, "flags": []}]}
+    page.route(re.compile(r"/make$"), lambda r: r.fulfill(json={"job": "j1"}) if r.request.method == "POST" else r.continue_())
+    page.route(re.compile(r"/make/j1$"), lambda r: r.fulfill(json=job))
+    page.evaluate("document.getElementById('url').value = 'https://example.com/watch?v=1'")
+    page.evaluate("document.getElementById('make').click()")
+    page.wait_for_selector("#make-grid .mk b", state="attached", timeout=8000)
+    page.evaluate("refreshLibrary()")
+    page.wait_for_selector("#library .clip-card h3", state="attached", timeout=8000)
+    # creator mini cards are built by fillCreatorFeed from the library: the scratch record belongs to creator c1
+    page.evaluate("() => { const g = document.createElement('div'); g.id = 'zone-creator'; document.body.append(g); return fillCreatorFeed('c1', g); }")
+    page.wait_for_selector("#zone-creator .mk b", state="attached", timeout=8000)
+    page.wait_for_timeout(300)
+    got = page.evaluate(r"""() => {
+      const orig = el => I18n.original(el).trim(), txt = el => el.textContent.trim();
+      const btn = document.querySelector('#library .clip-card .card-links button');
+      return {
+        ui: { shown: txt(btn), original: orig(btn) },
+        library: txt(document.querySelector('#library .clip-card h3')),
+        result: txt(document.querySelector('#make-grid .mk b')),
+        mini: txt(document.querySelector('#zone-creator .mk b')),
+      };
+    }""")
+    if got["ui"]["shown"] == got["ui"]["original"] or got["ui"]["shown"] != "Editar clip":
+        failures.append({"part": "zones", "problem": "the translated control did not change, so the zone assertions prove nothing", "got": got["ui"]})
+    for key, want in (("library", "Edit clip"), ("result", "Live"), ("mini", "Edit clip")):
+        if got[key] != want:
+            failures.append({"part": "zones", "problem": f"{key} title was translated", "expected": want, "observed": got[key]})
+    ctx.close()
+    return failures
+
+
+def i18n_readers(browser, args):
+    """Code that tests displayed text reads the English original, so Spanish mode still opens the helper."""
+    failures = []
+    for label, text in zip(("yt-dlp line", "ytdl.GUIDE"), (BOT_TEXTS[0], ytdl_guide())):
+        ctx, page = i18n_page(browser, args, "es")
+        before = page.evaluate(JS_READERS)
+        if before["ytLogin"] or before["optionsTab"]:
+            failures.append({"part": "readers", "problem": "precondition: helper already open", "state": before})
+        page.evaluate(JS_BOT, text)
+        page.wait_for_timeout(500)
+        after = page.evaluate(JS_READERS)
+        if after["shown"].strip() == after["original"].strip():
+            failures.append({"part": "readers", "case": label, "problem": "rendered text equals its original, nothing was translated"})
+        if not after["ytLogin"]:
+            failures.append({"part": "readers", "case": label, "problem": "#yt-login did not open"})
+        if not after["optionsTab"]:
+            failures.append({"part": "readers", "case": label, "problem": "the Options tab is not active"})
+        ctx.close()
+    return failures
+
+
+JS_ROUND = r"""
+async () => {
+  // Copy button: the AI panel builds one per part from /ai/parts (mocked by the caller).
+  document.getElementById('ai-url').value = 'https://example.com/watch?v=1';
+  document.getElementById('ai-split').click();
+  const until = async f => { for (let i = 0; i < 40 && !f(); i++) await new Promise(r => setTimeout(r, 100)); };
+  await until(() => [...document.querySelectorAll('#ai-list button')].length);
+  document.querySelector('#ai-list button').click();
+  document.querySelector('[data-preset="tl"]').click();
+  const hs = document.getElementById('hook-style'); hs.value = 'impact'; hs.dispatchEvent(new Event('change', { bubbles: true }));
+  await new Promise(r => setTimeout(r, 2200)); // the copy button restores its label after 1.5 s; the summary refreshes after 120 ms
+}
+"""
+
+
+def i18n_round(browser, args):
+    """EN -> ES -> EN leaves the page as it was: text, placeholder, title, aria-label and alt."""
+    ctx, page = i18n_page(browser, args, "en")
+    parts = {"index": 1, "title": "t", "label": "p", "lines": 1, "chars": 1000, "prompt": "p"}
+    page.route(re.compile(r"/ai/parts$"), lambda r: r.fulfill(json={"title": "T", "duration": 60, "parts": [parts]}))
+    page.evaluate(JS_ROUND)
+    snap = page.evaluate(JS_SNAPSHOT)
+    page.evaluate("I18n.setLang('es')")
+    page.evaluate(JS_ROUND)
+    in_es = page.evaluate(JS_SNAPSHOT)
+    page.evaluate("I18n.setLang('en')")
+    page.wait_for_timeout(300)
+    back = page.evaluate(JS_SNAPSHOT)
+    ctx.close()
+    failures = []
+    if snap == in_es:
+        failures.append({"part": "round-trip", "problem": "Spanish mode changed nothing: the round trip proves nothing"})
+    if snap != back:
+        after = set(back); before = set(snap)
+        failures.append({"part": "round-trip", "problem": "the page after ES -> EN differs from the EN snapshot",
+                         "missing": sorted(before - after)[:10], "extra": sorted(after - before)[:10]})
+    return failures
+
+
+def check_i18n(args):
+    failures = []
+    with sync_playwright() as p:
+        browser = p.chromium.launch(executable_path=args.chromium or chromium_path(), headless=True)
+        for part in (i18n_zones, i18n_readers, i18n_round):
+            failures += part(browser, args)
+        browser.close()
+    return not failures, {"failures": failures}
+
+
 CHECKS = {"views": check_views, "overflow": check_overflow, "contrast": check_contrast,
-          "inventory": check_inventory, "crawl": check_crawl, "primaries": check_primaries}
+          "inventory": check_inventory, "crawl": check_crawl, "primaries": check_primaries, "i18n": check_i18n}
 
 
 def main():

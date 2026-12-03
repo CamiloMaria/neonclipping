@@ -87,6 +87,11 @@ class PhoneGate(unittest.TestCase):
         self.assertEqual(self.phone.get('/manifest.webmanifest').json()['start_url'], '/m')
         self.assertEqual(self.phone.get('/phone-icon.svg').status_code, 200)
 
+    def test_translator_files_load_before_the_pin_and_nothing_else_in_assets_does(self):
+        self.assertEqual(self.phone.get('/assets/i18n.js').status_code, 200)
+        self.assertEqual(self.phone.get('/assets/i18n-es.js').status_code, 200)
+        self.assertEqual(self.phone.get('/assets/app.js').status_code, 401)
+
     def test_status_lists_wifi_addresses_for_the_pc(self):
         s = self.pc.get('/phone/status').json()
         self.assertTrue(s['enabled'])

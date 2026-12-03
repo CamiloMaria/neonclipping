@@ -1,0 +1,40 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { execFileSync } = require('node:child_process');
+const path = require('node:path');
+const { translate } = require('../../i18n.js');
+
+const D = {
+  exact: { 'Make clips': 'Hacer clips' },
+  patterns: [[/^Clip (\d+) of (\d+)$/, 'Clip $1 de $2']],
+};
+
+test('exact entry', () => assert.equal(translate('Make clips', D), 'Hacer clips'));
+
+test('lookup ignores inner whitespace and keeps the outer whitespace', () => {
+  assert.equal(translate('  Make clips \n', D), '  Hacer clips \n');
+  assert.equal(translate('Make\n   clips', D), 'Hacer clips');
+});
+
+test('pattern entry with captures', () => assert.equal(translate('Clip 3 of 10', D), 'Clip 3 de 10'));
+
+test('no entry returns null', () => assert.equal(translate('Bachata Dominicana', D), null));
+
+test('Spanish output is not translated again', () => assert.equal(translate('Hacer clips', D), null));
+
+test('empty and blank text return null', () => {
+  assert.equal(translate('', D), null);
+  assert.equal(translate('  \n ', D), null);
+});
+
+test('a key that is only inherited from Object.prototype is not an entry', () => {
+  assert.equal(translate('constructor', D), null);
+  assert.equal(translate('toString', D), null);
+});
+
+test('run-translate lists only the strings without a translation', () => {
+  const out = execFileSync('node', [path.join(__dirname, 'run-translate.js')], {
+    input: JSON.stringify(['Edit clip', 'Live', 'Bachata Dominicana']),
+  });
+  assert.deepEqual(JSON.parse(out), ['Bachata Dominicana']);
+});

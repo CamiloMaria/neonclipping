@@ -100,7 +100,7 @@
     const list=await request('/library'); const picker=el('source'); const current=picker.value; picker.replaceChildren();
     if(typeof id==='string' && id) picker.add(new Option('Current source video',id));
     for(const [key,label] of imported) picker.add(new Option(label,key));
-    for(const row of list) if(!Array.from(picker.options).some(o=>o.value===row.id)) picker.add(new Option(row.title,row.id));
+    for(const row of list) if(!Array.from(picker.options).some(o=>o.value===row.id)) {const o=new Option(row.title,row.id);o.dataset.i18n='off';picker.add(o);}
     if(Array.from(picker.options).some(o=>o.value===current))picker.value=current;
   }
   el('add').onclick=async()=>{try{
@@ -181,7 +181,7 @@
     }
   }
   async function init(){const list=await request('/library');get('clip').replaceChildren();
-    for(const row of list)get('clip').add(new Option(row.title,row.id));await history();}
+    for(const row of list){const o=new Option(row.title,row.id);o.dataset.i18n='off';get('clip').add(o);}await history();}
   document.getElementById('social-panel').ontoggle=e=>{if(e.target.open)init().catch(err=>note(err.message));};
   get('platform').onchange=()=>{account=null;get('name').textContent='';get('privacy').replaceChildren();get('send').disabled=true;
     get('ig').hidden=get('platform').value!=='instagram';get('tt').hidden=get('platform').value!=='tiktok';};

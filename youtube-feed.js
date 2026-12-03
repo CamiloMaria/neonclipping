@@ -42,12 +42,18 @@
     watch.append(thumb);
     if (item.live) watch.append(node('span', 'youtube-live-label', '● LIVE'));
     const details = node('div', 'youtube-card-details');
-    details.append(node('h3', '', item.title));
-    const meta = [item.creator];
+    const heading = node('h3', '', item.title);
+    heading.dataset.i18n = 'off';
+    details.append(heading);
+    const meta = [];
     if (item.replay) meta.push('Replay');
     if (Number.isFinite(item.views)) meta.push(compact.format(item.views) + (item.live ? ' watching' : ' views'));
     if (item.published && !item.live) meta.push(dateLabel.format(item.published * 1000));
-    details.append(node('p', '', meta.join(' · ')));
+    const who = node('span', '', item.creator);
+    who.dataset.i18n = 'off';
+    const line = node('p');
+    line.append(who, ...meta.flatMap(part => [' · ', part]));
+    details.append(line);
     const use = node('button', 'mini-btn youtube-use', item.live ? 'Use live link' : 'Use in Create clips');
     use.type = 'button';
     use.onclick = () => {
@@ -89,7 +95,8 @@
   }
 
   function setText(element, message) {
-    if (element.textContent !== message) element.textContent = message;
+    const shown = window.I18n ? I18n.original(element) : element.textContent;
+    if (shown !== message) element.textContent = message;
   }
 
   function updateGrid(grid, entries, message) {

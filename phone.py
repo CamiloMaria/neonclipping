@@ -104,7 +104,7 @@ def attach(app, data, root):
         path = request.url.path
         if not lan_enabled():
             return JSONResponse({'detail': 'Phone access is off on this computer.'}, status_code=403)
-        if path in ('/m', '/m/login', '/manifest.webmanifest', '/phone-icon.svg'):
+        if path in ('/m', '/m/login', '/manifest.webmanifest', '/phone-icon.svg', '/assets/i18n.js', '/assets/i18n-es.js'):
             return await call_next(request)                 # the page itself and the PIN form carry no data
         if not allowed(path) or path.startswith('/phone'):
             return JSONResponse({'detail': 'This is only available on the PC.'}, status_code=403)

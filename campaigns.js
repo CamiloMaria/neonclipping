@@ -75,11 +75,17 @@
     else if (!pool && deal.minimum < deal.amount) price = usd.format(deal.minimum) + '–' + price;
     amount.append(element('strong', '', price),
       element('span', '', pool ? 'total prize pool' : 'per 1,000 eligible views'));
-    body.append(amount, element('h4', '', deal.title));
-    const facts = [deal.organizer];
+    const dealTitle = element('h4', '', deal.title);
+    dealTitle.dataset.i18n = 'off';
+    body.append(amount, dealTitle);
+    const facts = [];
     if (pool && deal.shared_by_views) facts.push('Shared by views');
     else if (deal.budget) facts.push(wholeUsd.format(deal.budget) + ' total budget');
-    body.append(element('p', '', facts.filter(Boolean).join(' · ')));
+    const organizer = element('span', '', deal.organizer);
+    organizer.dataset.i18n = 'off';
+    const factLine = element('p');
+    factLine.append(organizer, ...facts.flatMap(part => [' · ', part]));
+    body.append(factLine);
     const copy = element('button', 'mini-btn campaign-copy', 'Copy campaign name');
     copy.type = 'button';
     copy.setAttribute('aria-label', 'Copy campaign name · ' + deal.title);

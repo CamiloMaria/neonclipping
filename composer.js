@@ -61,7 +61,7 @@
     let noteTimer = null;
     const statusLine = $('status');
     if (statusLine) new MutationObserver(() => {
-      const t = (statusLine.textContent || '').trim();
+      const t = (window.I18n ? I18n.original(statusLine) : statusLine.textContent || '').trim();
       if (!t || /^Add a video to begin/i.test(t)) return;
       composerNote.textContent = t;
       composerNote.hidden = false;
@@ -122,10 +122,10 @@
     toggle.onclick = () => { if (tabs.hidden) { setAdvanced(true); open('options'); } else { setAdvanced(false); } };
 
     // one line that says what Make clips will do
-    function pick(sel) { const el = document.querySelector(sel); return el ? el.textContent.trim() : ''; }
+    function pick(sel) { const el = document.querySelector(sel); return el ? (window.I18n ? I18n.original(el) : el.textContent).trim() : ''; }
     function summarize() {
       const num = id => ($(id) && $(id).value) || '';
-      const select = id => ($(id) && $(id).selectedOptions && $(id).selectedOptions[0] ? $(id).selectedOptions[0].textContent.split('(')[0].trim() : '');
+      const select = id => ($(id) && $(id).selectedOptions && $(id).selectedOptions[0] ? (window.I18n ? I18n.original($(id).selectedOptions[0]) : $(id).selectedOptions[0].textContent).split('(')[0].trim() : '');
       const parts = [
         (num('count') || '4') + ' clips',
         (num('minlen') || '30') + '–' + (num('length') || '60') + ' s',
@@ -167,7 +167,7 @@
     if (frames) new MutationObserver(() => { if (frames.children.length && !open.current) open('frame'); }).observe(frames, { childList: true });
     // YouTube bot check: show the login helper
     const note = $('link-status');
-    if (note) new MutationObserver(() => { if (/bot check|not a bot/i.test(note.textContent || '')) { open('options'); const d = $('yt-login'); if (d) { d.open = true; d.scrollIntoView({ block: 'center' }); } } })
+    if (note) new MutationObserver(() => { if (/bot check|not a bot/i.test((window.I18n ? I18n.original(note) : note.textContent) || '')) { open('options'); const d = $('yt-login'); if (d) { d.open = true; d.scrollIntoView({ block: 'center' }); } } })
       .observe(note, { childList: true, characterData: true, subtree: true });
     const saved = $('saved-edit');
     // editing a saved clip needs the player and the frame area (inside the Frame tab), so open that tab and bring it into view

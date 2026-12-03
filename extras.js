@@ -172,7 +172,7 @@
       window.__autoCamFor = id;
       await $('find-cam').onclick();
       auto.checked = true;                                     // keep looking automatically for the next video
-      const note = $('preset-note') && $('preset-note').textContent;
+      const note = $('preset-note') && (window.I18n ? I18n.original($('preset-note')) : $('preset-note').textContent);
       if (note && typeof status === 'function') status(note);
     } catch (e) { /* the manual button still works */ }
   }
@@ -246,7 +246,8 @@
         const s = await baseRequest('/live/' + liveId);
         const h = s.hype || 0;
         $('lv-hype-bar').style.width = h + '%'; $('lv-hype-label').textContent = h + '% · ' + (s.hype_label || '');
-        $('lv-hype-info').textContent = (s.msgs30 || 0) + ' comments in the last 30 s (usual ' + s.baseline + ' per 10 s)' + (s.title ? ' · ' + s.title.slice(0, 60) : '');
+        $('lv-hype-info').textContent = (s.msgs30 || 0) + ' comments in the last 30 s (usual ' + s.baseline + ' per 10 s)';
+        if (s.title) { const ti = document.createElement('span'); ti.dataset.i18n = 'off'; ti.textContent = ' · ' + s.title.slice(0, 60); $('lv-hype-info').append(ti); }
       } catch (e) { /* the session ended or the app restarted */ }
     }, 2000);
     async function loadPhone() {
@@ -295,7 +296,7 @@
     try { await navigator.clipboard.writeText(text); } catch (e) {
       const ta = document.createElement('textarea'); ta.value = text; document.body.appendChild(ta); ta.select(); document.execCommand('copy'); ta.remove();
     }
-    const old = btn.textContent; btn.textContent = 'Copied ✓'; setTimeout(() => { btn.textContent = old; }, 1500);
+    const old = window.I18n ? I18n.original(btn) : btn.textContent; btn.textContent = 'Copied ✓'; setTimeout(() => { btn.textContent = old; }, 1500);
   }
   if ($('ai-split')) {
     $('ai-split').onclick = async () => {
@@ -322,7 +323,7 @@
         r.moments.forEach((m, i) => {
           const d = document.createElement('label'); d.className = 'queue-item';
           const cb = document.createElement('input'); cb.type = 'checkbox'; cb.checked = true; cb.dataset.i = i;
-          const t = document.createElement('b'); t.textContent = m.start_label + ' → ' + m.end_label + ' · ' + (m.title || 'Moment ' + (i + 1));
+          const t = document.createElement('b'); t.textContent = m.start_label + ' → ' + m.end_label + ' · ' + (m.title || 'Moment ' + (i + 1)); t.dataset.i18n = 'off';
           d.append(cb, t); $('ai-moments').append(d);
         });
         if (r.rejected.length) { const n = document.createElement('small'); n.textContent = r.rejected.length + ' lines skipped: ' + r.rejected.slice(0, 3).map(x => x.why).join(', '); $('ai-moments').append(n); }
