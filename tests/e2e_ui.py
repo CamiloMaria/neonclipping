@@ -938,7 +938,7 @@ JS_ERROR_PROBE = r"""(sel) => { const b = document.querySelector(sel); if (!b) r
   const t = e => (e ? e.textContent.replace(/\s+/g, ' ').trim() : null);
   return { sentence: t(b.querySelector('.error-text')), original: t(b.querySelector('details pre')), label: t(b.querySelector('summary')),
            copy: t(b.querySelector('.error-copy')), close: (b.querySelector('.error-close') || {getAttribute: () => null}).getAttribute('aria-label'),
-           visible: __e2e.shown(b), pre_off: b.querySelector('details pre') ? b.querySelector('details pre').dataset.i18n : null }; }"""
+           visible: __e2e.shown(b), role: b.getAttribute('role'), pre_off: b.querySelector('details pre') ? b.querySelector('details pre').dataset.i18n : null }; }"""
 
 
 def check_errors(args):
@@ -964,7 +964,7 @@ def check_errors(args):
             box = "#link-status .error-box"
             wait_until(page, f"!!document.querySelector('{box}')")
             expect("bad link", page.evaluate(JS_ERROR_PROBE, box), sentence="Pega la URL completa de un video de YouTube, Twitch o Kick.",
-                   original=known, label="Detalles", copy="Copiar texto", close="Cerrar", visible=True, pre_off="off")
+                   original=known, label="Detalles", copy="Copiar texto", close="Cerrar", visible=True, pre_off="off", role=None)  # #link-status is already a live region
             page.wait_for_timeout(30000)  # real page time: nothing hides the box
             expect("still there after 30 s", page.evaluate(JS_ERROR_PROBE, box), original=known, visible=True)
             page.click(f"{box} .error-copy")
@@ -975,6 +975,9 @@ def check_errors(args):
             page.click(f"{box} .error-close")
             if page.locator(box).count():
                 failures.append({"step": "close", "problem": "the box is still there after Close"})
+            kept = page.evaluate("document.activeElement === document.body || !document.activeElement || !document.activeElement.isConnected")
+            if kept:
+                failures.append({"step": "focus after Close", "problem": "focus fell to the page"})
             # an error the dictionary does not know: the generic sentence, the original kept
             page.route(re.compile(r"/link$"), lambda r: r.fulfill(status=500, json={"detail": "zzz unexpected failure 42"}))
             page.click("#link")
@@ -988,6 +991,56 @@ def check_errors(args):
                    original="Add a video link or upload a file first.", visible=True)
             page.click(f'{INPUT_SEG} [data-mode="live"]')
             expect("note in live mode", page.evaluate(JS_ERROR_PROBE, note), visible=True)
+            page.click(f'{INPUT_SEG} [data-mode="video"]')
+            # a failed facecam search keeps its box in the preset note and is not copied into the status line or the header note
+            probe_note = """() => { const t = id => (document.getElementById(id).textContent || '').replace(/\\s+/g, ' ').trim();
+              const bad = /Copy text|Copiar texto|Details|Detalles|Falta el modelo|Face model missing/;
+              return { status: t('status'), statusBad: bad.test(t('status')), noteBoxes: document.querySelectorAll('#composer-note .error-box').length,
+                       noteText: t('composer-note'), presetBox: !!document.querySelector('#preset-note .error-box') }; }"""
+            page.route(re.compile(r"/facecam/detect$"), lambda r: r.fulfill(status=500, json={"detail": "Face model missing: models/face.onnx"}))
+            page.evaluate("document.getElementById('composer-note').hidden = true; document.getElementById('composer-note').replaceChildren()")
+            page.evaluate("setSource({id: 'zzcam', w: 640, h: 360, duration: 30})")
+            wait_until(page, "!!document.querySelector('#preset-note .error-box')", timeout=6000)
+            page.wait_for_timeout(500)
+            got = page.evaluate(probe_note)
+            if not got["presetBox"] or got["statusBad"] or got["noteBoxes"] or got["noteText"]:
+                failures.append({"step": "facecam failure", "observed": got})
+            # a box already in the header note survives the next source load
+            page.evaluate("showError(document.getElementById('composer-note'), new Error('zzz unexpected failure 42')); window.__autoCamFor = null; document.getElementById('cam-auto').checked = true")
+            page.evaluate("setSource({id: 'zzcam2', w: 640, h: 360, duration: 30})")
+            page.wait_for_timeout(2200)
+            got = page.evaluate(probe_note)
+            if got["statusBad"] or got["noteBoxes"] != 1 or "zzz unexpected failure 42" not in page.evaluate("document.querySelector('#composer-note pre').textContent"):
+                failures.append({"step": "facecam failure keeps the header note", "observed": got})
+            # the server's plain message and its technical cause both reach Details
+            page.route(re.compile(r"/link$"), lambda r: r.fulfill(json={"job": "zzjob"}))
+            page.route(re.compile(r"/status/zzjob$"), lambda r: r.fulfill(json={"status": "error", "error": known, "error_detail": "yt-dlp: technical cause 777"}))
+            page.click("#link")
+            wait_until(page, f"!!document.querySelector('{box}')")
+            expect("technical cause", page.evaluate(JS_ERROR_PROBE, box), original=known + " yt-dlp: technical cause 777")
+            # a long friendly message on a make card keeps its Spanish sentence and its full original
+            long_msg = ("This video is age-restricted. Settings is not enough: sign in to YouTube in your browser, choose that browser under "
+                        "\"YouTube blocked the download?\" in Advanced, then try again, or upload the MP4.")
+            page.route(re.compile(r"/make$"), lambda r: r.fulfill(json={"job": "zzmake"}))
+            page.route(re.compile(r"/make/zzmake$"), lambda r: r.fulfill(json={"status": "done", "stage": "Done", "progress": 1, "phase": "done",
+                       "clips": [{"file": "zzclip", "error": long_msg, "title": "x"}]}))
+            page.fill("#url", "https://youtu.be/zzzzzzzzzzz")
+            page.click("#make")
+            card = "#make-grid .mk .error-box"
+            wait_until(page, f"!!document.querySelector('{card}')")
+            spanish = page.evaluate("(k) => I18N_ES.exact[k] || null", long_msg)
+            expect("long make card", page.evaluate(JS_ERROR_PROBE, card), sentence=spanish, original=long_msg)
+            if len(long_msg) <= 120 or not spanish:
+                failures.append({"step": "long make card", "problem": "the sample is not a long, translated message"})
+            # the library error goes away when the next refresh works
+            library = {"fail": True}
+            page.route(re.compile(r"/library$"), lambda r: r.fulfill(status=500, json={"detail": "zzz library failure"}) if library["fail"] else r.continue_())
+            page.click('[data-view="library"]')
+            wait_until(page, "!!document.querySelector('#library-error .error-box')")
+            library["fail"] = False
+            page.click("#refresh-library")
+            if not wait_until(page, "!document.querySelector('#library-error .error-box')"):
+                failures.append({"step": "library", "problem": "the error stays after a successful refresh"})
             ctx.close()
             # touch targets of the box buttons at 390
             ctx, page = editor_page(browser, args, width=390)

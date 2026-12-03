@@ -172,8 +172,11 @@
       window.__autoCamFor = id;
       await $('find-cam').onclick();
       auto.checked = true;                                     // keep looking automatically for the next video
-      const note = $('preset-note') && (window.I18n ? I18n.original($('preset-note')) : $('preset-note').textContent);
-      if (note && typeof status === 'function') status(note);
+      const host = $('preset-note'); // a failure already sits in its own box there; only a plain outcome goes to the status line
+      if (host && !host.querySelector('.error-box')) {
+        const note = window.I18n ? I18n.original(host) : host.textContent;
+        if (note && typeof status === 'function') status(note);
+      }
     } catch (e) { /* the manual button still works */ }
   }
   if (typeof setSource === 'function' && !window.__camHook) {

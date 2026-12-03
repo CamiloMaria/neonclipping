@@ -100,8 +100,8 @@
       '<button type="button" class="kd-p" data-sc="app"><b>⬇ Install as an app</b><small>Its own window and taskbar icon from Chrome or Edge, no browser tabs.</small></button></div><p class="muted" id="sc-note"></p>';
   }
   async function shortcutAction(kind) {
-    const note = t => { const n = $('sc-note'); if (n) n.innerHTML = t; };
-    if (kind === 'desk') { note('Making it…'); try { const r = await request('/shortcut', {}); if (r.made && r.made.length) note('✓ ' + esc(r.note)); else showError($('sc-note'), r.note); } catch (e) { showError($('sc-note'), e); } return; }
+    const note = t => { const n = $('sc-note'); if (n) n.innerHTML = t; }, fail = e => { const n = $('sc-note'); if (n) showError(n, e); };
+    if (kind === 'desk') { note('Making it…'); try { const r = await request('/shortcut', {}); if (r.made && r.made.length) note('✓ ' + esc(r.note)); else fail(r.note); } catch (e) { fail(e); } return; }
     if (installPrompt) { installPrompt.prompt(); const c = await installPrompt.userChoice.catch(() => ({})); note(c.outcome === 'accepted' ? '✓ Installed. Find Pegao in your Start Menu / apps.' : 'Not installed.'); installPrompt = null; return; }
     note('In Chrome: menu <b>⋮</b> → <b>Cast, save and share</b> → <b>Install page as app</b>. In Edge: menu <b>…</b> → <b>Apps</b> → <b>Install this site as an app</b>.');
   }

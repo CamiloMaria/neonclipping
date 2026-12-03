@@ -168,7 +168,7 @@ main{margin:var(--inset) var(--inset) var(--inset) var(--side-w);padding:28px 32
 @keyframes pegao-shimmer{from{background-position:200% 0}to{background-position:-200% 0}}
 .error-box{display:grid;grid-template-columns:20px minmax(0,1fr) auto;gap:6px 10px;align-items:start;box-sizing:border-box;width:100%;margin:6px 0;padding:12px 14px;border:1px solid var(--bad-line);border-radius:var(--r-md);background:var(--bad-bg);color:var(--text);font:400 14px/1.5 var(--font-sans);text-align:left}
 .error-box::before{content:"!";grid-row:1;grid-column:1;display:grid;place-items:center;width:20px;height:20px;margin-top:1px;border:2px solid var(--bad-fg);border-radius:50%;box-sizing:border-box;color:var(--bad-fg);font:700 12px/1 var(--font-sans)}
-:has(>.error-box){display:block;flex:1 1 100%;min-width:0}
+:is(span,b,small,p):has(>.error-box){display:block;flex:1 1 100%;min-width:0}
 .error-text{grid-column:2;margin:0;font-weight:500;color:var(--text);overflow-wrap:anywhere}
 .error-actions{grid-column:3;grid-row:1;display:flex;gap:6px;align-items:flex-start}
 .error-actions button{min-height:32px;min-width:32px;padding:4px 10px;border:1px solid var(--bad-line);border-radius:var(--r-sm);background:transparent;color:var(--text);font:500 13px/1.2 var(--font-sans);cursor:pointer}
