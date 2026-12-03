@@ -146,7 +146,18 @@ JS_OVERFLOW = r"""
     const r = e.getBoundingClientRect();
     if (r.width && r.right > w + 1 && window.__e2e.shown(e) && wide.length < 8) wide.push({ el: window.__e2e.hint(e), right: Math.round(r.right) });
   }
-  return { scrollWidth: d.scrollWidth, clientWidth: w, over: d.scrollWidth > w + 1, wide };
+  // An open modal sits outside the page's scroll width: measure its own box and what pokes out of it.
+  const dlg = document.querySelector('dialog[open]');
+  let dialogOver = false; const dialogWide = [];
+  if (dlg) {
+    const b = dlg.getBoundingClientRect();
+    dialogOver = dlg.scrollWidth > dlg.clientWidth + 1;
+    for (const e of dlg.querySelectorAll('*')) {
+      const r = e.getBoundingClientRect();
+      if (r.width && r.right > b.right + 1 && window.__e2e.shown(e)) { dialogOver = true; if (dialogWide.length < 8) dialogWide.push({ el: window.__e2e.hint(e), right: Math.round(r.right), dialogRight: Math.round(b.right) }); }
+    }
+  }
+  return { scrollWidth: d.scrollWidth, clientWidth: w, over: d.scrollWidth > w + 1 || dialogOver, dialogOver, dialogWide, wide };
 }
 """
 
@@ -624,32 +635,57 @@ def check_i18n(args):
 
 
 def check_appearance(args):
-    """Settings -> Appearance switches theme and language without a reload, and both survive a reload."""
+    """Settings -> Appearance switches theme and language without a reload, keeps keyboard focus, and both survive a reload."""
     failures = []
     nav = "document.querySelector('#side-settings .nav-text')?.textContent.trim()"
+    head = "document.querySelector('dialog[open] .kd-head b')?.textContent.trim()"
 
     def state(page):
-        return page.evaluate(f"({{theme: document.documentElement.dataset.theme, lang: document.documentElement.lang, nav: {nav}}})")
+        return page.evaluate(f"({{theme: document.documentElement.dataset.theme, lang: document.documentElement.lang, nav: {nav}, head: {head}}})")
 
     def expect(page, step, want):
         got = state(page)
         if got != want:
             failures.append({"step": step, "expected": want, "observed": got})
 
+    def open_look(page):
+        page.click("#side-settings")
+        page.click("dialog[open] [data-st=look]")
+
     with sync_playwright() as p:
         browser = p.chromium.launch(executable_path=args.chromium or chromium_path(), headless=True)
         ctx = browser.new_context(viewport={"width": 1440, "height": 900})
         ctx.add_init_script("localStorage.setItem('nc_auto_update','0');")
         page = ctx.new_page()
+        # ?theme= is one load only: opening the pane must not store it
+        page.goto(f"{args.base}/?theme=light")
+        settle(page)
+        open_look(page)
+        stored = page.evaluate("localStorage.getItem('pegao-theme')")
+        if stored is not None or page.evaluate("document.documentElement.dataset.theme") != "light":
+            failures.append({"step": "?theme=light", "problem": "the one-load override was stored or not applied", "stored": stored})
         page.goto(f"{args.base}/")
         settle(page)
-        expect(page, "defaults", {"theme": "dark", "lang": "es", "nav": "Ajustes"})
-        page.click("#side-settings")
-        page.click("dialog[open] [data-st=look]")
+        expect(page, "defaults", {"theme": "dark", "lang": "es", "nav": "Ajustes", "head": None})
+        open_look(page)
+        expect(page, "pane open", {"theme": "dark", "lang": "es", "nav": "Ajustes", "head": "⚙ Ajustes"})
+        tabs = page.evaluate("[...document.querySelectorAll('dialog[open] .st-tabs button.on')].map(b => b.dataset.st)")
+        if tabs != ["look"]:
+            failures.append({"step": "active tab", "observed": tabs})
+        groups = page.evaluate("[...document.querySelectorAll('dialog[open] .seg')].map(g => [g.getAttribute('role'), g.getAttribute('aria-label')])")
+        if groups != [["group", "Tema"], ["group", "Idioma"]]:
+            failures.append({"step": "groups", "observed": groups})
+        langs = page.evaluate("[...document.querySelectorAll('dialog[open] [data-lang-set]')].map(b => [b.lang, b.textContent])")
+        if langs != [["es", "Español"], ["en", "English"]]:
+            failures.append({"step": "language names", "observed": langs})
         page.evaluate("window.__noReload = 1")
-        page.click("dialog[open] [data-theme-set=light]")
+        page.focus("dialog[open] [data-theme-set=light]")
+        page.keyboard.press("Enter")
+        focus = page.evaluate("document.activeElement.dataset.themeSet")
+        if focus != "light":
+            failures.append({"step": "focus after Enter", "expected": "light", "observed": focus})
         page.click("dialog[open] [data-lang-set=en]")
-        expect(page, "switched", {"theme": "light", "lang": "en", "nav": "Settings"})
+        expect(page, "switched", {"theme": "light", "lang": "en", "nav": "Settings", "head": "⚙ Settings"})
         if not page.evaluate("window.__noReload === 1"):
             failures.append({"step": "switched", "problem": "the page reloaded"})
         pressed = page.evaluate("[...document.querySelectorAll('dialog[open] .seg button[aria-pressed=true]')].map(b => b.dataset.themeSet || b.dataset.langSet)")
@@ -657,12 +693,11 @@ def check_appearance(args):
             failures.append({"step": "pressed", "observed": pressed})
         page.reload()
         settle(page)
-        expect(page, "after reload", {"theme": "light", "lang": "en", "nav": "Settings"})
-        page.click("#side-settings")
-        page.click("dialog[open] [data-st=look]")
+        expect(page, "after reload", {"theme": "light", "lang": "en", "nav": "Settings", "head": None})
+        open_look(page)
         page.click("dialog[open] [data-theme-set=dark]")
         page.click("dialog[open] [data-lang-set=es]")
-        expect(page, "switched back", {"theme": "dark", "lang": "es", "nav": "Ajustes"})
+        expect(page, "switched back", {"theme": "dark", "lang": "es", "nav": "Ajustes", "head": "⚙ Ajustes"})
         ctx.close()
         browser.close()
     return not failures, {"failures": failures}

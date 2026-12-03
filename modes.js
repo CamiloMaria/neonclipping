@@ -48,16 +48,16 @@
     let d = $('key-dialog');
     if (!d) { d = document.createElement('dialog'); d.id = 'key-dialog'; d.className = 'key-dialog'; document.body.append(d); }
     d.innerHTML = '<div class="kd-head"><b>⚙ Settings</b><button type="button" class="mt-link" data-kd="close">✕</button></div>' +
-      '<div class="st-tabs"><button type="button" data-st="key"' + (tab !== 'shortcut' ? ' class="on"' : '') + '>🔑 AI key (free)</button><button type="button" data-st="shortcut"' + (tab === 'shortcut' ? ' class="on"' : '') + '>📌 Shortcut</button><button type="button" data-st="auto"' + (tab === 'auto' ? ' class="on"' : '') + '>⚙ Automation</button><button type="button" data-st="look"' + (tab === 'look' ? ' class="on"' : '') + '>🎨 Appearance</button></div><div id="st-body"></div>';
+      '<div class="st-tabs"><button type="button" data-st="key"' + (tab === 'key' || !tab ? ' class="on"' : '') + '>🔑 AI key (free)</button><button type="button" data-st="shortcut"' + (tab === 'shortcut' ? ' class="on"' : '') + '>📌 Shortcut</button><button type="button" data-st="auto"' + (tab === 'auto' ? ' class="on"' : '') + '>⚙ Automation</button><button type="button" data-st="look"' + (tab === 'look' ? ' class="on"' : '') + '>🎨 Appearance</button></div><div id="st-body"></div>';
     if (!d.open) d.showModal();
     if (tab === 'shortcut') shortcutPane(); else if (tab === 'auto') autoPane(); else if (tab === 'look') lookPane(); else keyDialog();
   }
   // ---------- Appearance: theme and language apply at once and are remembered by their own modules
   function lookPane() {
     const th = window.PegaoTheme.get(), lg = window.I18n.lang();
-    const seg = (attr, cur, opts) => '<div class="seg">' + opts.map(o => '<button type="button" data-' + attr + '="' + o[0] + '" aria-pressed="' + (o[0] === cur) + '"' + (o[2] ? ' data-i18n="off"' : '') + '>' + o[1] + '</button>').join('') + '</div>';
-    $('st-body').innerHTML = '<div class="au-card"><b>Theme</b>' + seg('theme-set', th, [['dark', 'Dark mode'], ['light', 'Light mode']]) + '</div>' +
-      '<div class="au-card"><b>Language</b>' + seg('lang-set', lg, [['es', 'Español', 1], ['en', 'English', 1]]) + '</div>';
+    const seg = (name, attr, cur, opts) => '<div class="seg" role="group" aria-label="' + name + '">' + opts.map(o => '<button type="button" data-' + attr + '="' + o[0] + '" aria-pressed="' + (o[0] === cur) + '"' + (o[2] ? ' lang="' + o[0] + '" data-i18n="off"' : '') + '>' + o[1] + '</button>').join('') + '</div>';
+    $('st-body').innerHTML = '<div class="au-card"><b>Theme</b>' + seg('Theme', 'theme-set', th, [['dark', 'Dark mode'], ['light', 'Light mode']]) + '</div>' +
+      '<div class="au-card"><b>Language</b>' + seg('Language', 'lang-set', lg, [['es', 'Español', 1], ['en', 'English', 1]]) + '</div>';
   }
   // ---------- Automation: watch folder, webhook, words to avoid
   async function autoPane() {
@@ -153,7 +153,7 @@
     if (e.target.closest('[data-sc]')) { shortcutAction(e.target.closest('[data-sc]').dataset.sc); return; }
     const f = e.target.closest('[data-feat]'); if (f && cat) { const feat = cat.features.find(x => x.key === f.dataset.feat); const def = feat.modes.includes(mode()); const next = !isOn(feat); if (next === def) delete own[feat.key]; else own[feat.key] = next; saveOwn(); draw(); return; }
     const stt = e.target.closest('[data-st]'); if (stt) { document.querySelectorAll('.st-tabs button').forEach(x => x.classList.toggle('on', x === stt)); if (stt.dataset.st === 'shortcut') shortcutPane(); else if (stt.dataset.st === 'auto') autoPane(); else if (stt.dataset.st === 'look') lookPane(); else keyDialog(); return; }
-    const ap = e.target.closest('[data-theme-set],[data-lang-set]'); if (ap) { if (ap.dataset.themeSet) window.PegaoTheme.set(ap.dataset.themeSet); else window.I18n.setLang(ap.dataset.langSet); lookPane(); return; }
+    const ap = e.target.closest('[data-theme-set],[data-lang-set]'); if (ap) { if (ap.dataset.themeSet) window.PegaoTheme.set(ap.dataset.themeSet); else window.I18n.setLang(ap.dataset.langSet); ap.parentElement.querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', x === ap)); return; }
     // only the provider buttons: the dialog itself carries data-prov once one is picked, so any click inside it would match
     const pv = e.target.closest('.kd-p[data-prov]'); if (pv) { document.querySelectorAll('.kd-p').forEach(x => x.classList.toggle('on', x === pv)); keySteps(pv.dataset.prov); return; }
     const mm = e.target.closest('[data-model]'); if (mm) { $('kd-model').value = mm.dataset.model; return; }

@@ -147,6 +147,7 @@ main{margin:var(--inset) var(--inset) var(--inset) var(--side-w);padding:28px 32
 .seg button{min-height:32px;padding:0 12px;border:0;border-radius:7px;background:transparent;color:var(--text-muted);font:500 13px/1.2 var(--font-sans)}
 .seg button:hover{color:var(--text)}
 .seg button[aria-pressed=true]{background:var(--panel-bg);color:var(--text);box-shadow:0 0 0 1px var(--line-strong)}
+@media(max-width:760px){.seg button{min-height:44px}}
 
 /* menu and toast */
 .menu{min-width:200px;padding:6px;border:1px solid var(--hairline);border-radius:var(--r-md);background:var(--panel-bg);box-shadow:var(--shadow-pop)}

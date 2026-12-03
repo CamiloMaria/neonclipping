@@ -74,7 +74,7 @@
 .sd-summary small,.sd-row small,.sd-folder small{display:block;color:var(--text-muted);font-size:13px;margin-top:2px}
 .sd-row{display:flex;gap:14px;justify-content:space-between;align-items:center;padding:12px 0;border-top:1px solid var(--hairline)}
 .sd-row b{font-size:13px}
-.sd-inline{display:flex;gap:8px;align-items:center}
+.sd-inline{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
 .sd-inline input[type=number]{width:80px}
 .sd-inline input[type=text]{flex:1;min-width:220px}
 .sd-folder{border-top:1px solid var(--hairline);padding-top:12px;margin-top:4px}
