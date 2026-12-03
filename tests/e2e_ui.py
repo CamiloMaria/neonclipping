@@ -2,7 +2,7 @@
 
     uv run -q --with playwright python tests/e2e_ui.py --base http://127.0.0.1:8790 <check> [...]
 
-Checks: views, overflow, contrast, inventory, crawl, primaries, i18n.
+Checks: views, overflow, contrast, inventory, crawl, primaries, i18n, appearance.
 Each prints a JSON report and exits 1 when it fails. To add a check, write a
 function ``(args) -> (ok, report)`` and register it in CHECKS.
 """
@@ -623,8 +623,54 @@ def check_i18n(args):
     return not failures, {"failures": failures}
 
 
+def check_appearance(args):
+    """Settings -> Appearance switches theme and language without a reload, and both survive a reload."""
+    failures = []
+    nav = "document.querySelector('#side-settings .nav-text')?.textContent.trim()"
+
+    def state(page):
+        return page.evaluate(f"({{theme: document.documentElement.dataset.theme, lang: document.documentElement.lang, nav: {nav}}})")
+
+    def expect(page, step, want):
+        got = state(page)
+        if got != want:
+            failures.append({"step": step, "expected": want, "observed": got})
+
+    with sync_playwright() as p:
+        browser = p.chromium.launch(executable_path=args.chromium or chromium_path(), headless=True)
+        ctx = browser.new_context(viewport={"width": 1440, "height": 900})
+        ctx.add_init_script("localStorage.setItem('nc_auto_update','0');")
+        page = ctx.new_page()
+        page.goto(f"{args.base}/")
+        settle(page)
+        expect(page, "defaults", {"theme": "dark", "lang": "es", "nav": "Ajustes"})
+        page.click("#side-settings")
+        page.click("dialog[open] [data-st=look]")
+        page.evaluate("window.__noReload = 1")
+        page.click("dialog[open] [data-theme-set=light]")
+        page.click("dialog[open] [data-lang-set=en]")
+        expect(page, "switched", {"theme": "light", "lang": "en", "nav": "Settings"})
+        if not page.evaluate("window.__noReload === 1"):
+            failures.append({"step": "switched", "problem": "the page reloaded"})
+        pressed = page.evaluate("[...document.querySelectorAll('dialog[open] .seg button[aria-pressed=true]')].map(b => b.dataset.themeSet || b.dataset.langSet)")
+        if sorted(pressed) != ["en", "light"]:
+            failures.append({"step": "pressed", "observed": pressed})
+        page.reload()
+        settle(page)
+        expect(page, "after reload", {"theme": "light", "lang": "en", "nav": "Settings"})
+        page.click("#side-settings")
+        page.click("dialog[open] [data-st=look]")
+        page.click("dialog[open] [data-theme-set=dark]")
+        page.click("dialog[open] [data-lang-set=es]")
+        expect(page, "switched back", {"theme": "dark", "lang": "es", "nav": "Ajustes"})
+        ctx.close()
+        browser.close()
+    return not failures, {"failures": failures}
+
+
 CHECKS = {"views": check_views, "overflow": check_overflow, "contrast": check_contrast,
-          "inventory": check_inventory, "crawl": check_crawl, "primaries": check_primaries, "i18n": check_i18n}
+          "inventory": check_inventory, "crawl": check_crawl, "primaries": check_primaries, "i18n": check_i18n,
+          "appearance": check_appearance}
 
 
 def main():
