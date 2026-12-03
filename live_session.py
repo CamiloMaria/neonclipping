@@ -66,6 +66,14 @@ def clip_interval(value):
     return value
 
 
+def live_window(opts):
+    """-> (seconds kept before the moment, seconds kept after it) from a body or saved options, clamped to 4..60 and 2..40."""
+    try:
+        return max(4.0, min(60.0, float(opts.get('before', 24)))), max(2.0, min(40.0, float(opts.get('after', 14))))
+    except (TypeError, ValueError) as e:
+        raise ValueError('Clip length before and after the moment must be numbers.') from e
+
+
 def live_language(value):
     """Spanish unless chosen: None/'' is 'es', 'auto' is None (Whisper detects), else a listed code."""
     import languages

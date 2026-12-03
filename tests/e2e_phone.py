@@ -84,8 +84,14 @@ def run():
         R.check(G, 'the PC itself needs no PIN', lambda: (pc.call('GET', '/library')[0] == 200, ''))
 
         # ---- live clipping the way the phone page does it
-        from creators import live_target, parse_creator
-        chan = next((c for c in ('kaicenat', 'summit1g', 'tfue', 'jynxzi', 'xqc', 'pokimane', 'shroud') if live_target(parse_creator(c))), None)
+        from creators import CheckFailed, live_target, parse_creator
+
+        def is_live(name):
+            try:
+                return live_target(parse_creator(name))
+            except CheckFailed:
+                return None
+        chan = next((c for c in ('kaicenat', 'summit1g', 'tfue', 'jynxzi', 'xqc', 'pokimane', 'shroud') if is_live(c)), None)
         if not chan:
             R.check(G, 'live clipping from the phone (needs a live Twitch channel)', lambda: (True, 'skipped: no channel was live right now'))
             return

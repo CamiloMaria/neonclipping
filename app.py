@@ -776,6 +776,10 @@ def live_render(sess,start,dur,why,chat_feature):
  lap('render')
  return {'secs':T,'file':ej,'title':title,'hook':hook,'why':why,'viral':viral,'axes':axes(feats),'at':int(sess.now()),'reason':why,'start':round(start),'end':round(start+real)}
 
+def live_window(opts):
+ import live_session
+ return live_session.live_window(opts)
+
 def start_live(target,opts,creator=None,before=24,after=14):
  """Start one live-clipping session (used by the Live panel and by the creator watcher). Only one runs at a time."""
  import live_session
@@ -799,8 +803,7 @@ def live_start(b:dict):
  import live_session
  try:target=live_session.parse_target(str(b.get('url','')))
  except ValueError as e:raise HTTPException(400,str(e))
- before=max(4,min(60,float(b.get('before',24))));after=max(2,min(40,float(b.get('after',14))))
- try:sid=start_live(target,b,None,before,after)
+ try:sid=start_live(target,b,None,*live_window(b))
  except (RuntimeError,ValueError) as e:raise HTTPException(400,str(e))
  return {'live':sid}
 
@@ -1073,7 +1076,7 @@ import vision
 vision.attach(app,DATA,state,probe)
 
 import creators
-creators.attach(app,DATA,LIVE,lambda target,opts,cid:start_live(target,opts,cid))
+creators.attach(app,DATA,LIVE,lambda target,opts,cid:start_live(target,opts,cid,*live_window(opts)))
 
 import timeline
 timeline.attach(app,DATA,state,probe)
