@@ -69,7 +69,7 @@ def run():
         pin = status['pin']
         R.check(G, 'server is reachable on the Wi-Fi address (listens on 0.0.0.0 in phone mode)', lambda: (phone.call('GET', '/m', raw=True)[0] == 200, host))
         R.check(G, 'PC status shows the Wi-Fi URL and a 6-digit PIN', lambda: (status['enabled'] and len(pin) == 6 and any(host in u for u in status['urls']), status['urls']))
-        R.check(G, 'phone page loads without the PIN', lambda: (b'NeonClipping' in phone.call('GET', '/m', raw=True)[1], ''))
+        R.check(G, 'phone page loads without the PIN', lambda: (b'Pegao' in phone.call('GET', '/m', raw=True)[1], ''))
         for path in ('/library', '/live-active', '/creators', '/media/x', '/make/x'):
             R.check(G, f'phone without PIN: GET {path} -> 401', lambda path=path: (phone.call('GET', path)[0] == 401, ''))
         R.check(G, 'phone cannot read /phone/status (PIN stays on the PC)', lambda: (phone.call('GET', '/phone/status')[0] in (401, 403), ''))

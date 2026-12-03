@@ -1,4 +1,4 @@
-// NeonClipping composer: the first screen is a link box, one big button and an Activity list.
+// Pegao composer: the first screen is a link box, one big button and an Activity list.
 // Everything else is grouped behind one "Advanced" button. It only moves existing elements (ids and listeners stay intact).
 (function () {
   const $ = id => document.getElementById(id);

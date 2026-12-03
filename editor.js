@@ -119,7 +119,7 @@
         if (!response.ok) throw new Error('Could not make the reaction GIF.');
         const objectUrl = URL.createObjectURL(await response.blob());
         const download = document.createElement('a');
-        download.href = objectUrl; download.download = 'NeonClipping-reaction.gif'; download.click();
+        download.href = objectUrl; download.download = 'Pegao-reaction.gif'; download.click();
         setTimeout(() => URL.revokeObjectURL(objectUrl), 2000);
       } catch (error) {
         note(error.message);
@@ -560,7 +560,7 @@
       const result = await req('/editor-export', { file });
       const download = document.createElement('a');
       download.href = result.download;
-      download.download = 'NeonClipping-editing-tracks.zip';
+      download.download = 'Pegao-editing-tracks.zip';
       download.click();
       note('Editing tracks ready. Extract the ZIP and import the XML.');
     } catch (error) {

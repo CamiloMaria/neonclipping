@@ -231,7 +231,7 @@ def validate_folder(value):
     """Absolute path to an existing or creatable, writable folder, or ValueError."""
     text = str(value or '').strip().strip('"')
     if not text or len(text) > 400:
-        raise ValueError('Enter the full path of a folder, for example D:\\NeonClippingData')
+        raise ValueError('Enter the full path of a folder, for example D:\\PegaoData')
     path = Path(text)
     if not path.is_absolute():
         raise ValueError('Use a full path that starts with a drive letter (C:\\...) or a slash.')

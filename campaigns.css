@@ -22,7 +22,6 @@
 .campaign-card-title { margin:0; }
 .campaign-header h2 { margin:0; font:500 clamp(24px, 3.5vw, 32px)/1.15 var(--font-title); }
 .campaign-header p { margin:6px 0 0; color:var(--text-muted); }
-.campaign-disclosure { font-size:.82rem; color:var(--text-muted); }
 .campaign-dialog [hidden] { display:none; }
 .campaign-featured { margin:23px 0 21px; }
 .campaign-featured-header, .campaign-featured-action {
@@ -137,7 +136,6 @@ html body .campaign-filter[aria-pressed="true"] {
 .campaign-details dt, .campaign-note, .campaign-feedback { color:var(--text-muted); }
 .campaign-details dd { margin:0; }
 .campaign-card-footer { margin-top:auto; padding:0; font-size:inherit; letter-spacing:normal; }
-.campaign-card-footer .campaign-disclosure { display:inline; }
 .campaign-join {
   margin-left:auto;
   padding:8px 15px;

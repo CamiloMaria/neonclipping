@@ -160,10 +160,10 @@ def attach(app):
 
     @app.get("/social-callback")
     def callback():
-        return HTMLResponse("""<!doctype html><meta name="referrer" content="no-referrer"><title>NeonClipping account</title>
+        return HTMLResponse("""<!doctype html><meta name="referrer" content="no-referrer"><title>Pegao account</title>
         <p id="message">Connecting your account…</p><script>
         const redirect=location.href;history.replaceState(null,'',location.pathname);
         fetch('/social/authorize',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({redirect})})
-        .then(async r=>{const v=await r.json();document.getElementById('message').textContent=r.ok?'Account connected. Return to NeonClipping and check the account.':v.detail;})
+        .then(async r=>{const v=await r.json();document.getElementById('message').textContent=r.ok?'Account connected. Return to Pegao and check the account.':v.detail;})
         .catch(()=>document.getElementById('message').textContent='The local app could not finish authorization.');
         </script>""",headers={"Cache-Control":"no-store","Referrer-Policy":"no-referrer"})

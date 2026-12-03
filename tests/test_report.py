@@ -87,13 +87,13 @@ class Diagnostics(unittest.TestCase):
         self.assertIn('yt_dlp:', text)
         self.assertNotIn('Meena', text)
         self.assertNotIn('QWERTY12345', text)
-        self.assertTrue(text.startswith('NeonClipping diagnostics'))
+        self.assertTrue(text.startswith('Pegao diagnostics'))
 
     def test_issue_url_fits_in_a_link(self):
         for _ in range(20):
             report.log_error('s', 'y' * 600)
         url = report.issue_url('note ' * 200)
-        self.assertTrue(url.startswith('https://github.com/iamajmeena/neonclipping/issues/new?'))
+        self.assertTrue(url.startswith('https://github.com/CamiloMaria/neonclipping/issues/new?'))
         self.assertLess(len(url), 8000)
 
 
@@ -134,7 +134,7 @@ class Send(unittest.TestCase):
             ok, msg = report.send('please help https://youtu.be/ZZZZZZZZZZZ')
         self.assertTrue(ok, msg)
         body = Collector.got[0]
-        self.assertTrue(body['text'].startswith('NeonClipping diagnostics'))
+        self.assertTrue(body['text'].startswith('Pegao diagnostics'))
         self.assertNotIn('ZZZZZZZZZZZ', json.dumps(body))
         self.assertEqual(set(body), {'text', 'sent', 'kinds'})
         self.assertIn('youtube-bot-check', body['kinds'])
@@ -167,7 +167,7 @@ class Endpoints(unittest.TestCase):
         self.assertFalse(j['can_send'] and not report.report_url())
         r = self.c.get('/report/download')
         self.assertIn('attachment', r.headers['content-disposition'])
-        self.assertTrue(r.text.startswith('NeonClipping diagnostics'))
+        self.assertTrue(r.text.startswith('Pegao diagnostics'))
 
     def test_send_requires_explicit_consent(self):
         self.assertEqual(self.c.post('/report/send', json={}).status_code, 400)

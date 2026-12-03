@@ -4,7 +4,7 @@
     {
       "id": "contentrewards",
       "name": "Content Rewards",
-      "referral_url": "https://contentrewards.com/r/iamajmeena",
+      "referral_url": "https://contentrewards.com",
       "action": "Join Content Rewards",
       "pays": "Per approved view, per post, retainers or pools",
       "payout": "Via Whop",
@@ -13,7 +13,7 @@
     {
       "id": "clipster",
       "name": "Clipster",
-      "referral_url": "https://clipster.com/r/iamajmeena",
+      "referral_url": "https://clipster.com",
       "action": "Join Clipster",
       "pays": "Per approved view or per post, depending on the brief",
       "payout": "INR bank transfer (IMPS)",
@@ -24,7 +24,7 @@
     {
       "id": "100x-clipping",
       "name": "100x Clipping",
-      "referral_url": "https://whop.com/nova-corp-c696/nova-model-influencer-promo?a=rockstaraj",
+      "referral_url": "https://whop.com/nova-corp-c696/nova-model-influencer-promo",
       "action": "Join free network",
       "note": "Free Clipper Network on Whop. Check each campaign brief for eligibility and payout details."
     }

@@ -123,7 +123,7 @@ def build(data, file, folder, probe):
     game = next((row for row in layers if row["source"] == "game"), None)
     if camera is None or game is None:
         raise HTTPException(400, "Choose and export a layout with separate facecam and gameplay first.")
-    title = str(settings.get("title") or "NeonClipping edit")
+    title = str(settings.get("title") or "Pegao edit")
     meta = probe(source)
     start = float(settings.get("start", 0))
     duration = min(float(settings.get("end", 0)), meta["duration"]) - start
@@ -155,12 +155,12 @@ def build(data, file, folder, probe):
         subprocess.run([*base, "-map", "0:v:0", "-vf", face_filter, "-an", "-c:v", "prores_ks", "-profile:v", "4",
                         "-pix_fmt", "yuva444p10le", str(output / "Facecam.mov")],
                        capture_output=True, timeout=1200, check=True)
-        (output / "NeonClipping.xml").write_text(interchange(output, title, width, height, fps, frames, audio), encoding="utf-8")
+        (output / "Pegao.xml").write_text(interchange(output, title, width, height, fps, frames, audio), encoding="utf-8")
         srt = data / (file + ".srt")
         if srt.is_file() and record["result"].get("caption_words"):
             shutil.copyfile(srt, output / "Captions.srt")
         (output / "Import.txt").write_text(
-            "Extract the ZIP. Import NeonClipping.xml into Premiere Pro or DaVinci Resolve. "
+            "Extract the ZIP. Import Pegao.xml into Premiere Pro or DaVinci Resolve. "
             "If the app asks for media, relink Gameplay.mp4 and Facecam.mov from the extracted folder. "
             "Import Captions.srt separately when included. The Facecam track has transparency and can be moved independently.\n",
             encoding="utf-8",
@@ -192,7 +192,7 @@ def attach(app, data, probe):
         archive = folder / (token + ".zip")
         if not archive.is_file():
             raise HTTPException(404, "This editing export is unavailable.")
-        return FileResponse(archive, filename="NeonClipping-editing-tracks.zip", media_type="application/zip")
+        return FileResponse(archive, filename="Pegao-editing-tracks.zip", media_type="application/zip")
 
     @app.get("/reaction-gif/{file}")
     def download_reaction(file: str, at: float = 0):
@@ -211,4 +211,4 @@ def attach(app, data, probe):
         except (OSError, subprocess.SubprocessError) as exc:
             raise HTTPException(500, "Could not make the reaction GIF.") from exc
         return Response(result.stdout, media_type="image/gif",
-                        headers={"Content-Disposition": 'attachment; filename="NeonClipping-reaction.gif"'})
+                        headers={"Content-Disposition": 'attachment; filename="Pegao-reaction.gif"'})

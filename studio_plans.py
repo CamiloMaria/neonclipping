@@ -162,7 +162,7 @@ def dialogue_plan(words,start,end,mode,prompt,broll=None):
         raise ValueError("Enter a topic or editing request.")
     model=smart._model(True)
     if not model:
-        raise ValueError("Configure the local or cloud text model in NeonClipping to plan this edit.")
+        raise ValueError("Configure the local or cloud text model in Pegao to plan this edit.")
     if mode=="trailer" and len(groups)>2:
         # Hold back the resolution when a small local model follows the topic rather than the spoiler instruction.
         groups=groups[:max(1,math.ceil(len(groups)*.6))]

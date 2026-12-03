@@ -20,7 +20,7 @@ highlights_v1.py
 __pycache__/
 !docs/*.txt
 !live/
-!donate.json
+
 !live/*
 
 !tests/
@@ -82,3 +82,7 @@ __pycache__/
 !theme.js
 !fonts/
 !fonts/*
+
+!brand.js
+!tests/js/
+!tests/js/*.js

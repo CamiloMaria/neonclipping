@@ -13,7 +13,7 @@ class Shortcut(unittest.TestCase):
             with mock.patch.dict(os.environ, {'USERPROFILE': str(home), 'APPDATA': str(home / 'Roaming')}):
                 r = shortcut.create()
             self.assertEqual(len(r['made']), 2)
-            self.assertTrue((home / 'Desktop' / 'NeonClipping.lnk').exists())
+            self.assertTrue((home / 'Desktop' / 'Pegao.lnk').exists())
             self.assertTrue((shortcut.ROOT / 'open.ps1').exists())
 
     def test_manifest_installable(self):

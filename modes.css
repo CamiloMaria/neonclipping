@@ -35,14 +35,6 @@ html body .kd-m{background:var(--sunken)!important;border:1px solid var(--hairli
 @media(max-width:640px){.mt-row{grid-template-columns:1fr}}
 
 /* home screen: a calm title block */
-html body main>header{padding:0 0 18px!important;margin-bottom:14px}
-html body main>header h1{margin:4px 0 2px}
-html body main>header .top{align-items:center}
-html body main>header p{margin:4px 0 0;font-size:13px}
-html body .social a,html body .social button{font-size:12px!important;padding:5px 11px!important}
-html body .support-bar{margin-top:10px!important;padding:8px 12px!important;font-size:13px!important;gap:10px!important}
-html body .support-bar>span:first-child{flex:1 1 360px;min-width:0;display:-webkit-box;-webkit-line-clamp:1;-webkit-box-orient:vertical;overflow:hidden}
-html body .support-bar .don-big,html body .support-bar .star-big{padding:6px 12px!important;font-size:12px!important}
 html body .make-row{display:none!important}
 html body #frames:empty+label.toggle{display:none!important}
 .mt{padding:10px 12px!important}.mt small{font-size:13px}

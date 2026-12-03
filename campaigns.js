@@ -10,11 +10,11 @@
     return node;
   };
 
-  function affiliateLink(platform, label) {
+  function joinLink(platform, label) {
     const link = element('a', 'campaign-join', label + ' ↗');
     link.href = platform.referral_url;
     link.target = '_blank';
-    link.rel = 'noopener noreferrer sponsored';
+    link.rel = 'noopener noreferrer';
     link.setAttribute('aria-label', link.textContent + ' · ' + platform.name + ' (opens in new tab)');
     const countClick = () => fetch('/campaigns/open', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -43,8 +43,7 @@
       if (value) details.append(element('dt', '', label), element('dd', '', value));
     }
     const footer = element('footer', 'campaign-card-footer');
-    footer.append(element('span', 'campaign-disclosure', 'Affiliate link'));
-    footer.append(affiliateLink(platform, platform.action || 'Join'));
+    footer.append(joinLink(platform, platform.action || 'Join'));
     card.append(heading, tags, details);
     if (platform.note) card.append(element('small', 'campaign-note', platform.note));
     card.append(footer);
@@ -105,7 +104,6 @@
   dialog.innerHTML = `<header class="campaign-header">
     <div><h2 id="campaign-title">Campaigns</h2>
       <p>Find a clipping brief and earn on eligible posts.</p>
-      <p class="campaign-disclosure" hidden>NeonClipping may earn a commission through links marked Affiliate link.</p>
     </div>
     <button type="button" class="mini-btn" data-campaign-close autofocus>Close</button>
   </header>
@@ -114,7 +112,7 @@
       <div><h3 id="campaign-featured-title">Featured payouts</h3>
         <p>Open clipping campaigns on Content Rewards</p>
       </div>
-      <div class="campaign-featured-action"><span class="campaign-disclosure">Affiliate link</span></div>
+      <div class="campaign-featured-action"></div>
     </div>
     <div class="campaign-deal-grid"></div>
     <p class="campaign-deal-note" role="status"></p>
@@ -128,7 +126,6 @@
   const chips = dialog.querySelector('.campaign-filters');
   const feedback = dialog.querySelector('.campaign-feedback');
   const grid = dialog.querySelector('.campaign-grid');
-  const disclosure = dialog.querySelector('.campaign-disclosure');
   const featured = dialog.querySelector('.campaign-featured');
   const dealsGrid = dialog.querySelector('.campaign-deal-grid');
   const dealNote = dialog.querySelector('.campaign-deal-note');
@@ -140,8 +137,8 @@
   async function loadDeals(platform, attempt) {
     if (!platform) return;
     featured.hidden = false;
-    featuredAction.replaceChildren(element('span', 'campaign-disclosure', 'Affiliate link'),
-      affiliateLink(platform, platform.action || 'Join Content Rewards'));
+    featuredAction.replaceChildren(
+      joinLink(platform, platform.action || 'Join Content Rewards'));
     dealNote.textContent = 'Checking open campaigns…';
     try {
       const reply = await fetch('/campaigns/deals', { cache: 'no-store' });
@@ -169,7 +166,7 @@
       return platform.good_for.includes(currentFilter);
     });
     feedback.textContent = visible.length ? '' : platforms.length ? 'No platforms match this filter.' :
-      'Affiliate campaigns will appear here when their partner links are available.';
+      'Campaigns will appear here when their partner links are available.';
     grid.replaceChildren(...visible.map(cardFor));
   }
 
@@ -188,7 +185,6 @@
     const attempt = ++loadNumber;
     currentFilter = filter;
     chips.hidden = true;
-    disclosure.hidden = true;
     featured.hidden = true;
     dealsGrid.replaceChildren();
     grid.replaceChildren();
@@ -201,7 +197,6 @@
       const data = await response.json();
       if (attempt !== loadNumber) return;
       platforms = data.platforms.filter(platform => platform.referral_url);
-      disclosure.hidden = !platforms.length;
       chips.hidden = platforms.length < 2;
       if (chips.hidden) currentFilter = 'all';
       render();
