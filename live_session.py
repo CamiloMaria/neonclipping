@@ -29,6 +29,8 @@ try:MIN_FREE_GB = float(os.environ.get('NEONCLIPPING_MIN_FREE_GB', '8'))   # an 
 except ValueError:MIN_FREE_GB = 8.0
 RECONNECTS = 5     # attempts to resume the recording after the connection drops, before the session counts as lost
 RETRY_PAUSE = 5    # seconds x attempt number between two reconnect attempts
+CHAT_BACKOFF = 3       # seconds before the YouTube chat reader retries; doubles on every failure ...
+CHAT_BACKOFF_MAX = 120  # ... up to this
 
 
 def recorder_cmd(url):
@@ -146,7 +148,7 @@ class LiveSession:
         self.lock = threading.Lock()
         self.state = {'id': self.id, 'status': 'starting', 'stage': 'Starting the recorder', 'platform': self.kind, 'target': self.ref,
                       'clips': [], 'chat_now': 0, 'chat_unique': 0, 'hist_n': 0, 'msgs30': 0, 'hype': 0, 'hype_label': 'quiet', 'title': '', 'baseline': 0.0, 'spikes': 0, 'elapsed': 0, 'chat': 'connecting', 'pending': 0, 'error': None,
-                      'reconnecting': False, 'reconnects': 0, 'timer_skipped': 0}
+                      'reconnecting': False, 'reconnects': 0, 'timer_skipped': 0, 'chat_errors': 0, 'chat_error': None}
 
     # ---- helpers
     def _set(self, **kw):
@@ -197,19 +199,32 @@ class LiveSession:
         except ImportError:
             self._set(chat='pytchat is not installed (pip install pytchat)')
             return
+        ended = (pytchat.exceptions.ChatDataFinished, pytchat.exceptions.NoContents)
+        delay = CHAT_BACKOFF
         while not self.stop_ev.is_set():
             try:
                 chat = pytchat.create(video_id=self.ref, interruptable=False)   # True needs the main thread (signal handler)
-                self._set(chat='connected (read-only)')
+                self._set(chat='connecting')
                 while chat.is_alive() and not self.stop_ev.is_set():
                     for item in chat.get().sync_items():
                         author = getattr(item, 'author', None)
                         self._note_chat(getattr(author, 'channelId', '') or getattr(author, 'name', ''),
                                         str(getattr(item, 'message', '') or ''))
+                    self._set(chat='connected (read-only)')
+                    delay = CHAT_BACKOFF
                     time.sleep(0.5)
+                if not self.stop_ev.is_set():
+                    chat.raise_for_status()   # pytchat keeps fetch errors and only raises them here
+                    self._set(chat='ended')
+            except ended:
+                self._set(chat='ended')
             except Exception as e:
-                self._set(chat='reconnecting (' + type(e).__name__ + ': ' + str(e)[:80] + ')')
-                time.sleep(3)
+                with self.lock:
+                    self.state['chat_error'] = type(e).__name__ + ': ' + str(e)[:120]
+                    self.state['chat_errors'] += 1
+                    self.state['chat'] = 'reconnecting (' + type(e).__name__ + ')'
+            self.stop_ev.wait(delay)
+            delay = min(CHAT_BACKOFF_MAX, delay * 2)
 
     # ---- clips
     def _schedule_cut(self, start, dur, why, chat_feature, delay=0):
