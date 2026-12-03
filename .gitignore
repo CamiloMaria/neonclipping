@@ -89,3 +89,5 @@ __pycache__/
 !tests/js/*.js
 !i18n.js
 !i18n-es.js
+!todos/
+!todos/**

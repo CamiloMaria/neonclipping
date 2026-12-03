@@ -312,14 +312,14 @@ function liveCard(c){const d=document.createElement('div');d.className='mk';d.da
  d.append(vid,t,vb,m,a,edit);liveStars(d,c.file);return d;}
 function liveStatus(s){const mm=String(Math.floor((s.elapsed||0)/60)).padStart(2,'0')+':'+String((s.elapsed||0)%60).padStart(2,'0');
  if(s.status==='starting')return s.stage;
- if(s.status==='recording')return '● Recording '+mm+' · chat '+s.chat_now+' msgs/10 s (normal '+s.baseline+')'+(s.chat_unique?' · '+s.chat_unique+' chatters/30 s':'')+' · chat '+s.chat+' · spikes '+s.spikes+' · clips '+s.clips.length+(s.pending?' · cutting '+s.pending+'…':'');
- return s.stage+' · clips '+s.clips.length;}
-async function livePoll(){if(!liveId)return;try{const s=await request('/live/'+liveId);if(s.status==='error')showError($('live-stats'),s.error||'Could not start');else $('live-stats').textContent=liveStatus(s);liveState=s.status;updatePrimary();
+ if(s.status==='recording')return (s.reconnecting?'⟳ '+s.stage+' · ':'')+'● Recording '+mm+' · chat '+s.chat_now+' msgs/10 s (normal '+s.baseline+')'+(s.chat_unique?' · '+s.chat_unique+' chatters/30 s':'')+' · chat '+s.chat+' · spikes '+s.spikes+' · clips '+s.clips.length+(s.pending?' · cutting '+s.pending+'…':'');
+ return s.stage+' · clips '+s.clips.length+(s.pending?' · cutting '+s.pending+'…':'');}
+async function livePoll(){if(!liveId)return;try{const s=await request('/live/'+liveId);if(s.status==='error'){showError($('live-stats'),s.error||'Could not start');if(s.pending)$('live-stats').append(' · cutting '+s.pending+'…');}else $('live-stats').textContent=liveStatus(s);liveState=s.status;updatePrimary();
  s.clips.forEach((c,i)=>{if(liveShown.has(i))return;liveShown.add(i);$('live-grid').prepend(liveCard(c));});
- if(['stopped','ended','error'].includes(s.status)){clearInterval(liveTimer);liveTimer=null;$('live-start').disabled=false;}}catch(e){showError($('live-stats'),e);clearInterval(liveTimer);$('live-start').disabled=false;liveState=null;updatePrimary();}}
+ if(['stopped','ended','error'].includes(s.status)){$('live-start').disabled=false;if(!s.pending){clearInterval(liveTimer);liveTimer=null;}}}catch(e){showError($('live-stats'),e);clearInterval(liveTimer);$('live-start').disabled=false;liveState=null;updatePrimary();}}
 $('live-start').onclick=async()=>{const url=$('live-url').value.trim();if(!url){$('live-stats').textContent='Paste a Twitch or YouTube Live link first.';$('live-box').hidden=false;return;}
  $('live-start').disabled=true;$('live-box').hidden=false;$('live-grid').replaceChildren();liveShown.clear();$('live-stats').textContent='Starting the recorder…';liveState='starting';updatePrimary();
- try{const r=await request('/live/start',{url,layout:makeLayout(),aspect:$('aspect').value,resolution:Number($('resolution').value),fps:Number($('fps').value),cam:rect.cam,game:rect.game,top:Number($('top').value)/100,caption_style:style,language:$('language').value});liveId=r.live;liveTimer=setInterval(livePoll,2000);livePoll();}
+ try{const r=await request('/live/start',{url,layout:makeLayout(),aspect:$('aspect').value,resolution:Number($('resolution').value),fps:Number($('fps').value),cam:rect.cam,game:rect.game,top:Number($('top').value)/100,caption_style:style,language:$('language').value});liveId=r.live;clearInterval(liveTimer);liveTimer=setInterval(livePoll,2000);livePoll();}
  catch(e){showError($('live-stats'),e);$('live-start').disabled=false;liveState=null;updatePrimary();if(/already running/.test(e.message)){try{const r=await request('/live-active');if(r.live){liveId=r.live;$('live-start').disabled=true;liveTimer=setInterval(livePoll,2000);livePoll();}}catch(_){}}}};
 $('live-now').onclick=async()=>{if(!liveId)return;try{await request('/live/'+liveId+'/clip-now',{});$('live-stats').textContent='Cutting the last 30 s…';}catch(e){showError($('live-stats'),e);}};
 $('live-stop').onclick=async()=>{if(!liveId)return;try{await request('/live/'+liveId+'/stop',{});}catch(e){}livePoll();};

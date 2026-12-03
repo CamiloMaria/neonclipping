@@ -27,6 +27,14 @@ COOLDOWN = 60      # seconds between two automatic clips
 INTERVALS = (0, 2, 5, 10, 15)
 try:MIN_FREE_GB = float(os.environ.get('NEONCLIPPING_MIN_FREE_GB', '8'))   # an unattended (auto) session stops below this much free disk space
 except ValueError:MIN_FREE_GB = 8.0
+RECONNECTS = 5     # attempts to resume the recording after the connection drops, before the session counts as lost
+RETRY_PAUSE = 5    # seconds x attempt number between two reconnect attempts
+
+
+def recorder_cmd(url):
+    """Streamlink writing the best quality to stdout. The longer timeouts ride out a short network hiccup instead of exiting."""
+    return [sys.executable, '-m', 'streamlink', '--loglevel', 'warning', '--stream-timeout', '120', '--stream-segment-attempts', '5',
+            '--stream-segment-timeout', '20', '--hls-playlist-reload-attempts', '5', '--stdout', url, 'best']
 
 
 def parse_target(text):
@@ -107,7 +115,8 @@ class LiveSession:
         self.proc = None
         self.lock = threading.Lock()
         self.state = {'id': self.id, 'status': 'starting', 'stage': 'Starting the recorder', 'platform': self.kind, 'target': self.ref,
-                      'clips': [], 'chat_now': 0, 'chat_unique': 0, 'hist_n': 0, 'msgs30': 0, 'hype': 0, 'hype_label': 'quiet', 'title': '', 'baseline': 0.0, 'spikes': 0, 'elapsed': 0, 'chat': 'connecting', 'pending': 0, 'error': None}
+                      'clips': [], 'chat_now': 0, 'chat_unique': 0, 'hist_n': 0, 'msgs30': 0, 'hype': 0, 'hype_label': 'quiet', 'title': '', 'baseline': 0.0, 'spikes': 0, 'elapsed': 0, 'chat': 'connecting', 'pending': 0, 'error': None,
+                      'reconnecting': False, 'reconnects': 0}
 
     # ---- helpers
     def _set(self, **kw):
@@ -214,6 +223,35 @@ class LiveSession:
         except Exception:
             pass
 
+    def _spawn(self, append=False):
+        with open(self.rec, 'ab' if append else 'wb') as out, open(self.dir / 'streamlink.log', 'ab') as log:
+            self.proc = subprocess.Popen(recorder_cmd(self.url), stdout=out, stderr=log)
+
+    def _log_tail(self):
+        log = self.dir / 'streamlink.log'
+        return log.read_text(errors='ignore')[-300:].strip().replace('\n', ' ') if log.exists() else ''
+
+    def _reconnect(self):
+        """Streamlink gave up after a network drop while the stream may still be live: start it again, appending to the
+        recording. YouTube live timestamps follow the stream clock, so clip times stay right; the missed seconds are absent."""
+        for attempt in range(1, RECONNECTS + 1):
+            if attempt > 1 and self.stop_ev.wait(RETRY_PAUSE * attempt):
+                return False
+            if self.stop_ev.is_set():
+                return False
+            self._set(reconnecting=True, stage=f'Connection to the stream dropped. Reconnecting ({attempt}/{RECONNECTS})')
+            size = self.rec.stat().st_size if self.rec.exists() else 0
+            self._spawn(append=True)
+            deadline = time.time() + 90
+            while time.time() < deadline and not self.stop_ev.is_set() and self.proc.poll() is None:
+                if self.rec.stat().st_size > size:
+                    self._set(reconnecting=False, reconnects=self.state['reconnects'] + 1, stage='Recording and watching chat')
+                    return True
+                time.sleep(0.5)
+            if self.proc.poll() is None:
+                self.proc.terminate()
+        return False
+
     def stop(self):
         self.stop_ev.set()
         if self.proc and self.proc.poll() is None:
@@ -226,14 +264,12 @@ class LiveSession:
 
     def _run(self):
         try:
-            log = open(self.dir / 'streamlink.log', 'wb')
-            self.proc = subprocess.Popen([sys.executable, '-m', 'streamlink', '--loglevel', 'warning', '--stdout', self.url, 'best'],
-                                         stdout=open(self.rec, 'wb'), stderr=log)
+            (self.dir / 'streamlink.log').write_bytes(b'')
+            self._spawn()
             deadline = time.time() + 90
             while self.t0 is None:
                 if self.proc.poll() is not None:
-                    tail = (self.dir / 'streamlink.log').read_text(errors='ignore')[-300:] if (self.dir / 'streamlink.log').exists() else ''
-                    raise RuntimeError('The stream is offline or could not be opened. ' + tail.strip().replace('\n', ' '))
+                    raise RuntimeError('The stream is offline or could not be opened. ' + self._log_tail())
                 if self.rec.exists() and self.rec.stat().st_size > 0:
                     self.t0 = time.time()
                 elif time.time() > deadline:
@@ -245,8 +281,16 @@ class LiveSession:
             last_clip, seen = -1e9, None
             cadence = self.clip_every * 60
             next_clip = cadence
-            while not self.stop_ev.is_set() and self.proc.poll() is None:
+            lost = False
+            while not self.stop_ev.is_set():
                 time.sleep(1)
+                if self.proc.poll() is not None:
+                    if self.proc.returncode == 0 or self.stop_ev.is_set():
+                        break                                  # the broadcast ended (or the user stopped)
+                    if not self._reconnect():
+                        lost = not self.stop_ev.is_set()
+                        break
+                    continue
                 done_bucket = int(time.time() // BUCKET) - 1
                 if self.auto and self.max_seconds and self.now() > self.max_seconds:
                     self._set(stage='Reached the length limit; a new session starts if the stream is still live')
@@ -301,7 +345,10 @@ class LiveSession:
                     if reaction:
                         why += f' · {reaction}'
                     self._schedule_cut(at - self.before, self.before + self.after, why, feature, self.after + 4)
-            if not self.stop_ev.is_set() and self.state['status'] != 'error':
+            if lost:
+                self._set(status='error', reconnecting=False, stage='Connection lost',
+                          error='Lost the connection to the stream and could not reconnect (it may have ended). ' + self._log_tail())
+            elif not self.stop_ev.is_set() and self.state['status'] != 'error':
                 self._set(status='ended', stage=self.state['stage'] if self.auto and self.max_seconds and self.now() > self.max_seconds else 'The stream ended.')
         except Exception as e:
             self._set(status='error', error=str(e)[-300:], stage='Could not start')
