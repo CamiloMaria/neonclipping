@@ -25,7 +25,7 @@ PROMPT=('You are selecting complete, interesting short video moments. Loudness a
         'Score the actual CLIP, not surrounding context. Prefer a clear setup, meaningful stakes and an actual payoff. '
         'Penalize repetition, filler, sponsor reads, generic shouting and incomplete thoughts.\n'
         'Write the opening heading for THIS moment. '+HOOK_RULES+' '
-        'Write title, hook, description and hashtags in English, or for a Hindi/Urdu clip in Roman letters the way people type Hinglish in chats (\"Shark ne hame dekh liya?!\"), never in Devanagari or Urdu script; spell English words and names in English (shark, police, Brian). '
+        'Write title, hook, description and hashtags in the same language the clip is spoken in (a Spanish clip in Spanish, an English clip in English), but for a Hindi/Urdu clip in Roman letters the way people type Hinglish in chats (\"Shark ne hame dekh liya?!\"), never in Devanagari or Urdu script; spell English words and names in English (shark, police, Brian). '
         'Keep named entities faithful. Include a short verbatim evidence quote supporting the heading. '
         'The heading is an EDITORIAL QUESTION or sharp contrast, not a bland description or a transcript fragment. '
         'Replace vague they/this/it with a specific noun actually stated in the clip. Remove filler like actually, like, just. '
