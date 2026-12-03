@@ -1,6 +1,6 @@
 from pathlib import Path
 from contextlib import asynccontextmanager
-import json, subprocess, uuid, threading, shutil
+import asyncio, json, subprocess, uuid, threading, shutil
 import sys
 import time
 import os
@@ -29,8 +29,13 @@ import clip_effects
 import facecam_detect
 ROOT=Path(__file__).resolve().parent
 DATA=Path(os.environ.get('NEONCLIPPING_DATA_DIR',str(ROOT/'data'))).resolve();DATA.mkdir(parents=True,exist_ok=True)
+def quiet_resets(loop,context):
+ """A browser that stops loading a video resets the connection; on Windows asyncio logs that as a traceback (WinError 10054). Harmless: drop only that."""
+ if isinstance(context.get('exception'),ConnectionResetError):return
+ loop.default_exception_handler(context)
 @asynccontextmanager
 async def lifespan(application):
+ asyncio.get_running_loop().set_exception_handler(quiet_resets)
  try:yield
  finally:application.processing_queue.close()
 
