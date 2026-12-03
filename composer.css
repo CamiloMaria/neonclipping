@@ -1,13 +1,16 @@
 /* composer: link box first, everything else behind tabs */
-.import-panel{padding:28px 28px 24px;border-radius:var(--r-lg)}
-.import-panel .section-head h2{font:500 30px/1.15 var(--font-title)}
-.import-panel .url-row{align-items:stretch}
+.import-panel .url-row{align-items:stretch;flex-wrap:wrap}
+.import-panel .url-row input#url{flex:1 1 360px;min-width:0}
+.import-panel #make,.import-panel #resume-make{order:1}
+.import-panel .srcq-inline{order:2}
+.import-panel #link{order:3}
 .import-panel .url-row input#url{font-size:18px;padding:20px 22px;border-radius:14px}
 .import-panel #make{font-size:17px;padding:16px 26px;border-radius:14px}
-.import-panel #link{background:transparent;border-color:var(--line-strong);color:var(--text)}
+.url-tools{display:flex;flex-wrap:wrap;gap:4px 10px;margin:10px 0 0}
+.url-tools .btn-text{min-height:36px}
 .import-panel .make-row{margin-top:10px}
-.adv{margin:14px 0 22px}
-.adv-head{display:flex;gap:14px;align-items:center;justify-content:space-between;flex-wrap:wrap;padding:12px 16px;border:1px solid var(--hairline);border-radius:14px;background:var(--sunken)}
+.adv{margin:0 0 22px}
+.adv-head{display:flex;gap:14px;align-items:center;justify-content:space-between;flex-wrap:wrap;padding:12px 0;border-top:1px solid var(--hairline)}
 .adv-toggle{padding:8px 16px;border-radius:999px;font-size:12px;font-weight:600;background:var(--raised);border:1px solid var(--line-strong);color:var(--text)}
 .adv .tabs{margin-top:12px}
 .adv .summary{font-size:13px;color:var(--text-muted);min-width:240px}
@@ -16,9 +19,10 @@
 .tabs{display:flex;gap:8px;flex-wrap:wrap}
 .tab{padding:8px 14px;border-radius:999px;font-size:12px;font-weight:600;background:var(--raised);border:1px solid var(--hairline);color:var(--text-muted)}
 .tab:hover{color:var(--text)}
-.tab.on{background:var(--brand);color:var(--brand-ink);border-color:var(--brand)}
-.adv-body .pane{margin-top:14px}
-.adv-body .pane>.panel:first-child{margin-top:0}
+.tab.on{background:var(--brand-soft);color:var(--text);border-color:var(--brand)}
+.adv-body .pane{margin-top:6px}
+.adv-body>.section{padding:0;border-top:0}
+.adv-body .pane>.panel:first-child{border-top:0}
 .composer-empty{display:none;margin-top:18px;padding:34px 20px;text-align:center;border:1px dashed var(--line-strong);border-radius:14px;color:var(--text-muted)}
 .composer-empty b{display:block;color:var(--text);font-size:15px;margin-bottom:5px}
 #make-results[hidden]+.composer-empty{display:block}
@@ -30,12 +34,10 @@
 .mk>small:nth-of-type(2){color:var(--text-muted);font-style:italic}
 .mk>b{font-size:14px}
 .make-grid{grid-template-columns:repeat(auto-fill,minmax(230px,1fr))}
-@media(max-width:760px){.import-panel{padding:20px 16px}.import-panel .section-head h2{font-size:26px}.adv-head{padding:10px}.tabs{width:100%}.tab{flex:1;text-align:center;padding:9px 6px}}
+@media(max-width:760px){.adv-head{padding:10px 0}.tabs{width:100%}.tab{flex:1;text-align:center;padding:9px 6px}}
 
 /* queue-add link and Activity list */
-.queue-add-link{display:block;margin:10px 2px 0;font-size:12px;color:var(--text-muted);text-decoration:underline;background:none;border:0;padding:0}
-.queue-add-link:hover{color:var(--text)}
-.activity{margin:14px 0;padding:14px 16px;border:1px solid var(--hairline);border-radius:14px;background:var(--sunken)}
+.activity{margin:0;padding:14px 0;border-top:1px solid var(--hairline)}
 .activity-head{display:flex;gap:10px;align-items:baseline;margin-bottom:8px}
 .activity-head b{font-size:14px}
 .arow{display:flex;gap:12px;align-items:center;padding:10px 0;border-top:1px solid var(--hairline)}
@@ -53,7 +55,7 @@
 .mini-btn{flex:none;padding:6px 12px;font-size:12px;border-radius:8px}
 @media (prefers-reduced-motion:reduce){.abar i.indet{animation:none}}
 
-.composer-note{margin:10px 2px 0;padding:9px 12px;border-radius:10px;background:var(--sunken);border:1px solid var(--hairline);font-size:13px;color:var(--text)}
+.composer-note{margin:8px 0 0;font-size:13px;color:var(--text-2)}
 .adv-body .pane>.export-bar{margin-top:16px}
 
 /* sidebar footer: storage meter, updates line; storage dialog */

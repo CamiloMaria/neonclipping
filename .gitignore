@@ -84,6 +84,7 @@ __pycache__/
 !fonts/*
 
 !brand.js
+!ui-state.js
 !tests/js/
 !tests/js/*.js
 !i18n.js

@@ -2,7 +2,7 @@
 
     uv run -q --with playwright python tests/e2e_ui.py --base http://127.0.0.1:8790 <check> [...]
 
-Checks: views, overflow, contrast, inventory, crawl, primaries, i18n, appearance.
+Checks: views, overflow, contrast, inventory, crawl, primaries, primaries-by-state, live-panel, i18n, appearance.
 Each prints a JSON report and exits 1 when it fails. To add a check, write a
 function ``(args) -> (ok, report)`` and register it in CHECKS.
 """
@@ -25,6 +25,8 @@ DIALOG_OPENERS = ("#side-settings", "#side-campaigns", "#report-side", "#side-st
 # The clip editor is a view of its own: a sidebar button (not a [data-view]) that shows #clip-editor-view.
 CLIP_EDITOR_NAV = "#nav-clip-editor"
 TAB_SELECTOR = "dialog[open] .st-tabs [data-st]"
+# Input mode switch of Create clips (Live / Recorded video).
+INPUT_SEG = "#input-seg"
 # Advanced section of the editor: a toggle that reveals the tab bar (the first tab opens with it).
 ADV_TOGGLE = "#adv-toggle"
 ADV_TAB_SELECTOR = "#adv .tabs [role=tab]"
@@ -196,7 +198,7 @@ JS_PRIMARIES = r"""
   const want = rgba(rootStyle.getPropertyValue(token).trim()).map(Math.round).join();
   const els = [...root().querySelectorAll('*')].filter(e => shown(e) && e.getBoundingClientRect().width > 0
     && rgba(getComputedStyle(e).backgroundColor).map(Math.round).join() === want);
-  return { token, count: els.length, elements: els.slice(0, 20).map(hint) };
+  return { token, count: els.length, elements: els.slice(0, 20).map(hint), ids: els.slice(0, 20).map(e => e.id || hint(e)) };
 }
 """
 
@@ -262,6 +264,12 @@ def states(page):
         page.click(f'[data-view="{view}"]')
         page.wait_for_timeout(400)
         yield f"view:{view}"
+        if view == "editor" and page.locator(INPUT_SEG).count():  # the other input mode shows the video controls the default hides
+            for mode in ("video", "live"):
+                page.click(f'{INPUT_SEG} [data-mode="{mode}"]')
+                page.wait_for_timeout(250)
+                if mode == "video":
+                    yield "view:editor/video"
         yield from advanced_states(page, f"view:{view}")
     editor = page.locator(CLIP_EDITOR_NAV)
     if editor.count() and editor.is_visible():
@@ -703,8 +711,101 @@ def check_appearance(args):
     return not failures, {"failures": failures}
 
 
+# --- Create clips: one filled primary per state, and the live panel in the open ---------------------
+LIVE_RECORDING = {"status": "recording", "stage": "Recording", "elapsed": 75, "chat_now": 4, "baseline": 3, "chat_unique": 2,
+                  "chat": 120, "spikes": 1, "clips": [], "pending": 0}
+
+
+def editor_page(browser, args, width=1440):
+    ctx = browser.new_context(viewport={"width": width, "height": 900})
+    ctx.add_init_script("localStorage.setItem('nc_auto_update','0');")
+    page = ctx.new_page()
+    page.set_default_timeout(8000)
+    page.goto(f"{args.base}/?theme=dark")
+    settle(page)
+    page.evaluate(JS_LIB)
+    page.click('[data-view="editor"]')
+    return ctx, page
+
+
+def check_primaries_by_state(args):
+    """Each state of Create clips has at most one filled primary, and it is the expected button."""
+    failures, seen = [], []
+
+    def expect(page, state, want):
+        page.wait_for_timeout(150)
+        got = page.evaluate(JS_PRIMARIES)
+        seen.append({"state": state, "ids": got["ids"]})
+        if got["count"] > 1 or got["ids"] != want:
+            failures.append({"state": state, "expected": want, "observed": got["ids"]})
+
+    with sync_playwright() as p:
+        browser = p.chromium.launch(executable_path=args.chromium or chromium_path(), headless=True)
+        ctx, page = editor_page(browser, args)
+        page.route(re.compile(r"/live/start$"), lambda r: r.fulfill(json={"live": "l1"}))
+        page.route(re.compile(r"/live/l1$"), lambda r: r.fulfill(json=LIVE_RECORDING))
+        page.click('#input-seg [data-mode="video"]')
+        expect(page, "video, no link", [])
+        page.fill("#url", "https://example.com/watch?v=1")
+        expect(page, "video, with a link", ["make"])
+        page.fill("#url", "")
+        expect(page, "video, link removed", [])
+        page.click('#input-seg [data-mode="live"]')
+        expect(page, "live, idle", ["live-start"])
+        page.fill("#live-url", "https://twitch.tv/somebody")
+        page.click("#live-start")
+        page.wait_for_selector("#live-now:not([hidden])", state="visible", timeout=8000)
+        expect(page, "live, recording", ["live-now"])
+        ctx.close()
+        browser.close()
+    return not failures, {"failures": failures, "states": seen}
+
+
+def check_live_panel(args):
+    """The live panel is on the page itself, not inside a hidden Advanced pane; the switch, the sidebar and the memory of the last mode agree."""
+    failures = []
+    probe = """() => { const p = document.getElementById('live-panel'), seg = [...document.querySelectorAll('#input-seg button')];
+      return { visible: !!p && __e2e.shown(p) && p.getBoundingClientRect().height > 0, pane: !!p && !!p.closest('.pane'),
+               urlVisible: __e2e.shown(document.getElementById('url')), pressed: seg.filter(b => b.getAttribute('aria-pressed') === 'true').map(b => b.dataset.mode),
+               stored: localStorage.getItem('pegao-input'), speed: document.getElementById('mode').value }; }"""
+
+    def expect(page, step, **want):
+        got = page.evaluate(probe)
+        diff = {k: [want[k], got[k]] for k in want if got[k] != want[k]}
+        if diff:
+            failures.append({"step": step, "expected_vs_observed": diff})
+
+    with sync_playwright() as p:
+        browser = p.chromium.launch(executable_path=args.chromium or chromium_path(), headless=True)
+        ctx, page = editor_page(browser, args)
+        expect(page, "first load", visible=True, pane=False, urlVisible=False, pressed=["live"])
+        page.click('#input-seg [data-mode="video"]')
+        expect(page, "video", visible=False, urlVisible=True, pressed=["video"], stored="video", speed="fast")  # the speed select is not the input switch
+        page.focus('#input-seg [data-mode="live"]')
+        page.keyboard.press("Enter")
+        focus = page.evaluate("document.activeElement.dataset.mode")
+        if focus != "live":
+            failures.append({"step": "focus after Enter", "expected": "live", "observed": focus})
+        expect(page, "live again", visible=True, pane=False, urlVisible=False, pressed=["live"], stored="live")
+        page.click('#input-seg [data-mode="video"]')
+        page.click('[data-view="library"]')
+        page.click('[data-view="editor"]')
+        expect(page, "Create clips keeps the last mode", visible=False, urlVisible=True, pressed=["video"])
+        page.click("#side-live")
+        expect(page, "sidebar Live", visible=True, pane=False, urlVisible=False, pressed=["live"], stored="live")
+        page.click('#input-seg [data-mode="video"]')
+        page.reload()
+        settle(page)
+        page.evaluate(JS_LIB)
+        expect(page, "after reload", urlVisible=True, pressed=["video"])
+        ctx.close()
+        browser.close()
+    return not failures, {"failures": failures}
+
+
 CHECKS = {"views": check_views, "overflow": check_overflow, "contrast": check_contrast,
-          "inventory": check_inventory, "crawl": check_crawl, "primaries": check_primaries, "i18n": check_i18n,
+          "inventory": check_inventory, "crawl": check_crawl, "primaries": check_primaries, "primaries-by-state": check_primaries_by_state,
+          "live-panel": check_live_panel, "i18n": check_i18n,
           "appearance": check_appearance}
 
 

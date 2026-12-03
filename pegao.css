@@ -170,3 +170,14 @@ main{margin:var(--inset) var(--inset) var(--inset) var(--side-w);padding:28px 32
 .error-box::before{content:"!";display:grid;place-items:center;width:20px;height:20px;flex:none;border:2px solid var(--bad-fg);border-radius:50%;color:var(--bad-fg);font:700 12px/1 var(--font-sans)}
 .error-box>*{flex:1 1 calc(100% - 40px);margin:0}
 .error-box summary{cursor:pointer;color:var(--text-muted)}
+
+/* Create clips: header, field label, and one work surface (the main panel is the surface; blocks in it are not boxed) */
+.create-head{display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:14px 24px;margin:0 0 22px}
+.create-title h2{margin:0;font:500 30px/1.15 var(--font-title)}
+.create-title p{margin:6px 0 0;max-width:56ch}
+.create-tools{display:flex;flex-wrap:wrap;align-items:center;gap:10px}
+#sys-pill{min-height:32px;padding:4px 12px;cursor:pointer}
+.field-label{display:block;margin:0 0 8px;font:500 13px/1.2 var(--font-sans);color:var(--text-2)}
+#editor-view .panel{margin:0;padding:18px 0;border:0;border-top:1px solid var(--hairline);border-radius:0;background:none;box-shadow:none}
+#editor-view .create-head~.import-panel{border-top:0;padding-top:0}
+@media(max-width:760px){.create-title h2{font-size:26px}#sys-pill{min-height:44px}}

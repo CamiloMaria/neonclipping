@@ -58,7 +58,7 @@
     use.type = 'button';
     use.onclick = () => {
       if (item.live) showLiveControls();
-      else document.querySelector('[data-view="editor"]').click();
+      else { document.querySelector('[data-view="editor"]').click(); setInputMode('video'); }
       const input = document.getElementById(item.live ? 'live-url' : 'url');
       const panel = input.closest('details');
       if (panel) panel.open = true;

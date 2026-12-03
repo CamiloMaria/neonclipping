@@ -9,7 +9,7 @@
     const importPanel = view.querySelector('.import-panel');
     if (!importPanel) return;
     const panelOf = id => { const el = $(id); return el ? el.closest('section.panel,details.panel') : null; };
-    const tools = ['queue-panel', 'ai-panel', 'llm-panel', 'live-panel'].map($);
+    const tools = ['queue-panel', 'ai-panel', 'llm-panel'].map($);
     const groups = [
       { key: 'options', label: '⚙ Clip options', panels: [$('part-pick'), $('yt-login'), panelOf('accurate')] },
       { key: 'frame', label: '▣ Frame & layout', panels: [panelOf('source')] },
@@ -18,12 +18,9 @@
       { key: 'tools', label: '🧰 Streams & tools', panels: tools },
     ];
     // panels that other scripts add (transcript search, visual review) get their own tab
-    const known = new Set([importPanel, $('saved-edit')].concat(...groups.map(g => g.panels)));
+    const known = new Set([importPanel, $('live-panel'), $('saved-edit')].concat(...groups.map(g => g.panels)));
     const rest = [...view.children].filter(e => /^(SECTION|DETAILS)$/.test(e.tagName) && e.classList.contains('panel') && !known.has(e));
     if (rest.length) groups.splice(3, 0, { key: 'search', label: '🔎 Transcript & review', panels: rest });
-
-    const head = importPanel.querySelector('.section-head h2');
-    if (head) head.innerHTML = 'Paste a link. <em>Get clips.</em>';
 
     // ---- Activity (what is running and what is waiting)
     const activity = document.createElement('section');
@@ -31,7 +28,7 @@
     activity.className = 'activity';
     activity.hidden = true;
     activity.innerHTML = '<div class="activity-head"><b id="activity-title">Activity</b><span class="muted" id="activity-sub"></span></div><div id="activity-list"></div>';
-    importPanel.after(activity);
+    ($('live-panel') || importPanel).after(activity);
 
     // ---- Advanced
     const adv = document.createElement('section');
@@ -58,24 +55,22 @@
     composerNote.className = 'composer-note';
     composerNote.setAttribute('role', 'status');
     composerNote.hidden = true;
-    let noteTimer = null;
     const statusLine = $('status');
     if (statusLine) new MutationObserver(() => {
       const t = (window.I18n ? I18n.original(statusLine) : statusLine.textContent || '').trim();
       if (!t || /^Add a video to begin/i.test(t)) return;
       composerNote.textContent = t;
       composerNote.hidden = false;
-      clearTimeout(noteTimer);
-      noteTimer = setTimeout(() => { composerNote.hidden = true; }, 12000);
     }).observe(statusLine, { childList: true, characterData: true, subtree: true });
 
-    // a small "add to queue" link under the link box
+    // "Add to queue" sits beside "Upload video" under the link box
     const queueLink = document.createElement('button');
     queueLink.type = 'button';
-    queueLink.className = 'linklike queue-add-link';
-    queueLink.textContent = '＋ Add to queue instead (runs after the current job)';
-    const row = importPanel.querySelector('.url-row');
-    if (row) { row.after(queueLink); queueLink.after(composerNote); }
+    queueLink.className = 'btn-text queue-add-link';
+    queueLink.textContent = 'Add to queue';
+    queueLink.title = 'Runs after the current job';
+    const urlTools = $('url-tools');
+    if (urlTools) { urlTools.append(queueLink); urlTools.after(composerNote); }
     queueLink.onclick = async () => {
       const url = ($('url') && $('url').value.trim()) || '';
       if (!url) { if (typeof status === 'function') status('Paste a video link first.'); return; }
@@ -89,7 +84,7 @@
     const panes = {};
     groups.forEach(g => {
       const pane = document.createElement('div');
-      pane.className = 'pane';
+      pane.className = 'pane section';
       pane.hidden = true;
       g.panels.filter(Boolean).forEach(p => pane.append(p));
       if (g.key === 'frame') { const bar = view.querySelector('.export-bar'); if (bar) pane.append(bar); }

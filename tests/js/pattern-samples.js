@@ -231,6 +231,7 @@ module.exports = {
   '^The uploaded (.+) for "(.+)" was not found\\. Upload it again\\.$': 'The uploaded foo for "foo" was not found. Upload it again.',
   '^✂ Clip the last (\\d+) s now$': '✂ Clip the last 5 s now',
   '^● Recording (\\d+:\\d+)$': '● Recording 5:5',
+  '^All good · (\\d+) notes$': 'All good · 5 notes',
   '^(\\d+) this session$': '5 this session',
   '^Cutting the last (\\d+) s…$': 'Cutting the last 5 s…',
   '^(\\d+)% · (.*)$': '5% · foo',

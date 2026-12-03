@@ -137,14 +137,9 @@
     ver.onclick = () => { const bar = $('update-bar'); if (bar && !bar.hidden) bar.scrollIntoView({ block: 'center', behavior: 'smooth' }); else versionLine(); };
     versionLine();
 
-    // ---- Live: opens Create clips on the live-clipping panel
+    // ---- Live: opens Create clips in live mode
     const live = $('side-live');
-    if (live) live.onclick = () => {
-      const editor = document.querySelector('[data-view=editor]'); if (editor) editor.click();
-      const adv = $('adv-toggle'); if (adv && adv.getAttribute('aria-expanded') !== 'true') adv.click();
-      const tab = document.querySelector('#adv .tab[data-key=tools]'); if (tab && !tab.classList.contains('on')) tab.click();
-      const panel = $('live-panel'); if (panel) panel.scrollIntoView({ block: 'start', behavior: 'smooth' });
-    };
+    if (live) live.onclick = () => showLiveControls();
   }
   if (document.readyState === 'complete') setTimeout(init, 400);
   else window.addEventListener('load', () => setTimeout(init, 400));

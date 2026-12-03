@@ -25,12 +25,23 @@
     sel.options[0].textContent = '⚡ Fast'; if (sel.options[2]) sel.options[2].textContent = '🔬 Best';
   }
 
+  // The three modes are one .seg; the chosen mode's description sits under it. Nothing is rebuilt after the first draw,
+  // so the pressed button keeps focus (the same way as the Appearance toggles).
   function draw() {
     const box = $('mode-tiles'); if (!box || !cat) return;
-    const m = mode(), extra = Object.keys(own).length;
-    box.innerHTML = '<div class="mt-row">' + cat.modes.map(x => { const [ic, name, line] = MODE_INFO[x.key] || ['', x.label, '']; return '<button type="button" class="mt' + (x.key === m ? ' on' : '') + '" data-mode="' + x.key + '"><span class="mt-ic">' + ic + '</span><b>' + esc(name) + '</b><small>' + esc(line) + '</small></button>'; }).join('') +
-      '</div><div class="mt-foot"><button type="button" class="mt-link what' + (panelOpen ? ' open' : '') + '" id="mt-what" aria-expanded="' + panelOpen + '">' + whatLabel() + '</button></div>' +
-      '<div class="mt-panel" id="mt-panel"' + (panelOpen ? '' : ' hidden') + '></div>';
+    const m = mode();
+    if (!box.firstChild) {
+      box.innerHTML = '<div class="seg" role="group" aria-label="Mode">' + cat.modes.map(x => { const name = (MODE_INFO[x.key] || [, x.label])[1];
+        return '<button type="button" data-mode="' + x.key + '" aria-pressed="false">' + esc(name) + '</button>'; }).join('') + '</div>' +
+        '<p class="mt-desc" id="mt-desc"></p>' +
+        '<div class="mt-foot"><button type="button" class="mt-link what" id="mt-what"></button></div>' +
+        '<div class="mt-panel" id="mt-panel" hidden></div>';
+    }
+    box.querySelectorAll('.seg button').forEach(b => b.setAttribute('aria-pressed', b.dataset.mode === m));
+    $('mt-desc').textContent = (MODE_INFO[m] || [, , ''])[2];
+    const what = $('mt-what');
+    what.classList.toggle('open', panelOpen); what.setAttribute('aria-expanded', panelOpen); what.innerHTML = whatLabel();
+    $('mt-panel').hidden = !panelOpen;
     if (panelOpen) drawPanel();
   }
 
@@ -146,7 +157,7 @@
 
   document.addEventListener('click', e => {
     if (e.target.closest('[data-qs="close"]')) { try { localStorage.setItem('nc-quick', '1'); } catch (x) { } const q = $('quick-start'); if (q) q.remove(); return; }
-    const b = e.target.closest('[data-mode]'); if (b && $('mode')) { $('mode').value = b.dataset.mode; $('mode').dispatchEvent(new Event('change', { bubbles: true })); draw(); return; }
+    const b = e.target.closest('#mode-tiles [data-mode]'); if (b && $('mode')) { $('mode').value = b.dataset.mode; $('mode').dispatchEvent(new Event('change', { bubbles: true })); draw(); return; }
     if (e.target.closest('#mt-what')) { panelOpen = !panelOpen; draw(); return; }
     if (e.target.closest('#mt-reset')) { own = {}; saveOwn(); draw(); return; }
     if (e.target.closest('[data-au="save"]')) { autoSave(); return; }

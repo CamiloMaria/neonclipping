@@ -1,15 +1,11 @@
-.mode-tiles{margin-top:12px}
-.mt-row{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
-html body .mt{display:flex;flex-direction:column;align-items:flex-start;gap:3px;text-align:left;padding:12px 14px;border-radius:14px;cursor:pointer;background:var(--sunken)!important;border:1px solid var(--hairline)!important;color:var(--text)!important;transition:border-color .15s,transform .15s}
-html body .mt:hover{transform:translateY(-1px);border-color:var(--line-strong)!important}
-html body .mt.on{border-color:var(--brand)!important;background:var(--brand-soft)!important}
-.mt-ic{font-size:20px;line-height:1}.mt b{font-size:15px}.mt small{color:var(--text-muted);font-size:13px;line-height:1.35}
+.mode-tiles{margin-top:14px}
+.mt-desc{margin:8px 2px 0;font-size:13px;color:var(--text-muted)}
 .mt-foot{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
 html body .mt-link{background:transparent!important;border:1px solid var(--line-strong)!important;color:var(--text)!important;border-radius:99px;padding:5px 12px;font-size:12px;cursor:pointer}
 html body .mt-link i{font-style:normal;color:var(--accent-text);margin-left:4px}
 html body .mt-link.key{border-color:var(--brand)!important;color:var(--text)!important}html body .mt-link.key small{color:var(--text-muted);margin-left:4px}
 html body .mt-link.key.ok{border-color:var(--ok-line)!important;color:var(--ok-fg)!important}
-.mt-panel{margin-top:10px;padding:12px;border:1px solid var(--hairline);border-radius:14px;background:var(--sunken)}
+.mt-panel{margin-top:10px;padding:12px 0 0;border-top:1px solid var(--hairline)}
 .mt-panel-head{display:flex;flex-wrap:wrap;align-items:baseline;gap:10px;margin-bottom:10px}.mt-panel-head small{color:var(--text-muted)}
 .mt-feats{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:8px}
 html body .mf{position:relative;display:flex;flex-direction:column;gap:4px;text-align:left;padding:10px 12px 26px;border-radius:12px;cursor:pointer;background:var(--sunken)!important;border:1px solid var(--hairline)!important;color:var(--text-2)!important}
@@ -32,12 +28,10 @@ html body .kd-p.on{border-color:var(--brand)!important;box-shadow:0 0 0 1px var(
 .kd-row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
 .kd-list{display:flex;flex-wrap:wrap;gap:5px;max-height:120px;overflow:auto;font-size:13px;color:var(--text-muted)}
 html body .kd-m{background:var(--sunken)!important;border:1px solid var(--hairline)!important;color:var(--text)!important;border-radius:99px;padding:3px 9px;font-size:12px;cursor:pointer}
-@media(max-width:640px){.mt-row{grid-template-columns:1fr}}
 
 /* home screen: a calm title block */
 html body .make-row{display:none!important}
 html body #frames:empty+label.toggle{display:none!important}
-.mt{padding:10px 12px!important}.mt small{font-size:13px}
 html body .mt-link.what{display:inline-flex;align-items:center;gap:6px}
 html body .mt-link.what.open{border-color:var(--brand)!important;color:var(--text)!important}
 
@@ -65,9 +59,9 @@ html body .au-card .au-sw input{width:auto!important;margin:0}
 html body .au-card .kd-row label{display:flex;flex-direction:row;align-items:center;gap:6px}
 
 /* first-run quick start */
-.qs{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;margin:0 0 12px;padding:10px 14px;border-radius:14px;background:var(--brand-soft);border:1px solid var(--brand)}
+.qs{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;margin:0 0 14px;padding:0 0 14px;border-bottom:1px solid var(--hairline)}
 .qs-steps{display:flex;flex-wrap:wrap;align-items:center;gap:8px;font-weight:600}
-.qs-steps span{display:inline-flex;align-items:center;gap:6px}.qs-steps b{width:22px;height:22px;border-radius:99px;background:var(--brand);color:var(--brand-ink);display:grid;place-items:center;font-size:12px}
+.qs-steps span{display:inline-flex;align-items:center;gap:6px}.qs-steps b{width:22px;height:22px;border-radius:99px;background:var(--brand-soft);color:var(--brand-text);border:1px solid var(--brand);display:grid;place-items:center;font-size:12px}
 .qs-steps i{color:var(--brand-text);font-style:normal}.qs-steps em{font-style:normal;color:var(--brand-text)}
 .qs small{flex:1 1 260px;color:var(--text-muted)}
-html body .qs button{background:var(--brand)!important;border-color:var(--brand)!important;color:var(--brand-ink)!important;border-radius:99px;padding:5px 14px;font-weight:600;cursor:pointer}
+html body .qs button{background:transparent!important;border-color:var(--line-strong)!important;color:var(--text)!important;border-radius:99px;padding:5px 14px;font-weight:600;cursor:pointer}

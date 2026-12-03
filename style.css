@@ -189,9 +189,11 @@ details.lite{margin:10px 0;padding:8px 12px;border:1px solid var(--hairline);bor
 details.lite summary{cursor:pointer}
 details.lite summary small{color:var(--text-muted);margin-left:6px}
 
-.readiness{display:flex;flex-wrap:wrap;gap:8px 14px;margin:0 0 12px;padding:8px 14px;border:1px solid var(--hairline);border-radius:10px;background:var(--sunken);font-size:13px;color:var(--text-muted)}
-.readiness .rd{display:inline-flex;gap:5px;align-items:center;cursor:default}
+.readiness{display:flex;flex-direction:column;margin:0 0 18px;padding:4px 0;border-top:1px solid var(--hairline);border-bottom:1px solid var(--hairline);font-size:13px;color:var(--text-muted)}
+.readiness[hidden]{display:none}
+.readiness .rd{display:flex;flex-wrap:wrap;align-items:center;gap:2px 12px;min-height:34px}
+.readiness .rd>span{min-width:96px;color:var(--text)}
 .readiness .rd b{font-weight:600}
 .readiness .ok b{color:var(--ok-fg)}
 .readiness .bad b{color:var(--bad-fg)}
-.readiness .bad{cursor:pointer;color:var(--text)}
+.readiness .rd .btn-text{margin-left:auto}

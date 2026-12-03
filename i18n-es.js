@@ -1595,7 +1595,18 @@
     // mobile.html script
     'Enter the PIN': 'Escribe el PIN',
     '↓ Save': '↓ Guardar',
-    'Paste the live link first.': 'Primero pega el enlace del directo.'
+    'Paste the live link first.': 'Primero pega el enlace del directo.',
+    // Create clips: input switch, link labels, system pill
+    'Input': 'Entrada',
+    'Turn a stream or a video into captioned vertical clips.': 'Convierte un directo o un video en clips verticales con subtítulos.',
+    'Video link': 'Enlace del video',
+    'Live link': 'Enlace del directo',
+    'Runs after the current job': 'Corre después del trabajo actual',
+    'Needs attention:': 'Requiere atención:',
+    'All good · 1 note': 'Todo listo · 1 nota',
+    'Install FFmpeg': 'Instalar FFmpeg',
+    'Open Storage': 'Abrir Almacenamiento',
+    'How to fix': 'Cómo arreglarlo'
   };
   exact[GUIDE] = 'YouTube bloqueó esta descarga (su verificación de bot). Pasa con internet compartido, de datos móviles o con VPN. ' +
     'Arréglalo, lo más fácil primero: ' +
@@ -1838,6 +1849,7 @@
       [/^✂ Clip the last (\d+) s now$/, '✂ Cortar ahora los últimos $1 s'],
       [/^● Recording (\d+:\d+)$/, '● Grabando $1'],
       [/^(\d+) this session$/, '$1 en esta sesión'],
+      [/^All good · (\d+) notes$/, 'Todo listo · $1 notas'],
       [/^Cutting the last (\d+) s…$/, 'Cortando los últimos $1 s…'],
       [/^(\d+)% · (.*)$/, '$1 % · $t2'],
       [/^(\d+) comments in the last 30 s · usual (.+) per 10 s$/, '$1 comentarios en los últimos 30 s · lo normal: $2 por 10 s'],

@@ -1,5 +1,6 @@
 const $=id=>document.getElementById(id),v=$('video'),c=$('source'),ctx=c.getContext('2d'),pc=$('preview').getContext('2d');
 let id=null,still=null,sourceW=0,sourceH=0,sourceDuration=0,mode='cam',layout='stack',style='karaoke',drag=null,highlights=[],words=null,wordRange='',pendingImport=null,importToken=0,selectedTime=0;
+let inputMode='live',liveState=null;
 let rectEdited=false,layoutClicked=false,layoutSpecs={},editingClip=null,layoutLoadSerial=0,savedRange=null;
 let rect={cam:{x:0,y:0,w:.25,h:.3},game:{x:.25,y:0,w:.75,h:1}};
 const sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms));
@@ -198,7 +199,7 @@ function showResultsOverview(batch, job) {
   overview.append(list);
 }
 async function showMake(resumeId){const url=$('url').value.trim();if(!resumeId&&!url&&!id){status('Paste a video link or upload a file first.');return;}
- const b=$('make');b.disabled=true;$('make-results').hidden=false;$('make-grid').replaceChildren();$('make-overview').hidden=true;$('make-progress').style.width='2%';$('make-steps').innerHTML=makeStepsMarkup('source');
+ const b=$('make');b.disabled=true;updatePrimary();$('make-results').hidden=false;$('make-grid').replaceChildren();$('make-overview').hidden=true;$('make-progress').style.width='2%';$('make-steps').innerHTML=makeStepsMarkup('source');
  try{const {job}=resumeId?await request('/make/'+resumeId+'/resume',{}):await request('/make',{...(url?{url}:{id}),count:Number($('count').value),mode:$('mode').value,source_height:Number(($('srcq')||{}).value)||1080,accurate:$('accurate').value,min_len:Number($('minlen').value),max_len:Number($('length').value),layout:makeLayout(),aspect:$('aspect').value,resolution:Number($('resolution').value),fps:Number($('fps').value),cam:rect.cam,game:rect.game,top:Number($('top').value)/100,caption_style:style,language:$('language').value==='auto'?'':$('language').value,...(()=>{const pe=$('part-end')&&$('part-end').value.trim();if(!pe)return {};const a0=hms($('part-start').value||'0'),b0=hms(pe);return b0>a0?{from_s:a0,to_s:b0}:{};})()});
   localStorage.setItem('neon-last-make',job);refreshResume();
   const shown=new Set();
@@ -211,9 +212,9 @@ async function showMake(resumeId){const url=$('url').value.trim();if(!resumeId&&
     const fb=document.createElement('small');fb.className='fb';fb.textContent='Rate this clip ↑';const edit=document.createElement('button');edit.textContent='Edit clip';edit.onclick=()=>openSavedClip(d.dataset.file).catch(e=>status(e.message));d.append(vid,t,vb,metrics,m,rs,a,edit,campaignButton(s.game,c.hashtags),stars,fb);}
     appendVisualReview(d,c.visual_review);$('make-grid').append(d);});
    if(s.status==='error')throw Error(s.error);if(s.status==='done'){showResultsOverview(s,job);if(!(s.clips||[]).length){$('make-status').textContent=s.stage||'No moments matched. Broaden your filters and try again.';break;}$('make-status').textContent='Done · '+(s.clips||[]).length+' clips in '+s.elapsed_seconds+'s · also in My clips ('+(s.engine||'')+')';break;}
-   await sleep(1000);}}catch(e){$('make-status').textContent=e.message;}finally{b.disabled=false;refreshResume();}}
+   await sleep(1000);}}catch(e){$('make-status').textContent=e.message;}finally{b.disabled=false;refreshResume();updatePrimary();}}
 $('make').onclick=()=>showMake(null);
-async function refreshResume(){const job=localStorage.getItem('neon-last-make');const button=$('resume-make');button.hidden=true;if(!job)return;try{const row=await request('/make/'+job);button.hidden=!row.can_resume;button.onclick=()=>showMake(job);}catch{}}
+async function refreshResume(){const job=localStorage.getItem('neon-last-make');const button=$('resume-make');button.hidden=true;if(job)try{const row=await request('/make/'+job);button.hidden=!row.can_resume;button.onclick=()=>showMake(job);}catch{}updatePrimary();}
 refreshResume();
 
 const PRESETS={tl:{cam:{x:0,y:0,w:.24,h:.32},game:{x:.24,y:0,w:.76,h:1}},tr:{cam:{x:.76,y:0,w:.24,h:.32},game:{x:0,y:0,w:.76,h:1}},
@@ -307,13 +308,13 @@ function liveStatus(s){const mm=String(Math.floor((s.elapsed||0)/60)).padStart(2
  if(s.status==='starting')return s.stage;
  if(s.status==='recording')return '● Recording '+mm+' · chat '+s.chat_now+' msgs/10 s (normal '+s.baseline+')'+(s.chat_unique?' · '+s.chat_unique+' chatters/30 s':'')+' · chat '+s.chat+' · spikes '+s.spikes+' · clips '+s.clips.length+(s.pending?' · cutting '+s.pending+'…':'');
  return s.stage+' · clips '+s.clips.length;}
-async function livePoll(){if(!liveId)return;try{const s=await request('/live/'+liveId);$('live-stats').textContent=liveStatus(s);
+async function livePoll(){if(!liveId)return;try{const s=await request('/live/'+liveId);$('live-stats').textContent=liveStatus(s);liveState=s.status;updatePrimary();
  s.clips.forEach((c,i)=>{if(liveShown.has(i))return;liveShown.add(i);$('live-grid').prepend(liveCard(c));});
- if(['stopped','ended','error'].includes(s.status)){clearInterval(liveTimer);liveTimer=null;$('live-start').disabled=false;}}catch(e){$('live-stats').textContent=e.message;clearInterval(liveTimer);$('live-start').disabled=false;}}
+ if(['stopped','ended','error'].includes(s.status)){clearInterval(liveTimer);liveTimer=null;$('live-start').disabled=false;}}catch(e){$('live-stats').textContent=e.message;clearInterval(liveTimer);$('live-start').disabled=false;liveState=null;updatePrimary();}}
 $('live-start').onclick=async()=>{const url=$('live-url').value.trim();if(!url){$('live-stats').textContent='Paste a Twitch or YouTube Live link first.';$('live-box').hidden=false;return;}
- $('live-start').disabled=true;$('live-box').hidden=false;$('live-grid').replaceChildren();liveShown.clear();$('live-stats').textContent='Starting the recorder…';
+ $('live-start').disabled=true;$('live-box').hidden=false;$('live-grid').replaceChildren();liveShown.clear();$('live-stats').textContent='Starting the recorder…';liveState='starting';updatePrimary();
  try{const r=await request('/live/start',{url,layout:makeLayout(),aspect:$('aspect').value,resolution:Number($('resolution').value),fps:Number($('fps').value),cam:rect.cam,game:rect.game,top:Number($('top').value)/100,caption_style:style,language:$('language').value});liveId=r.live;liveTimer=setInterval(livePoll,2000);livePoll();}
- catch(e){$('live-stats').textContent='⚠ '+e.message;$('live-start').disabled=false;if(/already running/.test(e.message)){try{const r=await request('/live-active');if(r.live){liveId=r.live;$('live-start').disabled=true;liveTimer=setInterval(livePoll,2000);livePoll();}}catch(_){}}}};
+ catch(e){$('live-stats').textContent='⚠ '+e.message;$('live-start').disabled=false;liveState=null;updatePrimary();if(/already running/.test(e.message)){try{const r=await request('/live-active');if(r.live){liveId=r.live;$('live-start').disabled=true;liveTimer=setInterval(livePoll,2000);livePoll();}}catch(_){}}}};
 $('live-now').onclick=async()=>{if(!liveId)return;try{await request('/live/'+liveId+'/clip-now',{});$('live-stats').textContent='Cutting the last 30 s…';}catch(e){$('live-stats').textContent='⚠ '+e.message;}};
 $('live-stop').onclick=async()=>{if(!liveId)return;try{await request('/live/'+liveId+'/stop',{});}catch(e){}livePoll();};
 
@@ -382,10 +383,28 @@ async function loadCreators(force){
 }
 function showLiveControls() {
   document.querySelector('[data-view=editor]').click();
-  if ($('live-panel').closest('.pane')?.hidden) {
-    document.querySelector('#adv .tab[data-key=tools]')?.click();
-  }
+  setInputMode('live');
 }
+// Create clips has two inputs: a live stream or a recorded video. Only one is on screen; the choice is remembered.
+function setInputMode(next) {
+  inputMode = next === 'video' ? 'video' : 'live';
+  try { localStorage.setItem('pegao-input', inputMode); } catch (e) { /* private mode: not remembered */ }
+  $('input-seg').querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', b.dataset.mode === inputMode));
+  $('video-input').hidden = inputMode !== 'video';
+  $('live-panel').hidden = inputMode !== 'live';
+  updatePrimary();
+}
+// One filled primary per state: primaryFor says which of the four buttons, the others become secondary.
+function updatePrimary() {
+  const which = primaryFor({ mode: inputMode, hasUrl: !!$('url').value.trim(), running: $('make').disabled, interrupted: !$('resume-make').hidden, liveStatus: liveState });
+  ['make', 'resume-make', 'live-start', 'live-now'].forEach(key => {
+    $(key).classList.toggle('primary', key === which);
+    $(key).classList.toggle('secondary', key !== which);
+  });
+}
+$('input-seg').addEventListener('click', e => { const b = e.target.closest('button[data-mode]'); if (b) setInputMode(b.dataset.mode); });
+$('url').addEventListener('input', updatePrimary);
+try { setInputMode(localStorage.getItem('pegao-input')); } catch (e) { setInputMode('live'); }
 async function saveTrackedCreator(url, auto) {
   await request('/creators', { url, ...creatorOpts(), auto });
   document.dispatchEvent(new Event('creator-watchlist-change'));
@@ -453,10 +472,20 @@ const camReset=document.getElementById('cam-reset');if(camReset)camReset.onclick
  const scan=r=>{if(r.nodeType!==1)return;if(r.tagName==='A')add(r);r.querySelectorAll&&r.querySelectorAll('a[href^="/media/"]').forEach(add);};
  new MutationObserver(ms=>ms.forEach(m=>m.addedNodes.forEach(scan))).observe(document.body,{childList:true,subtree:true});scan(document.body);})();
 
-// System check line: FFmpeg, encoder, YouTube runtime, AI model, disk. A red item explains the fix when clicked.
-(async()=>{try{const r=await request('/readiness');const box=$('readiness');if(!box)return;box.replaceChildren();
- r.items.forEach(i=>{const s=document.createElement('span');s.className='rd '+(i.ok?'ok':'bad');const l=document.createElement('span');l.textContent=i.label;const b=document.createElement('b');b.textContent=(i.ok?'\u2713 ':'\u26A0 ')+i.detail;s.append(l,b);s.title=i.ok?i.detail:(i.key==='ffmpeg'?'Click to install FFmpeg automatically':i.fix);if(!i.ok)s.onclick=async()=>{if(i.key==='ffmpeg'){status('Installing FFmpeg (one time, about a minute)...');try{const r=await request('/readiness/fix',{key:'ffmpeg'});status(r.detail+(r.ok?' Reload the page.':''));}catch(e){status(e.message+' '+i.fix);}return;}if(i.key==='disk'){const sc=document.getElementById('side-storage');if(sc)sc.click();status('Disk almost full: use the clean-up buttons in Storage.');return;}status(i.label+': '+i.fix);};box.append(s);});
-}catch(e){}})();
+// System check: one pill. A required check that fails (FFmpeg, encoder, disk) makes it red and names it; an optional one
+// (YouTube runtime, AI model) is a note. The pill opens the list of checks, each failing one with its fix.
+(async()=>{const pill=$('sys-pill'),box=$('readiness');if(!pill||!box)return;
+ const tone=(t,...text)=>{pill.dataset.tone=t;pill.replaceChildren(...text);};
+ pill.onclick=()=>{box.hidden=!box.hidden;pill.setAttribute('aria-expanded',String(!box.hidden));};
+ const fix=async i=>{if(i.key==='ffmpeg'){status('Installing FFmpeg (one time, about a minute)...');try{const r=await request('/readiness/fix',{key:'ffmpeg'});status(r.detail+(r.ok?' Reload the page.':''));}catch(e){status(e.message+' '+i.fix);}return;}if(i.key==='disk'){const sc=document.getElementById('side-storage');if(sc)sc.click();status('Disk almost full: use the clean-up buttons in Storage.');return;}status(i.label+': '+i.fix);};
+ try{const r=await request('/readiness');box.replaceChildren();
+  r.items.forEach(i=>{const row=document.createElement('div');row.className='rd '+(i.ok?'ok':'bad');const l=document.createElement('span');l.textContent=i.label;const b=document.createElement('b');b.textContent=(i.ok?'\u2713 ':'\u26A0 ')+i.detail;row.append(l,b);
+   if(!i.ok){const f=document.createElement('button');f.type='button';f.className='btn-text';f.textContent=i.key==='ffmpeg'?'Install FFmpeg':i.key==='disk'?'Open Storage':'How to fix';f.onclick=()=>fix(i);row.append(f);}box.append(row);});
+  const bad=r.items.filter(i=>!i.ok&&['ffmpeg','encoder','disk'].includes(i.key)),notes=r.items.filter(i=>!i.ok).length-bad.length;
+  if(bad.length){tone('bad','Needs attention: ',...bad.flatMap((i,n)=>[n?', ':'',i.label]));box.hidden=false;pill.setAttribute('aria-expanded','true');}
+  else if(notes)tone('info',notes===1?'All good \u00B7 1 note':'All good \u00B7 '+notes+' notes');
+  else tone('ok','All good');
+ }catch(e){tone('muted','Could not check');}})();
 
 // Cloud AI panel (optional OpenAI-compatible provider)
 (async()=>{const q=id=>document.getElementById(id);if(!q('llm-panel'))return;let presets={};
