@@ -63,7 +63,7 @@ button:disabled{opacity:.45}.row{display:flex;gap:8px}.row>*{flex:1}
 
 <script>
 const $=id=>document.getElementById(id);
-let liveId=null,timer=null,shown=new Set(),length=20;
+let liveId=null,timer=null,fails=0,shown=new Set(),length=20;
 const PRE={10:[7,3],20:[12,8],30:[20,10],0:[24,14]};
 async function api(path,body){
   const r=await fetch(path,body===undefined?{credentials:'same-origin'}:{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
@@ -79,16 +79,18 @@ function label(s){return s.status==='recording'?'● Recording '+Math.floor(s.el
 async function poll(){
   if(!liveId)return;
   try{
-    const s=await api('/live/'+liveId);
+    const s=await api('/live/'+liveId);fails=0;
     const h=s.hype||0;$('hype-bar').style.width=h+'%';$('hype-label').textContent=h+'% · '+(s.hype_label||'');
     $('hype-info').textContent=(s.msgs30||0)+' comments in the last 30 s · usual '+s.baseline+' per 10 s'+(s.chat&&s.chat!=='connected (read-only)'?' · chat: '+s.chat:'');
     $('live-stats').textContent=label(s)+' · spikes '+s.spikes+' · clips '+s.clips.length+(s.pending?' · cutting '+s.pending+'…':'')+(s.title?' · '+s.title.slice(0,50):'');
     s.clips.forEach((c,i)=>{if(shown.has(i))return;shown.add(i);addClip(c);});
     const live=['starting','recording'].includes(s.status);$('start').disabled=live;$('stop').disabled=!live;$('now').disabled=s.status!=='recording';
     if(s.status==='error')$('live-err').textContent=s.error||'Could not start';
-    if(!live){clearInterval(timer);timer=null;}
-  }catch(e){$('live-err').textContent=e.message;}
+    if(!live&&!s.pending)follow();
+  }catch(e){$('live-err').textContent=e.message;if(++fails>=3||/Live session not found/.test(e.message))follow();}
 }
+// After the session ends or the poll gives up, wait for the next session and attach to it.
+function follow(){clearInterval(timer);timer=setInterval(async()=>{try{const a=await api('/live-active');if(a.live&&a.live!==liveId)attach(a.live);else if(a.live){fails=0;clearInterval(timer);timer=setInterval(poll,2000);poll();}}catch(e){}},10000);}
 function addClip(c){
   $('none').classList.add('hide');const d=document.createElement('div');d.className='clip card';
   if(c.error){d.textContent='Clip failed: '+c.error;$('clips').prepend(d);return;}
@@ -110,5 +112,5 @@ $('start').onclick=async()=>{
 $('stop').onclick=async()=>{if(!liveId)return;try{await api('/live/'+liveId+'/stop',{});}catch(e){}poll();};
 $('now').onclick=async()=>{if(!liveId)return;try{await api('/live/'+liveId+'/clip-now',{seconds:length||30});$('live-stats').textContent='Cutting the last '+(length||30)+' s…';}catch(e){$('live-err').textContent=e.message;}};
 async function boot(){try{const a=await api('/live-active');if(a.live)attach(a.live);}catch(e){}}
-(async()=>{try{await api('/live-active');show(true);boot();}catch(e){show(false);}})();
+(async()=>{try{const a=await api('/live-active');show(true);if(a.live)attach(a.live);else follow();}catch(e){show(false);}})();
 </script></body></html>
