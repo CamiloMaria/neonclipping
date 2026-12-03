@@ -26,7 +26,7 @@ Copia de [iamajmeena/neonclipping](https://github.com/iamajmeena/neonclipping) c
    .\run.ps1
    ```
 
-   La primera vez instala todo y abre la app en el navegador (http://127.0.0.1:8770). Si Windows no deja ejecutar el script, corre antes `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned`.
+   La primera vez instala todo y abre la app en el navegador (http://127.0.0.1:8770). Si no tienes Deno ni Node, también instala Deno (YouTube lo necesita para ofrecer todas las calidades). Si Windows no deja ejecutar el script, corre antes `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned`.
 3. Si arriba sale **FFmpeg** en rojo, pulsa el botón de arreglarlo: lo descarga solo.
 4. Abre **Settings → AI key**, elige **Anthropic Claude**, pega tu API key y pulsa **Save and test**. El modelo `claude-haiku-5-5` ya viene puesto.
 5. Para volver a abrirla otro día: entra a la carpeta `neonclipping` y ejecuta `.\run.ps1`.

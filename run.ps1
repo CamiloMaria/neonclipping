@@ -44,6 +44,19 @@ if (-not (Test-Path $ready)) {
     }
     New-Item $ready -ItemType File | Out-Null
 }
+# YouTube needs a JavaScript runtime (Deno or Node) to offer every video quality.
+# Re-read PATH from the registry so a runtime installed after this window opened is found too.
+$env:Path += ';' + [Environment]::GetEnvironmentVariable('Path', 'User') + ';' + [Environment]::GetEnvironmentVariable('Path', 'Machine')
+if (-not (Get-Command deno -ErrorAction SilentlyContinue) -and -not (Get-Command node -ErrorAction SilentlyContinue)) {
+    if (Get-Command winget -ErrorAction SilentlyContinue) {
+        Write-Host 'Installing Deno so YouTube shows every video quality...'
+        try { & winget install -e --id DenoLand.Deno --scope user --silent --accept-package-agreements --accept-source-agreements } catch {}
+        $env:Path += ';' + [Environment]::GetEnvironmentVariable('Path', 'User')
+    }
+    if (-not (Get-Command deno -ErrorAction SilentlyContinue)) {
+        Write-Host 'Deno could not be installed: YouTube may hide some video qualities. Install it from https://deno.com and run .\run.ps1 again.' -ForegroundColor Yellow
+    }
+}
 if (-not $env:NEONCLIPPING_PORT) {
     $port = 8770
     $busy = Get-NetTCPConnection -LocalPort 8770 -State Listen -ErrorAction SilentlyContinue
