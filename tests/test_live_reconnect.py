@@ -1,10 +1,14 @@
 """The live recorder survives a network drop: Streamlink exiting with an error is restarted and keeps appending to the same recording."""
+import shutil
 import sys
 import tempfile
 import textwrap
+import threading
 import time
 import unittest
+from collections import namedtuple
 from pathlib import Path
+from unittest import mock
 
 import live_session
 
@@ -22,6 +26,10 @@ FAKE = textwrap.dedent('''
         out.write(b'FIRST' * 400); out.flush(); time.sleep(1); sys.exit(1)
     if step == 'end':             # the broadcast really ended: Streamlink exits cleanly
         out.write(b'FIRST' * 400); out.flush(); time.sleep(1); sys.exit(0)
+    if step == 'slow':            # slow to produce the first bytes, then records like 'run'
+        time.sleep(3)
+    if step == 'hang':            # connects but never delivers anything
+        time.sleep(60)
     if step == 'fail':            # cannot reach the stream at all
         sys.exit(1)
     while True:                   # 'run': keep recording until terminated
@@ -44,12 +52,16 @@ class Reconnect(unittest.TestCase):
         if self.sess:
             self.sess.stop()
 
-    def start(self, plan):
+    def make(self, plan):
         live_session.recorder_cmd = lambda url: [sys.executable, str(self.script), str(self.counter), plan]
         s = live_session.LiveSession(('youtube', 'x', 'https://www.youtube.com/watch?v=x'), self.tmp, lambda *a: None)
         s._youtube_chat = s._fetch_title = lambda: None
-        s.start()
         self.sess = s
+        return s
+
+    def start(self, plan):
+        s = self.make(plan)
+        s.start()
         return s
 
     def runs(self):
@@ -83,6 +95,77 @@ class Reconnect(unittest.TestCase):
         self.assertTrue(self.wait(lambda: s.state['status'] == 'error', 40), s.state)
         self.assertIn('connection', s.state['error'].lower())
         self.assertEqual(self.runs(), 3)
+
+    def test_stop_during_startup_is_a_stop(self):
+        s = self.start('slow')
+        time.sleep(0.5)
+        s.stop()
+        self.assertTrue(self.wait(lambda: s.stop_ev.is_set() and s.proc.returncode is not None, 10), s.state)
+        time.sleep(0.5)
+        self.assertEqual(s.state['status'], 'stopped')
+        self.assertIsNone(s.state['error'])
+        self.assertIsNotNone(s.proc.returncode)
+
+    def test_length_limit_reaps_the_recorder(self):
+        s = self.make('run')
+        s.auto, s.max_seconds = True, 1
+        s.start()
+        self.assertTrue(self.wait(lambda: s.state['status'] == 'ended', 15), s.state)
+        self.assertIsNotNone(s.proc.returncode)
+
+    def test_stop_then_startup_error_is_a_stop(self):
+        s = self.make('run')
+
+        def spawn(append=False):
+            s.stop()
+            raise OSError('boom')
+        s._spawn = spawn
+        s._run()
+        self.assertEqual(s.state['status'], 'stopped')
+        self.assertIsNone(s.state['error'])
+
+    def test_stop_right_after_first_bytes_stays_stopped(self):
+        s = self.make('run')
+        seen = []
+        real_set = s._set
+        s._set = lambda **kw: (seen.append(kw.get('status')), real_set(**kw))[1]
+        s._fetch_title = s.stop
+        real_thread = threading.Thread
+
+        class TitleInline(real_thread):
+            def start(self):                         # the stop lands before the loop sets 'recording', not by luck of scheduling
+                if self._target == s._fetch_title:
+                    self.run()
+                else:
+                    super().start()
+        with mock.patch.object(threading, 'Thread', TitleInline):
+            s.start()
+            self.assertTrue(self.wait(lambda: s.stop_ev.is_set() and s.proc.returncode is not None, 10), s.state)
+            time.sleep(1.5)
+        self.assertEqual(s.state['status'], 'stopped')
+        self.assertNotIn('recording', seen[seen.index('stopped'):])
+
+    def test_length_limit_during_reconnect_ends_the_session(self):
+        s = self.make('drop,hang')
+        s.auto, s.max_seconds = True, 2
+        s.start()
+        self.assertTrue(self.wait(lambda: s.state['status'] in ('ended', 'error'), 15), s.state)
+        self.assertEqual(s.state['status'], 'ended')
+        self.assertIsNone(s.state['error'])
+        self.assertNotIn('Lost the connection', s.state['stage'])
+
+    def test_disk_guard_during_reconnect(self):
+        usage = namedtuple('usage', 'total used free')
+        real = shutil.disk_usage
+        s = self.make('drop,hang')
+        s.auto = True
+        s.max_seconds = 3600
+        with mock.patch('live_session.shutil.disk_usage',
+                        lambda path: usage(0, 0, 1024 ** 3) if self.runs() >= 2 else real(path)):
+            s.start()
+            self.assertTrue(self.wait(lambda: s.state['status'] in ('ended', 'error'), 15), s.state)
+        self.assertEqual(s.state['status'], 'error')
+        self.assertIn('GB free', s.state['error'])
 
 
 if __name__ == '__main__':

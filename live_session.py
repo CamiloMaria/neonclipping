@@ -86,6 +86,15 @@ def live_language(value):
     raise ValueError('Choose Auto or a language from the list.')
 
 
+def timer_tick(elapsed, next_clip, cadence, last_clip, pending):
+    """Timed clips: -> (fire, skipped, next_clip). skipped = the tick was due but a clip is pending or the cooldown has not passed."""
+    if not cadence or elapsed < next_clip:
+        return False, False, next_clip
+    if elapsed - last_clip > COOLDOWN and not pending:
+        return True, False, next_clip + cadence
+    return False, True, next_clip + cadence
+
+
 def broad_spike(count, history, authors):
     return is_spike(count, history) and (authors == 0 or authors >= min(4, count))
 
@@ -133,10 +142,11 @@ class LiveSession:
         self.stop_ev = threading.Event()
         self.t0 = None
         self.proc = None
+        self.limit = None            # 'length' or 'disk' once an unattended session hit its limit
         self.lock = threading.Lock()
         self.state = {'id': self.id, 'status': 'starting', 'stage': 'Starting the recorder', 'platform': self.kind, 'target': self.ref,
                       'clips': [], 'chat_now': 0, 'chat_unique': 0, 'hist_n': 0, 'msgs30': 0, 'hype': 0, 'hype_label': 'quiet', 'title': '', 'baseline': 0.0, 'spikes': 0, 'elapsed': 0, 'chat': 'connecting', 'pending': 0, 'error': None,
-                      'reconnecting': False, 'reconnects': 0}
+                      'reconnecting': False, 'reconnects': 0, 'timer_skipped': 0}
 
     # ---- helpers
     def _set(self, **kw):
@@ -247,6 +257,37 @@ class LiveSession:
         with open(self.rec, 'ab' if append else 'wb') as out, open(self.dir / 'streamlink.log', 'ab') as log:
             self.proc = subprocess.Popen(recorder_cmd(self.url), stdout=out, stderr=log)
 
+    def _terminate(self):
+        """Stop the recorder and reap it, so no zombie is left and the exit code is known."""
+        proc = self.proc
+        if proc is None:
+            return
+        if proc.poll() is None:
+            proc.terminate()
+            try:
+                proc.wait(timeout=10)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+                proc.wait()
+        else:
+            proc.wait()
+
+    def _limit_reason(self):
+        """Why an unattended session must stop now: 'length', 'disk' or None."""
+        if not self.auto:
+            return None
+        if self.max_seconds and self.now() > self.max_seconds:
+            return 'length'
+        if shutil.disk_usage(self.dir).free < MIN_FREE_GB * 1024 ** 3:
+            return 'disk'
+        return None
+
+    def _note_limit(self):
+        if self.limit == 'length':
+            self._set(reconnecting=False, stage='Reached the length limit; a new session starts if the stream is still live')
+        elif self.limit == 'disk':
+            self._set(reconnecting=False, status='error', error='Stopped: less than %d GB free on the disk.' % MIN_FREE_GB, stage='Disk almost full')
+
     def _log_tail(self):
         log = self.dir / 'streamlink.log'
         return log.read_text(errors='ignore')[-300:].strip().replace('\n', ' ') if log.exists() else ''
@@ -259,6 +300,9 @@ class LiveSession:
                 return False
             if self.stop_ev.is_set():
                 return False
+            self.limit = self._limit_reason()
+            if self.limit:
+                return False
             self._set(reconnecting=True, stage=f'Connection to the stream dropped. Reconnecting ({attempt}/{RECONNECTS})')
             size = self.rec.stat().st_size if self.rec.exists() else 0
             self._spawn(append=True)
@@ -267,15 +311,18 @@ class LiveSession:
                 if self.rec.stat().st_size > size:
                     self._set(reconnecting=False, reconnects=self.state['reconnects'] + 1, stage='Recording and watching chat')
                     return True
+                self.limit = self._limit_reason()
+                if self.limit:
+                    break
                 time.sleep(0.5)
-            if self.proc.poll() is None:
-                self.proc.terminate()
+            self._terminate()
+            if self.limit:
+                return False
         return False
 
     def stop(self):
         self.stop_ev.set()
-        if self.proc and self.proc.poll() is None:
-            self.proc.terminate()
+        self._terminate()
         self._set(status='stopped', stage='Stopped. Clips already made stay in My clips.')
 
     # ---- main loop
@@ -288,6 +335,8 @@ class LiveSession:
             self._spawn()
             deadline = time.time() + 90
             while self.t0 is None:
+                if self.stop_ev.is_set():
+                    return
                 if self.proc.poll() is not None:
                     raise RuntimeError('The stream is offline or could not be opened. ' + self._log_tail())
                 if self.rec.exists() and self.rec.stat().st_size > 0:
@@ -297,7 +346,8 @@ class LiveSession:
                 time.sleep(0.5)
             threading.Thread(target=self._twitch_chat if self.kind == 'twitch' else self._youtube_chat, daemon=True).start()
             threading.Thread(target=self._fetch_title, daemon=True).start()
-            self._set(status='recording', stage='Recording and watching chat')
+            if not self.stop_ev.is_set():
+                self._set(status='recording', stage='Recording and watching chat')
             last_clip, seen = -1e9, None
             cadence = self.clip_every * 60
             next_clip = cadence
@@ -307,18 +357,15 @@ class LiveSession:
                 if self.proc.poll() is not None:
                     if self.proc.returncode == 0 or self.stop_ev.is_set():
                         break                                  # the broadcast ended (or the user stopped)
+                    # spike checks stay off while reconnecting: the seconds missed during the drop are absent from the recording
                     if not self._reconnect():
-                        lost = not self.stop_ev.is_set()
+                        lost = not self.stop_ev.is_set() and not self.limit
                         break
                     continue
                 done_bucket = int(time.time() // BUCKET) - 1
-                if self.auto and self.max_seconds and self.now() > self.max_seconds:
-                    self._set(stage='Reached the length limit; a new session starts if the stream is still live')
-                    self.proc.terminate()
-                    break
-                if self.auto and shutil.disk_usage(self.dir).free < MIN_FREE_GB * 1024 ** 3:
-                    self._set(status='error', error='Stopped: less than %d GB free on the disk.' % MIN_FREE_GB, stage='Disk almost full')
-                    self.proc.terminate()
+                self.limit = self._limit_reason()
+                if self.limit:
+                    self._terminate()
                     break
                 cur = int(time.time() // BUCKET)
                 with self.lock:
@@ -328,12 +375,13 @@ class LiveSession:
                 hype = hype_percent(m30, self.state['baseline'], self.state['hist_n'])
                 elapsed = self.now()
                 self._set(elapsed=int(elapsed), chat_now=self.counts.get(done_bucket + 1, 0), chat_unique=unique, msgs30=m30, hype=hype, hype_label=hype_label(hype))
-                if cadence and elapsed >= next_clip:
-                    next_clip += cadence
-                    if elapsed - last_clip > COOLDOWN and not self.state['pending']:
-                        last_clip = elapsed
-                        duration = self.before + self.after
-                        self._schedule_cut(elapsed - duration - 4, duration, f'Automatic clip every {self.clip_every} min', None)
+                fire, skipped, next_clip = timer_tick(elapsed, next_clip, cadence, last_clip, self.state['pending'])
+                if skipped:
+                    self._set(timer_skipped=self.state['timer_skipped'] + 1)
+                if fire:
+                    last_clip = elapsed
+                    duration = self.before + self.after
+                    self._schedule_cut(elapsed - duration - 4, duration, f'Automatic clip every {self.clip_every} min', None)
                 if done_bucket == seen:
                     continue
                 seen = done_bucket
@@ -365,17 +413,18 @@ class LiveSession:
                     if reaction:
                         why += f' · {reaction}'
                     self._schedule_cut(at - self.before, self.before + self.after, why, feature, self.after + 4)
+            self._note_limit()
             if lost:
                 self._set(status='error', reconnecting=False, stage='Connection lost',
                           error='Lost the connection to the stream and could not reconnect (it may have ended). ' + self._log_tail())
             elif not self.stop_ev.is_set() and self.state['status'] != 'error':
-                self._set(status='ended', stage=self.state['stage'] if self.auto and self.max_seconds and self.now() > self.max_seconds else 'The stream ended.')
+                self._set(status='ended', stage=self.state['stage'] if self.limit == 'length' else 'The stream ended.')
         except Exception as e:
-            self._set(status='error', error=str(e)[-300:], stage='Could not start')
+            if not self.stop_ev.is_set():
+                self._set(status='error', error=str(e)[-300:], stage='Could not start')
         finally:
             self.stop_ev.set()
-            if self.proc and self.proc.poll() is None:
-                self.proc.terminate()
+            self._terminate()
             if self.auto:
                 threading.Thread(target=self._cleanup_recording, daemon=True).start()
 
