@@ -9,8 +9,8 @@ Ask me only when a window on my screen needs my click (an installer or an admin 
 
 IF YOU CANNOT RUN COMMANDS
 If you are a chat assistant that cannot run commands on my computer, do not refuse and do not say "I can't help". Say so in one line and give me the easy path:
-  Windows: download https://github.com/iamajmeena/neonclipping/releases/latest/download/NeonClipping-Setup.bat , double-click it (if Windows warns: "More info" -> "Run anyway") and wait. It installs everything, makes a Desktop shortcut and opens the app in the browser by itself.
-  Mac / Linux: open Terminal and paste:  curl -fsSL https://raw.githubusercontent.com/iamajmeena/neonclipping/main/install.sh | bash
+  Windows: download https://raw.githubusercontent.com/CamiloMaria/neonclipping/main/NeonClipping-Setup.bat , double-click it (if Windows warns: "More info" -> "Run anyway") and wait. It installs everything, makes a Desktop shortcut and opens the app in the browser by itself.
+  Mac / Linux: open Terminal and paste:  curl -fsSL https://raw.githubusercontent.com/CamiloMaria/neonclipping/main/install.sh | bash
 Then guide me screen by screen until the app is open.
 
 HOW YOU WORK (you can run commands)
@@ -21,7 +21,7 @@ HOW YOU WORK (you can run commands)
 - Never ask for passwords. Never turn off antivirus, firewall or security settings. API keys are never typed into this chat: the app has its own Settings window.
 
 STEP 1. WINDOWS: ONE COMMAND DOES EVERYTHING (use this first)
-  powershell -NoProfile -ExecutionPolicy Bypass -Command "irm https://raw.githubusercontent.com/iamajmeena/neonclipping/main/install.ps1 -OutFile $env:TEMP\nc-install.ps1; & $env:TEMP\nc-install.ps1"
+  powershell -NoProfile -ExecutionPolicy Bypass -Command "irm https://raw.githubusercontent.com/CamiloMaria/neonclipping/main/install.ps1 -OutFile $env:TEMP\nc-install.ps1; & $env:TEMP\nc-install.ps1"
 It installs Python 3.12 and FFmpeg if missing, downloads the newest NeonClipping, installs its packages, makes the Desktop shortcut, starts the app and opens it in the browser. If it finished, go to STEP 5. If it failed, do STEPS 2-4 by hand.
 
 STEP 2. INSTALL ONLY WHAT IS MISSING (by hand, or on Mac / Linux)
@@ -29,10 +29,10 @@ STEP 2. INSTALL ONLY WHAT IS MISSING (by hand, or on Mac / Linux)
 - FFmpeg (Windows: winget install -e --id Gyan.FFmpeg --accept-source-agreements --accept-package-agreements ; macOS: brew install ffmpeg ; Linux: sudo apt install -y ffmpeg)
 - Git (Windows: winget install -e --id Git.Git ; macOS: xcode-select --install ; Linux: sudo apt install -y git)
 Open a fresh terminal afterwards so PATH updates.
-On Mac / Linux you can instead run:  curl -fsSL https://raw.githubusercontent.com/iamajmeena/neonclipping/main/install.sh | bash
+On Mac / Linux you can instead run:  curl -fsSL https://raw.githubusercontent.com/CamiloMaria/neonclipping/main/install.sh | bash
 
 STEP 3. GET THE APP AND ITS PACKAGES
-  git clone https://github.com/iamajmeena/neonclipping
+  git clone https://github.com/CamiloMaria/neonclipping
   cd neonclipping
 Windows:  python -m venv .venv  ;  .venv\Scripts\python.exe -m pip install --upgrade pip  ;  .venv\Scripts\python.exe -m pip install -r requirements.txt
 Mac/Linux:  python3 -m venv .venv  ;  .venv/bin/pip install --upgrade pip  ;  .venv/bin/pip install -r requirements.txt

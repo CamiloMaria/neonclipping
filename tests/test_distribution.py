@@ -5,7 +5,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import updater
 
 ROOT = Path(__file__).resolve().parents[1]
-FILES = ['install.ps1', 'install.sh', 'NeonClipping-Setup.bat', 'updater.py', 'README.md']
+FILES = ['install.ps1', 'install.sh', 'NeonClipping-Setup.bat', 'updater.py', 'README.md', 'docs/NEONCLIPPING-AGENT-SETUP-PROMPT.txt']
 UPSTREAM_DOWNLOADS = [
     r'github\.com/iamajmeena/neonclipping/(archive|releases)',
     r'codeload\.github\.com/iamajmeena',
