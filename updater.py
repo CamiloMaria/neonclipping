@@ -24,7 +24,7 @@ _latest = {'sha': '', 'at': 0.0}
 
 
 def _request(url, timeout=10, accept=None):
-    req = urllib.request.Request(url, headers={'User-Agent': 'Pegao-updater', **({'Accept': accept} if accept else {})})
+    req = urllib.request.Request(url, headers={'User-Agent': 'NeonClipping-updater', **({'Accept': accept} if accept else {})})
     return urllib.request.urlopen(req, timeout=timeout)
 
 

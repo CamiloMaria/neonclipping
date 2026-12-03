@@ -99,7 +99,7 @@ body:has(:is(#youtube-view, #creators-view):not([hidden])) :is(main > header, ma
 }
 #youtube-live-count:not([hidden]) { white-space:nowrap; }
 @media (max-width: 760px) {
-  body:has(:is(#youtube-view, #creators-view, #clip-editor-view):not([hidden])) :is(#side-storage, #side-version, #report-side, #rp-btn) {
+  body:has(:is(#youtube-view, #creators-view, #clip-editor-view):not([hidden])) :is(#side-storage, #side-version, #report-side) {
     display:none;
   }
 }

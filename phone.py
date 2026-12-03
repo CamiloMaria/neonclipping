@@ -25,7 +25,7 @@ from fastapi.responses import HTMLResponse, JSONResponse, Response
 
 LOCAL = ('127.0.0.1', '::1', 'localhost')
 ALLOW = ('/m', '/manifest.webmanifest', '/phone-icon.svg', '/live', '/live-active', '/library', '/media', '/text', '/make', '/status',
-         '/clips', '/feedback', '/creators', '/donate', '/healthz', '/assets')
+         '/clips', '/feedback', '/creators', '/healthz', '/assets')
 MAX_TRIES, LOCK_SECONDS = 5, 600
 COOKIE = 'nc_phone'
 
@@ -152,13 +152,11 @@ def attach(app, data, root):
     @app.get('/manifest.webmanifest')
     def manifest():
         return JSONResponse({'name': 'Pegao', 'short_name': 'Pegao', 'start_url': '/m', 'scope': '/', 'display': 'standalone',
-                             'background_color': '#0b0912', 'theme_color': '#0b0912',
+                             'background_color': '#141210', 'theme_color': '#141210',
                              'icons': [{'src': '/phone-icon.svg', 'sizes': 'any', 'type': 'image/svg+xml', 'purpose': 'any'}]},
                             media_type='application/manifest+json')
 
     @app.get('/phone-icon.svg')
     def icon():
-        svg = ("<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><rect width='64' height='64' rx='14' fill='#0b0912'/>"
-               "<text x='8' y='46' font-family='Impact,Arial Black' font-size='38' fill='#ff4ba5'>N</text>"
-               "<path d='M34 40 L52 22 M40 22 H52 V34' stroke='#58e8f7' stroke-width='5' fill='none' stroke-linecap='round'/></svg>")
-        return Response(svg, media_type='image/svg+xml')
+        from shortcut import FAVICON
+        return Response(FAVICON, media_type='image/svg+xml')

@@ -176,8 +176,6 @@ details.panel>summary{cursor:pointer;list-style:none;font-size:16px}details.pane
 .rep{padding:8px 14px;border:1px solid var(--brand);background:transparent;color:var(--text);border-radius:999px;font:600 13px var(--font-sans);cursor:pointer}
 .rep:hover{background:var(--brand-soft)}
 
-.support-actions{display:flex;gap:10px;flex-wrap:wrap}
-
 .update-bar{display:flex;gap:14px;align-items:center;justify-content:space-between;flex-wrap:wrap;margin:0 0 14px;padding:12px 16px;border:1px solid var(--warn-line);border-radius:var(--r-md);background:var(--warn-bg);color:var(--text);font-size:13px}
 .update-bar b{color:var(--warn-fg)}
 .update-actions{display:flex;gap:10px;align-items:center;flex-wrap:wrap}

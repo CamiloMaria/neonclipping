@@ -21,7 +21,7 @@ button:disabled{opacity:.45}.row{display:flex;gap:8px}.row>*{flex:1}
 .clip b{display:block;margin:8px 0 2px}.clip a{display:inline-block;margin-top:8px;padding:11px 16px;border-radius:12px;background:var(--lime);color:#111;text-decoration:none;font-weight:700;margin-right:8px}
 .hide{display:none}.pill{display:inline-block;font-size:11px;padding:2px 8px;border-radius:99px;border:1px solid var(--line);color:var(--cyan)}
 </style></head><body>
-<h1>Neon<b>Clipping</b> <span class="pill">phone remote</span></h1>
+<h1>Pegao <span class="pill">phone remote</span></h1>
 <div class="sub">The PC does the work. This screen controls it and plays your clips.</div>
 
 <div id="login" class="card hide">
@@ -89,13 +89,15 @@ async function poll(){
     if(!live){clearInterval(timer);timer=null;}
   }catch(e){$('live-err').textContent=e.message;}
 }
+// same naming as brand.js fileName (that file is behind the PIN, this page is not)
+function clipName(t,id){const s=String(t||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-+|-+$/g,'').slice(0,40).replace(/-+$/,'');return ['pegao',s,id].filter(Boolean).join('-')+'.mp4';}
 function addClip(c){
   $('none').classList.add('hide');const d=document.createElement('div');d.className='clip card';
   if(c.error){d.textContent='Clip failed: '+c.error;$('clips').prepend(d);return;}
   const v=document.createElement('video');v.src='/media/'+c.file;v.controls=true;v.playsInline=true;v.preload='metadata';
   const t=document.createElement('b');t.textContent=(c.title||'Clip')+(c.viral!=null?' · 🔥 '+c.viral:'');
   const w=document.createElement('div');w.className='muted';w.textContent=c.why||'';
-  const a=document.createElement('a');a.href='/media/'+c.file;a.download='pegao-'+c.file+'.mp4';a.textContent='↓ Save';
+  const a=document.createElement('a');a.href='/media/'+c.file;a.download=clipName(c.title,c.file);a.textContent='↓ Save';
   d.append(v,t,w,a);
   if(navigator.share){const sb=document.createElement('a');sb.href='#';sb.textContent='Share';sb.style.background='#2b2140';sb.style.color='#fff';sb.onclick=async e=>{e.preventDefault();try{const blob=await (await fetch('/media/'+c.file)).blob();await navigator.share({files:[new File([blob],'clip.mp4',{type:'video/mp4'})],title:c.title||'Clip'});}catch(x){}};d.append(sb);}
   $('clips').prepend(d);$('count').textContent=shown.size+' this session';

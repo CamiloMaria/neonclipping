@@ -138,7 +138,7 @@
           if(result.status==='error')throw Error(result.error);
           if(result.status==='done')break; await sleep(700);}
         const video=document.createElement('video');video.controls=true;video.preload='metadata';video.style.maxHeight='360px';video.src='/media/'+job;
-        const a=document.createElement('a');a.href=video.src;a.download=job+'.mp4';a.textContent='Download '+name;host.append(video,a);
+        const a=document.createElement('a');a.href=video.src;a.download=fileName(name,job,'mp4');a.textContent='Download '+name;host.append(video,a);
       }note('Export ready.');await refreshLibrary();
     }catch(e){note(e.message);}finally{el('export').disabled=el('parts').disabled=false;}
   }

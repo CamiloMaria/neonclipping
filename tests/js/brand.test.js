@@ -24,3 +24,7 @@ test('slug is cut at 40 characters and a suffix goes after the id', () => {
 test('cutting at 40 never leaves a trailing dash', () => {
   assert.equal(fileName('a'.repeat(39) + ' b', 'id', 'mp4'), 'pegao-' + 'a'.repeat(39) + '-id.mp4');
 });
+
+test('a leading symbol does not eat a character of the 40', () => {
+  assert.equal(fileName('¿' + 'a'.repeat(80), 'id', 'mp4'), 'pegao-' + 'a'.repeat(40) + '-id.mp4');
+});
