@@ -1,17 +1,31 @@
 """Phone remote: the gate must keep strangers out, let the right phone in, and never expose PC-only routes."""
 import os
+import re
 import sys
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
+
+from fastapi.routing import APIRoute
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 ROOT = Path(__file__).resolve().parent.parent
 PC = 'http://127.0.0.1:8770'
 WIFI = 'http://192.168.1.10:8770'
-PHONE_ROUTES = ('/live-active', '/library', '/creators')
+PHONE_ROUTES = ('/live-active', '/media/abc')
+PHONE_REACH = {('GET', '/m'), ('POST', '/m/login'), ('GET', '/manifest.webmanifest'), ('GET', '/phone-icon.svg'),
+               ('POST', '/live/start'), ('GET', '/live-active'), ('GET', '/live/{lid}'), ('POST', '/live/{lid}/clip-now'),
+               ('POST', '/live/{lid}/stop'), ('GET', '/media/{id}')}
+
+
+def concrete(path):
+    return re.sub(r'\{[^}]+\}', 'a' * 32, path)
+
+
+def app_pairs(app):
+    return {(m, r.path) for r in app.routes if isinstance(r, APIRoute) for m in r.methods if m != 'HEAD'}
 
 
 class PhoneGate(unittest.TestCase):
@@ -27,11 +41,19 @@ class PhoneGate(unittest.TestCase):
         from fastapi.testclient import TestClient
         cls.lan = patch('phone.lan_ips', return_value=['192.168.1.10'])
         cls.lan.start()
+        cls.guards = [patch('updater.is_checkout', return_value=True), patch('updater.latest', return_value='f' * 40),
+                      patch('updater._install', Mock(side_effect=AssertionError('must not run'))),
+                      patch('updater.restart', Mock(side_effect=AssertionError('must not run'))),
+                      patch('storage.save_folder', Mock(side_effect=AssertionError('must not run')))]
+        for g in cls.guards:
+            g.start()
         cls.phone = TestClient(A.app, client=('192.168.1.50', 40000), base_url=WIFI)      # a phone on the Wi-Fi
         cls.pc = TestClient(A.app, client=('127.0.0.1', 40001), base_url=PC)              # the PC itself
 
     @classmethod
     def tearDownClass(cls):
+        for g in cls.guards:
+            g.stop()
         cls.lan.stop()
         os.environ.pop('NEONCLIPPING_LAN', None)
         os.environ.pop('NEONCLIPPING_DATA_DIR', None)
@@ -41,14 +63,16 @@ class PhoneGate(unittest.TestCase):
         return self.pc.get('/phone/status').json()['pin']
 
     def test_pc_needs_no_pin(self):
-        for p in PHONE_ROUTES + ('/layouts', '/queue'):
+        for p in ('/live-active', '/library', '/creators', '/layouts', '/queue'):
             self.assertEqual(self.pc.get(p).status_code, 200, p)
 
     def test_phone_without_pin_is_refused_but_can_load_the_page(self):
         self.assertEqual(self.phone.get('/m').status_code, 200)
         self.assertIn('NeonClipping', self.phone.get('/m').text)
-        for p in PHONE_ROUTES + ('/media/abc', '/make/abc'):
+        for p in PHONE_ROUTES:
             self.assertEqual(self.phone.get(p).status_code, 401, p)
+        for p in ('/library', '/creators', '/make/abc'):
+            self.assertEqual(self.phone.get(p).status_code, 403, p)             # outside the phone list, with or without the PIN
 
     def test_wrong_pin_then_lockout_then_right_pin_works_for_another_phone(self):
         from fastapi.testclient import TestClient
@@ -62,8 +86,42 @@ class PhoneGate(unittest.TestCase):
         self.assertEqual(ok.status_code, 200)
         self.assertIn('nc_phone', ok.headers.get('set-cookie', ''))
         self.assertIn('httponly', ok.headers.get('set-cookie', '').lower())
-        self.assertEqual(fresh.get('/library').status_code, 200)
         self.assertEqual(fresh.get('/live-active').status_code, 200)
+
+    def logged_in_phone(self, last):
+        from fastapi.testclient import TestClient
+        c = TestClient(self.A.app, client=(f'192.168.1.{last}', 40100 + last), base_url=WIFI)
+        self.assertEqual(c.post('/m/login', json={'pin': self.pin()}).status_code, 200)
+        return c
+
+    def test_authenticated_phone_gets_403_everywhere_else(self):
+        c = self.logged_in_phone(70)
+        for method, path in sorted(app_pairs(self.A.app) - PHONE_REACH):
+            r = c.request(method, concrete(path), json={} if method != 'GET' else None)
+            self.assertEqual(r.status_code, 403, (method, path, r.status_code))
+        for method, path in (('GET', '/library'), ('POST', '/library/delete'), ('GET', '/creators'), ('POST', '/update/apply'),
+                             ('GET', '/llm/models'), ('POST', '/storage/folder')):
+            r = c.request(method, path, json={} if method != 'GET' else None)
+            self.assertEqual(r.status_code, 403, (method, path, r.status_code))
+
+    def test_phone_table_matches_the_reach_set(self):
+        import phone as P
+        table = P.PUBLIC + P.PHONE
+        for method, path in PHONE_REACH:
+            self.assertTrue(P.match(method, concrete(path), table), (method, path))
+        for method, path in app_pairs(self.A.app) - PHONE_REACH:
+            self.assertFalse(P.match(method, concrete(path), table), (method, path))
+
+    def test_phone_list_routes_pass_the_gate(self):
+        c = self.logged_in_phone(71)
+        for path in ('/live-active', '/media/' + 'a' * 32, '/live/' + 'a' * 32):
+            self.assertNotIn(c.get(path).status_code, (401, 403), path)
+
+    def test_public_pages_need_no_pin(self):
+        for path in ('/m', '/manifest.webmanifest', '/phone-icon.svg'):
+            self.assertEqual(self.phone.get(path).status_code, 200, path)
+        self.assertEqual(self.phone.get('/assets/app.js').status_code, 403)
+        self.assertEqual(self.logged_in_phone(72).get('/assets/app.js').status_code, 403)
 
     def test_pc_only_routes_stay_closed_even_with_the_pin(self):
         from fastapi.testclient import TestClient
@@ -78,11 +136,11 @@ class PhoneGate(unittest.TestCase):
         from fastapi.testclient import TestClient
         c = TestClient(self.A.app, client=('192.168.1.61', 40030), base_url=WIFI)
         self.assertEqual(c.post('/m/login', json={'pin': self.pin()}).status_code, 200)
-        self.assertEqual(c.get('/library').status_code, 200)
+        self.assertEqual(c.get('/live-active').status_code, 200)
         old = self.pin()
         new = self.pc.post('/phone/newpin').json()['pin']
         self.assertNotEqual(old, new)
-        self.assertEqual(c.get('/library').status_code, 401)
+        self.assertEqual(c.get('/live-active').status_code, 401)
 
     def test_pin_is_six_digits_and_phone_cannot_read_it(self):
         self.assertRegex(self.pin(), r'^\d{6}$')
@@ -123,14 +181,18 @@ class PhoneOff(unittest.TestCase):
 
 
 class Helpers(unittest.TestCase):
-    def test_allow_list_matches_whole_path_segments(self):
+    def test_match_is_exact_and_treats_head_as_get(self):
         import phone as P
-        self.assertTrue(P.allowed('/live/abc/clip-now'))
-        self.assertTrue(P.allowed('/media/xyz'))
-        self.assertFalse(P.allowed('/livestock'))
-        self.assertFalse(P.allowed('/mediaX'))
-        self.assertFalse(P.allowed('/upload'))
-        self.assertFalse(P.allowed('/phone/status'))
+        t = P.PUBLIC + P.PHONE
+        self.assertTrue(P.match('POST', '/live/' + 'a' * 32 + '/clip-now', t))
+        self.assertTrue(P.match('HEAD', '/live-active', t))
+        self.assertTrue(P.match('GET', '/assets/i18n-es.js', t))
+        self.assertFalse(P.match('GET', '/assets/app.js', t))
+        self.assertFalse(P.match('GET', '/live/abc', t))
+        self.assertFalse(P.match('DELETE', '/live-active', t))
+        self.assertFalse(P.match('GET', '/live-active/', t))
+        self.assertFalse(P.match('GET', '/media/x/y', t))
+        self.assertFalse(P.match('GET', '/phone/status', t))
 
     def test_loopback_detection(self):
         import phone as P
