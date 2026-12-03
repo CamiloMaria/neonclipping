@@ -219,7 +219,7 @@
   };
 
 
-  // ---- live clipping: clip length, hook source, captions switch, chat-hype meter, phone access box
+  // ---- live clipping: clip length, hook source, captions switch, phone access box (the chat-hype meter lives in the live card)
   const liveBox = $('live-box');
   if (liveBox && !$('lv-len')) {
     const opts = document.createElement('div');
@@ -231,10 +231,6 @@
       '<label class="check"><input id="lv-caps" type="checkbox" checked> Captions on live clips (off = faster)</label>';
     liveBox.parentNode.insertBefore(opts, liveBox);
     $('lv-hook').addEventListener('change', () => { $('lv-hook-wrap').hidden = $('lv-hook').value !== 'custom'; });
-    const hype = document.createElement('div');
-    hype.className = 'hype';
-    hype.innerHTML = '<div class="hype-top"><b>🔥 Chat hype</b><span id="lv-hype-label" class="muted">waiting…</span></div><div class="meter"><i id="lv-hype-bar"></i></div><small class="muted" id="lv-hype-info"></small>';
-    liveBox.insertBefore(hype, liveBox.firstChild);
     const phoneBox = document.createElement('div');
     phoneBox.className = 'import-note'; phoneBox.id = 'phone-box'; phoneBox.textContent = 'Phone access: checking…';
     liveBox.parentNode.insertBefore(phoneBox, opts.nextSibling);
@@ -243,16 +239,6 @@
       const len = Number($('lv-len').value), [before, after] = PRE[len];
         return { before, after, clip_every: Number($('lv-every').value), captions: $('lv-caps').checked, hook_mode: $('lv-hook').value, hook_text: $('lv-hook-text').value.trim() };
     };
-    setInterval(async () => {
-      if (typeof liveId === 'undefined' || !liveId || document.hidden) return;
-      try {
-        const s = await baseRequest('/live/' + liveId);
-        const h = s.hype || 0;
-        $('lv-hype-bar').style.width = h + '%'; $('lv-hype-label').textContent = h + '% · ' + (s.hype_label || '');
-        $('lv-hype-info').textContent = (s.msgs30 || 0) + ' comments in the last 30 s (usual ' + s.baseline + ' per 10 s)';
-        if (s.title) { const ti = document.createElement('span'); ti.dataset.i18n = 'off'; ti.textContent = ' · ' + s.title.slice(0, 60); $('lv-hype-info').append(ti); }
-      } catch (e) { /* the session ended or the app restarted */ }
-    }, 2000);
     async function loadPhone() {
       try {
         const p = await baseRequest('/phone/status');

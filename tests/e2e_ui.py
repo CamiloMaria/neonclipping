@@ -2,7 +2,7 @@
 
     uv run -q --with playwright python tests/e2e_ui.py --base http://127.0.0.1:8790 <check> [...]
 
-Checks: views, overflow, contrast, inventory, crawl, primaries, primaries-by-state, live-panel, sys-pill, i18n, appearance, errors.
+Checks: views, overflow, contrast, inventory, crawl, primaries, primaries-by-state, live-panel, live-card, sys-pill, i18n, appearance, errors.
 Each prints a JSON report and exits 1 when it fails. To add a check, write a
 function ``(args) -> (ok, report)`` and register it in CHECKS.
 """
@@ -14,7 +14,9 @@ import os
 import re
 import sys
 import tempfile
+from urllib.parse import urlparse
 
+from playwright.sync_api import Error as PlaywrightError
 from playwright.sync_api import TimeoutError as PlaywrightTimeout
 from playwright.sync_api import sync_playwright
 
@@ -35,8 +37,8 @@ ALLOW_WORDS = ("Pegao", "PEGAO STUDIO", "YouTube", "TikTok", "Twitch", "Kick", "
                "NVIDIA", "Instagram", "Reels", "Shorts", "Whisper", "Gemini", "OpenAI", "Claude", "Groq", "AI", "xAI", "Grok",
                "Anthropic", "OpenRouter", "LM Studio", "Ollama", "Gemma4", "Pexels", "GitHub", "Discord", "Zapier", "Whop",
                "Clipster", "Content Rewards", "100x Clipping", "Google", "build.nvidia.com", "Error", "Audio", "Clip", "GTA", "UGC", "Gaming", "Chrome", "Edge", "Firefox", "Brave", "Opera", "Vivaldi",
-               # caption styles keep their names; Viral, Editor and Clips are written the same in Spanish
-               "GTA Neon", "Hormozi", "MrBeast", "Karaoke", "Viral", "Editor", "Clips", "clips", "4K", "fps", "auto")
+               # caption styles keep their names; Viral, Editor, Clips and Chat are written the same in Spanish
+               "GTA Neon", "Hormozi", "MrBeast", "Karaoke", "Viral", "Editor", "Clips", "clips", "4K", "fps", "auto", "Chat")
 # Numbers with a unit, and a token with no space that is a path, address or model id, are not words either.
 UNIT = r"\d+(?:\.\d+)?\s?(?:s|ms|min|h|k|MB|GB|px|%)(?![A-Za-z])"
 CODE_TOKEN = r"^(?:\S*[A-Za-z0-9][./:@_=\\][A-Za-z0-9\\]\S*|@\S+|\S*\d\S*)$"
@@ -275,6 +277,7 @@ def states(page):
                     page.wait_for_timeout(250)
                     yield "view:editor/video/errors"
                     page.evaluate(JS_ERRORS_CLEAR)
+            yield from live_card_states(page)
         yield from advanced_states(page, f"view:{view}")
     editor = page.locator(CLIP_EDITOR_NAV)
     if editor.count() and editor.is_visible():
@@ -317,6 +320,115 @@ JS_ERRORS_CLEAR = r"""() => {
 THEME_MISMATCH = []  # states whose applied theme differs from the requested one
 
 
+# --- a fake live session: the page talks to it through routes, so every phase of the live card can be walked ------------------
+LIVE_BASE = {"id": "lw", "status": "recording", "stage": "Recording and watching chat", "platform": "youtube", "target": "Dxi1CRQMQZo",
+             "clips": [], "chat_now": 4, "chat_unique": 3, "hist_n": 8, "msgs30": 12, "hype": 35, "hype_label": "building momentum",
+             "title": "La Casa de Alofoke: noche de pleitos", "baseline": 3.0, "spikes": 1, "elapsed": 75, "chat": "connected (read-only)",
+             "pending": 0, "error": None, "reconnecting": False, "reconnects": 0}
+LIVE_CLIP = {"file": "x.mp4", "title": "Pleito en vivo", "hook": "esto se puso pegao", "why": "Chat spike: 14 msgs/10s vs 3 normal", "viral": 71,
+             "axes": {"chat": 80, "energy": 60, "words": 50, "ai": 70}, "at": 400, "start": 380, "end": 418}
+LIVE_FAILED = {"error": "Could not cut the clip from the recording: Invalid data found when processing input", "title": "Clip failed", "why": "You pressed Clip now"}
+# name -> (expected phase, state, polls). polls > 0: the elapsed time advances 10 s per request (a growing barcode), and the page is polled that many extra times.
+LIVE_CARD_STATES = {
+    "starting": ("starting", dict(LIVE_BASE, status="starting", stage="Starting the recorder", elapsed=0, chat="connecting", title=""), 0),
+    "starting-stuck": ("starting", dict(LIVE_BASE, status="starting", stage="Starting the recorder", elapsed=0, chat="connecting", title=""), 0),
+    "chat-connecting": ("chat-connecting", dict(LIVE_BASE, chat="connecting", elapsed=20, title=""), 0),
+    "warmup": ("warmup", dict(LIVE_BASE, elapsed=0), 2),
+    "recording": ("recording", dict(LIVE_BASE, elapsed=0, clips=[dict(LIVE_CLIP, start=30, end=50)]), 8),
+    "reconnecting": ("reconnecting", dict(LIVE_BASE, reconnecting=True, stage="Connection to the stream dropped. Reconnecting (2/5)", elapsed=0), 7),
+    "failed-clip": ("recording", dict(LIVE_BASE, elapsed=0, clips=[dict(LIVE_CLIP, start=30, end=50), LIVE_FAILED]), 8),
+    "stopped": ("stopped", dict(LIVE_BASE, status="stopped", stage="Stopped. Clips already made stay in My clips.", clips=[LIVE_CLIP]), 0),
+    "ended-with-pending": ("ended", dict(LIVE_BASE, status="ended", stage="The stream ended.", clips=[LIVE_CLIP], pending=2), 0),
+    "error": ("error", dict(LIVE_BASE, status="error", stage="Connection lost", clips=[LIVE_CLIP],
+                            error="Lost the connection to the stream and could not reconnect (it may have ended). [cli][info] Opening stream"), 0),
+}
+
+
+class LiveMock:
+    """The server side of one fake live session. `on` False: every request goes to the real server."""
+    ID = "lw"
+
+    def __init__(self):
+        self.on, self.calls = False, 0
+        self.state, self.series, self.active, self.extra = None, False, True, []
+
+    def use(self, state, series=False, active=True):
+        self.on, self.calls, self.state, self.series, self.active, self.extra = True, 0, dict(state), series, active, []
+
+    def off(self):
+        self.on = False
+
+    def body(self):
+        self.calls += 1
+        s = dict(self.state)
+        if self.series:
+            s["elapsed"] = 10 * self.calls
+            s["chat_now"] = 2 + (self.calls * 3) % 7  # never 0: every window has chat
+        s["clips"] = list(s["clips"]) + self.extra
+        s["pending"] = s["pending"] + sum(1 for c in self.extra if c.get("_cutting"))
+        return {k: v for k, v in s.items()}
+
+    def clip_now(self):
+        t = 10 * self.calls
+        self.extra.append(dict(LIVE_CLIP, title="Corte manual", why="You pressed Clip now", at=t, start=t - 30, end=t))
+
+    def stop(self):
+        self.state.update(status="stopped", stage="Stopped. Clips already made stay in My clips.")
+        self.active = False
+
+    def route(self, route):
+        path = urlparse(route.request.url).path
+        if not self.on:
+            return route.fallback()
+        if path == "/live-active":
+            return route.fulfill(json={"live": self.ID if self.active else None})
+        if path == "/live/start":
+            return route.fulfill(json={"live": self.ID})
+        if path == f"/live/{self.ID}":
+            return route.fulfill(json=self.body())
+        if path.endswith("/clip-now"):
+            self.clip_now()
+            return route.fulfill(json={"ok": True})
+        if path.endswith("/stop"):
+            self.stop()
+            return route.fulfill(json={"ok": True})
+        return route.fallback()
+
+    def attach(self, ctx):
+        ctx.route(re.compile(r"/live(-active|/start|/lw(/clip-now|/stop)?)$"), self.route)
+
+
+LIVE_MOCK = LiveMock()
+
+
+def open_live_state(page, name):
+    """Reload the page against the mocked session `name` (it re-attaches by itself) and bring the card to the phase it should show."""
+    phase, state, polls = LIVE_CARD_STATES[name]
+    LIVE_MOCK.use(state, series=polls > 0)
+    page.reload()
+    settle(page)
+    page.evaluate(JS_LIB)
+    page.wait_for_selector('#live-card:not([data-phase="idle"])', state="attached")
+    page.evaluate("clearInterval(liveTimer)")  # the test drives the polls from here on
+    for _ in range(polls):  # each poll adds a ten-second window to the barcode
+        page.evaluate("livePoll()")
+    if name == "starting-stuck":
+        page.evaluate("liveStartingSince = Date.now() - 95000; livePoll()")
+    page.wait_for_selector(f'#live-card[data-phase="{phase}"]', state="attached")
+    page.wait_for_timeout(300)
+
+
+def live_card_states(page):
+    """Walk the live card: one state per phase, so overflow, contrast and the translation crawl cover each."""
+    for name in LIVE_CARD_STATES:
+        open_live_state(page, name)
+        yield f"view:editor/live/{name}"
+    LIVE_MOCK.off()
+    page.reload()
+    settle(page)
+    page.evaluate(JS_LIB)
+
+
 def run(args, fn, themes, widths=WIDTHS, walk=True):
     """Call fn(page, state, theme, width) for each state; return the list of its results."""
     out = []
@@ -325,6 +437,7 @@ def run(args, fn, themes, widths=WIDTHS, walk=True):
         for theme in themes:
             for width in widths:
                 ctx = browser.new_context(viewport={"width": width, "height": 900 if width > 600 else 844})
+                LIVE_MOCK.attach(ctx)
                 page = ctx.new_page()
                 page.goto(f"{args.base}/?theme={theme}")
                 settle(page)
@@ -729,8 +842,7 @@ def check_appearance(args):
 
 
 # --- Create clips: one filled primary per state, and the live panel in the open ---------------------
-LIVE_RECORDING = {"status": "recording", "stage": "Recording", "elapsed": 75, "chat_now": 4, "baseline": 3, "chat_unique": 2,
-                  "chat": 120, "spikes": 1, "clips": [], "pending": 0}
+LIVE_RECORDING = dict(LIVE_BASE, stage="Recording", clips=[])
 
 
 def editor_page(browser, args, width=1440, readiness=None):
@@ -754,6 +866,11 @@ def check_primaries_by_state(args):
     def expect(page, state, want):
         page.wait_for_timeout(150)
         got = page.evaluate(JS_PRIMARIES)
+        for _ in range(8):  # a button changing role fades its background; wait for it to settle before judging
+            if got["count"] <= 1 and got["ids"] == want:
+                break
+            page.wait_for_timeout(150)
+            got = page.evaluate(JS_PRIMARIES)
         seen.append({"state": state, "ids": got["ids"]})
         if got["count"] > 1 or got["ids"] != want:
             failures.append({"state": state, "expected": want, "observed": got["ids"]})
@@ -1055,9 +1172,151 @@ def check_errors(args):
     return not failures, {"failures": failures}
 
 
+JS_LIVE_CARD = """() => { const q = id => document.getElementById(id), card = q('live-card'), o = el => window.I18n ? I18n.original(el) : el.textContent;
+  return { phase: card.dataset.phase, shown: __e2e.shown(card), chip: o(q('live-phase')).trim(), chipShown: q('live-phase').textContent.trim(),
+    line: o(q('live-stats')).trim(), lineShown: q('live-stats').textContent.trim(), bars: q('live-barcode').children.length,
+    cuts: q('live-barcode').querySelectorAll('i.cut').length, nowOff: q('live-now').disabled, stopOff: q('live-stop').disabled,
+    startOff: q('live-start').disabled, primary: [...document.querySelectorAll('#live-start, #live-now')].filter(b => b.classList.contains('primary')).map(b => b.id),
+    errors: q('live-error').querySelectorAll('.error-box').length, failedClips: q('live-grid').querySelectorAll('.mk .error-box').length,
+    clips: q('live-grid').children.length, cutting: q('lv-cutting').hidden ? '' : o(q('lv-cutting')).trim(),
+    dot: !!document.querySelector('#side-live .nav-live-dot'), boxShown: __e2e.shown(q('live-box')),
+    mode: [...document.querySelectorAll('#input-seg button')].filter(b => b.getAttribute('aria-pressed') === 'true').map(b => b.dataset.mode) }; }"""
+NOT_STARTED = dict(nowOff=True, stopOff=False, startOff=True, primary=[])
+CAN_CUT = dict(nowOff=False, stopOff=False, startOff=True, primary=["live-now"])
+OVER = dict(nowOff=True, stopOff=True, startOff=False, primary=["live-start"])
+LIVE_CARD_WANT = {
+    "starting": dict(chip="Starting", line="Starting the recorder…", bars=0, **NOT_STARTED),
+    "starting-stuck": dict(chip="Starting", **NOT_STARTED),
+    "chat-connecting": dict(chip="Recording", line="Recording. Connecting to the chat…", **CAN_CUT),
+    "warmup": dict(chip="Recording", **CAN_CUT),
+    "recording": dict(chip="Recording", line="Watching the chat for spikes.", cuts=1, clips=1, errors=0, **CAN_CUT),
+    "reconnecting": dict(chip="Reconnecting", line="Connection to the stream dropped. Reconnecting (2/5)", **CAN_CUT),
+    "failed-clip": dict(chip="Recording", line="Watching the chat for spikes.", cuts=1, clips=2, failedClips=1, errors=0, **CAN_CUT),
+    "stopped": dict(chip="Stopped", clips=1, **OVER),
+    "ended-with-pending": dict(chip="Ended", line="The stream ended.", cutting="Cutting 2…", **dict(OVER, stopOff=True)),
+    "error": dict(chip="Error", line="", errors=1, clips=1, **OVER),
+}
+
+
+def check_live_card(args):
+    """The live card shows the phase the session is in, re-attaches after a reload, and keeps polling while clips are still being cut."""
+    failures = []
+
+    def diff(step, got, want):
+        bad = {k: [want[k], got[k]] for k in want if got[k] != want[k]}
+        if bad:
+            failures.append({"step": step, "expected_vs_observed": bad})
+
+    def snap(page):
+        page.evaluate(JS_LIB)  # idempotent
+        return page.evaluate(JS_LIVE_CARD)
+
+    def live_ctx(browser, mode=None, width=1440):
+        ctx = browser.new_context(viewport={"width": width, "height": 900 if width > 600 else 844})
+        ctx.add_init_script("localStorage.setItem('nc_auto_update','0');" + (f"localStorage.setItem('pegao-input','{mode}');" if mode else ""))
+        LIVE_MOCK.attach(ctx)
+        page = ctx.new_page()
+        page.set_default_timeout(8000)
+        return ctx, page
+
+    try:
+        with sync_playwright() as p:
+            browser = p.chromium.launch(executable_path=args.chromium or chromium_path(), headless=True)
+            ctx, page = live_ctx(browser)
+            LIVE_MOCK.off()
+            page.goto(f"{args.base}/?theme=dark")
+            settle(page)
+            page.evaluate(JS_LIB)
+            idle = snap(page)
+            diff("no session: the card stays out of the way", idle, dict(phase="idle", shown=False, boxShown=False, dot=False))
+            for name, want in LIVE_CARD_WANT.items():
+                open_live_state(page, name)
+                got = snap(page)
+                diff(name, got, dict(phase=LIVE_CARD_STATES[name][0], shown=True, **want))
+                if name == "starting-stuck" and not got["line"].startswith("Could not connect to the stream"):
+                    failures.append({"step": name, "problem": "no 'could not connect' message after 90 s", "line": got["line"]})
+                if name == "warmup" and not re.fullmatch(r"Learning the usual chat speed \([3-4]/6\)", got["line"]):
+                    failures.append({"step": name, "problem": "unexpected warm-up message", "line": got["line"]})
+                if name == "warmup" and not 3 <= got["bars"] <= 4:
+                    failures.append({"step": name, "problem": "barcode bars", "bars": got["bars"]})
+                if name in ("recording", "failed-clip") and got["bars"] < 9:
+                    failures.append({"step": name, "problem": "barcode bars", "bars": got["bars"]})
+                if name == "reconnecting" and got["lineShown"] != "Se cortó la conexión con el directo. Reconectando (2/5)":
+                    failures.append({"step": name, "problem": "the server sentence is not translated", "shown": got["lineShown"]})
+                if name == "recording" and got["chipShown"] != "Grabando":
+                    failures.append({"step": name, "problem": "chip not in Spanish", "shown": got["chipShown"]})
+            # a reload re-attaches to the running session, in live mode, with the sidebar dot on
+            ctx.close()
+            ctx, page = live_ctx(browser, mode="video")
+            LIVE_MOCK.use(LIVE_CARD_STATES["recording"][1], series=True)
+            page.goto(f"{args.base}/?theme=dark")
+            settle(page)
+            page.evaluate(JS_LIB)
+            wait_until(page, "document.getElementById('live-card').dataset.phase !== 'idle'")
+            diff("reload re-attaches", snap(page), dict(boxShown=True, dot=True, mode=["live"], startOff=True))
+            # Clip now adds a clip and its cut mark; Stop shows the summary and clears the dot
+            page.evaluate("clearInterval(liveTimer)")
+            for _ in range(8):
+                page.evaluate("livePoll()")
+            before = snap(page)
+            page.click("#live-now")
+            page.evaluate("livePoll()")
+            after = snap(page)
+            if (after["clips"], after["cuts"]) != (before["clips"] + 1, before["cuts"] + 1):
+                failures.append({"step": "Clip now", "problem": "no new clip or cut mark", "before": [before["clips"], before["cuts"]], "after": [after["clips"], after["cuts"]]})
+            page.click("#live-stop")
+            wait_until(page, "document.getElementById('live-card').dataset.phase === 'stopped'")
+            wait_until(page, "!document.querySelector('#side-live .nav-live-dot')")
+            diff("Stop", snap(page), dict(phase="stopped", dot=False, **OVER))
+            # nothing running: a reload leaves the card hidden and the mode as it was
+            ctx.close()
+            ctx, page = live_ctx(browser, mode="video")
+            LIVE_MOCK.use(LIVE_CARD_STATES["recording"][1], active=False)
+            page.goto(f"{args.base}/?theme=dark")
+            settle(page)
+            page.wait_for_timeout(600)
+            diff("no active session", snap(page), dict(phase="idle", boxShown=False, dot=False, mode=["video"]))
+            ctx.close()
+            # the page keeps asking while clips are still being cut, and stops when nothing is left
+            for name, polling in (("ended-with-pending", True), ("stopped", False)):
+                ctx, page = live_ctx(browser)
+                LIVE_MOCK.use(LIVE_CARD_STATES[name][1])
+                page.goto(f"{args.base}/?theme=dark")
+                settle(page)
+                wait_until(page, f"document.getElementById('live-card').dataset.phase === '{LIVE_CARD_STATES[name][0]}'")
+                page.wait_for_timeout(300)
+                calls = LIVE_MOCK.calls
+                page.wait_for_timeout(4500)
+                if (LIVE_MOCK.calls > calls) != polling:
+                    failures.append({"step": f"polling after {name}", "expected_polling": polling, "calls_before_after": [calls, LIVE_MOCK.calls]})
+                if name == "ended-with-pending" and snap(page)["cutting"] != "Cutting 2…":
+                    failures.append({"step": name, "problem": "pending clips not shown while polling"})
+                ctx.close()
+            # an error box is shown once: a poll does not bring back one the person closed
+            ctx, page = live_ctx(browser)
+            LIVE_MOCK.use(dict(LIVE_CARD_STATES["recording"][1], status="recording", pending=1, clips=[]))
+            page.goto(f"{args.base}/?theme=dark")
+            settle(page)
+            wait_until(page, "document.getElementById('live-card').dataset.phase !== 'idle'")
+            LIVE_MOCK.state.update(status="error", error="Disk full", stage="Disk almost full")
+            wait_until(page, "document.querySelectorAll('#live-error .error-box').length === 1")
+            page.click("#live-error .error-close")
+            page.wait_for_timeout(4500)
+            left = snap(page)["errors"]
+            if left != 0:
+                failures.append({"step": "closed error", "problem": "the box came back after being closed", "boxes": left})
+            ctx.close()
+            browser.close()
+    except PlaywrightError as e:  # a missing element or a timeout is a failed step, not a crash
+        failures.append({"step": "browser", "problem": str(e).splitlines()[0]})
+    finally:
+        LIVE_MOCK.off()
+    return not failures, {"failures": failures}
+
+
 CHECKS = {"views": check_views, "overflow": check_overflow, "contrast": check_contrast,
           "inventory": check_inventory, "crawl": check_crawl, "primaries": check_primaries, "primaries-by-state": check_primaries_by_state,
-          "live-panel": check_live_panel, "sys-pill": check_sys_pill, "i18n": check_i18n,
+          "live-panel": check_live_panel, "live-card": check_live_card, "sys-pill": check_sys_pill, "i18n": check_i18n,
           "appearance": check_appearance, "errors": check_errors}
 
 

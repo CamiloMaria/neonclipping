@@ -85,6 +85,7 @@ __pycache__/
 
 !brand.js
 !ui-state.js
+!livechart.js
 !tests/js/
 !tests/js/*.js
 !i18n.js
