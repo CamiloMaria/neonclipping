@@ -22,12 +22,14 @@ OFFLINE_YT = 'ERROR: [youtube:tab] @x: The channel is not currently live'
 OFFLINE_TWITCH = {'error': 'No playable streams found on this URL: https://twitch.tv/zzzqqq_nobody_9'}
 
 
-def youtube_raises(message):
+def youtube_raises(failure):
     import yt_dlp
+    if isinstance(failure, str):
+        failure = yt_dlp.utils.DownloadError(failure)
     ydl = Mock()
     ydl.__enter__ = Mock(return_value=ydl)
     ydl.__exit__ = Mock(return_value=False)
-    ydl.extract_info = Mock(side_effect=yt_dlp.utils.DownloadError(message))
+    ydl.extract_info = Mock(side_effect=failure)
     return patch('ytdl.yt_dlp.YoutubeDL', return_value=ydl)
 
 
@@ -71,7 +73,7 @@ class CreatorsLive(unittest.TestCase):
         return self.pc.get('/creators').json()['creators'][0]
 
     def add(self, **body):
-        with patch.object(creators, 'live_target', return_value=None):
+        with patch.object(creators, 'live_target', return_value=None), patch.object(creators, 'threading', Mock()):
             return self.pc.post('/creators', json={'url': 'https://twitch.tv/sample', 'auto': False, **body})
 
     def test_creator_options_survive_a_save(self):
@@ -108,8 +110,22 @@ class CreatorsLive(unittest.TestCase):
         self.seed()
         with youtube_raises('Sign in to confirm you’re not a bot'):
             self.assertFalse(self.pc.post('/creators/c1/check').json()['live'])
-        self.assertTrue(self.row()['check_error'].startswith(ytdl.GUIDE[:40]))
         self.assertIsNotNone(self.row()['checked'])
+        self.assertIsNotNone(self.row()['check_error'])
+        self.assertTrue(self.row()['check_error'].startswith(ytdl.GUIDE[:40]))
+
+    def test_failure_without_a_message_is_still_reported(self):
+        self.seed()
+        with youtube_raises(TimeoutError()):
+            self.assertFalse(self.pc.post('/creators/c1/check').json()['live'])
+        self.assertIsNotNone(self.row()['check_error'])
+        self.assertIn('TimeoutError', self.row()['check_error'])
+
+    def test_failed_check_with_empty_text_is_not_taken_for_success(self):
+        self.seed()
+        with patch.object(creators, 'live_target', side_effect=creators.CheckFailed('')):
+            self.assertFalse(self.pc.post('/creators/c1/check').json()['live'])
+        self.assertIsNotNone(self.row()['check_error'])
 
     def test_twitch_offline_is_not_an_error(self):
         self.seed('twitch')

@@ -64,9 +64,9 @@ def live_target(creator):
         except subprocess.TimeoutExpired as e:
             raise CheckFailed('Twitch check timed out after %s s.' % e.timeout) from e
         except (ValueError, OSError) as e:
-            raise CheckFailed('Twitch check failed: %s' % e) from e
+            raise CheckFailed('Twitch check failed: %s' % (str(e) or type(e).__name__)) from e
         if not isinstance(body, dict):
-            raise CheckFailed('Twitch check printed no readable answer (exit %s).' % r.returncode)
+            raise CheckFailed('Twitch check printed no readable answer (exit %s): %s' % (r.returncode, (r.stderr or '').strip()[-80:]))
         if body.get('error') and NO_STREAMS not in str(body['error']):
             raise CheckFailed(str(body['error']))
         return ('twitch', creator['ref'], creator['url']) if body.get('streams') else None
@@ -78,7 +78,7 @@ def live_target(creator):
     except Exception as e:
         if OFFLINE.search(str(e)):
             return None
-        raise CheckFailed(str(e)) from e
+        raise CheckFailed(str(e) or type(e).__name__) from e
     if info and info.get('is_live') and re.fullmatch(r'[A-Za-z0-9_-]{11}', str(info.get('id', ''))):
         return ('youtube', info['id'], 'https://www.youtube.com/watch?v=' + info['id'])
     return None
@@ -196,7 +196,7 @@ def attach(app, data, live, start_live):
                 return False
             rt = runtime.setdefault(cid, {})
             rt['checked'] = time.time()
-            if failed:
+            if failed is not None:
                 rt['check_error'] = failed    # rt['live'] stays as it was: a failed check says nothing about the stream
                 return False
             rt.pop('check_error', None)
@@ -207,6 +207,7 @@ def attach(app, data, live, start_live):
                     and time.time() >= rt.get('wait_until', 0) and not anything_running():
                 try:
                     rt['session'] = start_live(target, current.get('opts') or {}, cid)
+                    rt.pop('error', None)
                 except Exception as e:
                     rt['error'] = str(e)[:160]
                     rt['wait_until'] = time.time() + 60
