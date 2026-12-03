@@ -41,7 +41,12 @@ def allowed(path):
 def host_allowed(host_header, lan):
     """True when the Host header names this PC. The port is ignored: the name is what defeats DNS rebinding."""
     host = (host_header or '').strip().lower()
-    host = host[1:].split(']')[0] if host.startswith('[') else host.rsplit(':', 1)[0] if host.count(':') == 1 else host
+    if host.startswith('['):
+        host, _, rest = host[1:].partition(']')
+        if rest and not (rest.startswith(':') and rest[1:].isdigit()):
+            return False
+    elif host.count(':') == 1:
+        host = host.split(':')[0]
     return host in LOCAL or (lan and host in lan_ips())
 
 

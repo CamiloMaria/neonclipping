@@ -61,8 +61,9 @@ class HostOrigin(unittest.TestCase):
                          ('/update/apply', {}),
                          ('/library/delete', {'json': {'ids': []}}),
                          ('/upload-asset?kind=logo', {'files': {'file': ('a.png', b'x', 'image/png')}})):
-            r = self.pc.post(path, headers=EVIL, **kw)
-            self.assertEqual(r.status_code, 403, path)
+            with self.subTest(path=path):
+                r = self.pc.post(path, headers=EVIL, **kw)
+                self.assertEqual(r.status_code, 403)
 
     def test_null_origin_is_refused(self):
         self.assertEqual(self.pc.post('/phone/newpin', headers={'Origin': 'null'}).status_code, 403)
@@ -87,6 +88,7 @@ class Helpers(unittest.TestCase):
         self.assertTrue(P.host_allowed('[::1]:8770', False))
         self.assertFalse(P.host_allowed('127.0.0.1.evil.example', False))
         self.assertFalse(P.host_allowed('', False))
+        self.assertFalse(P.host_allowed('[::1]evil.example', False))
 
     def test_origin_ok(self):
         import phone as P

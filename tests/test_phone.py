@@ -112,6 +112,12 @@ class PhoneOff(unittest.TestCase):
             phone = TestClient(A.app, client=('192.168.1.50', 40000), base_url=WIFI)
             for p in ('/m', '/library', '/live-active'):
                 self.assertEqual(phone.get(p).status_code, 403, p)
+            # a remote client naming this PC as Host passes the Host check, so only the phone-off check stops it
+            remote = TestClient(A.app, client=('192.168.1.50', 40001), base_url=PC)
+            for p in ('/m', '/library', '/live-active'):
+                r = remote.get(p)
+                self.assertEqual(r.status_code, 403, p)
+                self.assertEqual(r.json()['detail'], 'Phone access is off on this computer.', p)
             self.assertFalse(TestClient(A.app, client=('127.0.0.1', 1), base_url=PC).get('/phone/status').json()['enabled'])
             os.environ.pop('NEONCLIPPING_DATA_DIR', None)
 
