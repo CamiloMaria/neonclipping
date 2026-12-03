@@ -313,7 +313,7 @@ async function livePoll(){if(!liveId)return;try{const s=await request('/live/'+l
  s.clips.forEach((c,i)=>{if(liveShown.has(i))return;liveShown.add(i);$('live-grid').prepend(liveCard(c));});
  if(['stopped','ended','error'].includes(s.status)){$('live-start').disabled=false;if(!s.pending)liveFollow();}}catch(e){$('live-stats').textContent=e.message;if(++liveFails>=3||/Live session not found/.test(e.message)){$('live-start').disabled=false;liveFollow();}}}
 // After the session ends or the poll gives up, wait for the next session (the app restarted, or a creator went live) and attach to it.
-function liveFollow(){clearInterval(liveTimer);liveTimer=setInterval(async()=>{try{const r=await request('/live-active');if(r.live&&r.live!==liveId)attachLive(r.live);else if(r.live){liveFails=0;clearInterval(liveTimer);liveTimer=setInterval(livePoll,2000);livePoll();}}catch(e){}},10000);}
+function liveFollow(){clearInterval(liveTimer);liveTimer=setInterval(async()=>{try{const r=await request('/live-active');if(r.live&&r.live!==liveId)attachLive(r.live);else if(r.live){liveFails=0;$('live-start').disabled=true;clearInterval(liveTimer);liveTimer=setInterval(livePoll,2000);livePoll();}}catch(e){}},10000);}
 $('live-start').onclick=async()=>{const url=$('live-url').value.trim();if(!url){$('live-stats').textContent='Paste a Twitch or YouTube Live link first.';$('live-box').hidden=false;return;}
  $('live-start').disabled=true;$('live-box').hidden=false;$('live-grid').replaceChildren();liveShown.clear();$('live-stats').textContent='Starting the recorder…';
  try{const r=await request('/live/start',{url,layout:makeLayout(),aspect:$('aspect').value,resolution:Number($('resolution').value),fps:Number($('fps').value),cam:rect.cam,game:rect.game,top:Number($('top').value)/100,caption_style:style});liveId=r.live;clearInterval(liveTimer);liveTimer=setInterval(livePoll,2000);livePoll();}
@@ -322,12 +322,12 @@ $('live-now').onclick=async()=>{if(!liveId)return;const secs=window.__liveOpts?(
 $('live-stop').onclick=async()=>{if(!liveId)return;try{await request('/live/'+liveId+'/stop',{});}catch(e){}livePoll();};
 
 // Re-attach to a live session that is already running (after a page reload) so Stop always works.
-(async()=>{try{const r=await request('/live-active');if(r.live){liveId=r.live;$('live-box').hidden=false;$('live-start').disabled=true;liveTimer=setInterval(livePoll,2000);livePoll();}}catch(e){}})();
+(async()=>{try{const r=await request('/live-active');if(r.live)attachLive(r.live);}catch(e){}})();
 
 // ---- Creators: a list of streamers that NeonClipping watches and clips automatically when they go live.
 const creatorOpts=()=>({cam_auto:$('cam-auto')?.checked??!rectEdited,layout:makeLayout(),aspect:$('aspect').value,resolution:Number($('resolution').value),fps:Number($('fps').value),cam:rect.cam,game:rect.game,top:Number($('top').value)/100,caption_style:style,...(({before,after,captions,hook_mode,hook_text})=>({before,after,captions,hook_mode,hook_text}))(window.__liveOpts?.()||{})});
 let creatorSig='';const creatorFeedOpen=new Set();
-function attachLive(id){if(liveId===id)return;liveId=id;liveShown.clear();$('live-grid').replaceChildren();$('live-box').hidden=false;$('live-start').disabled=true;clearInterval(liveTimer);liveTimer=setInterval(livePoll,2000);livePoll();}
+function attachLive(id){if(liveId===id)return;liveId=id;liveFails=0;liveShown.clear();$('live-grid').replaceChildren();$('live-box').hidden=false;$('live-start').disabled=true;clearInterval(liveTimer);liveTimer=setInterval(livePoll,2000);livePoll();}
 function agoText(t){if(!t)return 'never';const m=Math.round((Date.now()/1000-t)/60);return m<1?'just now':m<60?m+' min ago':Math.round(m/60)+' h ago';}
 function miniCard(clip){const d=document.createElement('div');d.className='mk';d.dataset.file=clip.id;
  const v=document.createElement('video');v.src='/media/'+clip.id;v.controls=true;lazyVideo(v);

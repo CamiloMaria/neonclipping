@@ -102,7 +102,7 @@ function addClip(c){
   if(navigator.share){const sb=document.createElement('a');sb.href='#';sb.textContent='Share';sb.style.background='#2b2140';sb.style.color='#fff';sb.onclick=async e=>{e.preventDefault();try{const blob=await (await fetch('/media/'+c.file)).blob();await navigator.share({files:[new File([blob],'clip.mp4',{type:'video/mp4'})],title:c.title||'Clip'});}catch(x){}};d.append(sb);}
   $('clips').prepend(d);$('count').textContent=shown.size+' this session';
 }
-function attach(id){liveId=id;shown=new Set();$('clips').replaceChildren();$('none').classList.remove('hide');clearInterval(timer);timer=setInterval(poll,2000);poll();}
+function attach(id){liveId=id;fails=0;shown=new Set();$('clips').replaceChildren();$('none').classList.remove('hide');clearInterval(timer);timer=setInterval(poll,2000);poll();}
 $('start').onclick=async()=>{
   $('live-err').textContent='';const url=$('url').value.trim();if(!url){$('live-err').textContent='Paste the live link first.';return;}
   const [before,after]=PRE[length];
@@ -111,6 +111,6 @@ $('start').onclick=async()=>{
 };
 $('stop').onclick=async()=>{if(!liveId)return;try{await api('/live/'+liveId+'/stop',{});}catch(e){}poll();};
 $('now').onclick=async()=>{if(!liveId)return;try{await api('/live/'+liveId+'/clip-now',{seconds:length||30});$('live-stats').textContent='Cutting the last '+(length||30)+' s…';}catch(e){$('live-err').textContent=e.message;}};
-async function boot(){try{const a=await api('/live-active');if(a.live)attach(a.live);}catch(e){}}
+async function boot(){try{const a=await api('/live-active');if(a.live)attach(a.live);else follow();}catch(e){}}
 (async()=>{try{const a=await api('/live-active');show(true);if(a.live)attach(a.live);else follow();}catch(e){show(false);}})();
 </script></body></html>
