@@ -11,6 +11,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 ROOT = Path(__file__).resolve().parent.parent
 CSS_FILES = ('pegao.css', 'style.css', 'composer.css', 'right-bar.css', 'editor.css', 'modes.css', 'campaigns.css', 'youtube-feed.css')
 LIGHT_SURFACES = ('#FFFFFF', '#F6F3EF')
+# Tokens that are only ever text on --media (dark in both themes): checked against it instead of the light surfaces.
+ON_MEDIA_TOKENS = {'--text-on-media': '#0E0C0B'}
 
 
 def luminance(hex_color):
@@ -74,7 +76,9 @@ class PegaoAssets(unittest.TestCase):
         ok = self.pc.get('/fonts/Inter-Regular.woff2')
         self.assertEqual(ok.status_code, 200)
         self.assertEqual(ok.headers['content-type'], 'font/woff2')
-        for bad in ('x.css', 'missing.woff2', '..%2Fapp.py', 'a.b.woff2'):
+        # OFL-Inter.txt exists in fonts/: only the name guard keeps it from being served
+        self.assertTrue((ROOT / 'fonts' / 'OFL-Inter.txt').is_file())
+        for bad in ('x.css', 'missing.woff2', '..%2Fapp.py', 'a.b.woff2', 'OFL-Inter.txt'):
             self.assertEqual(self.pc.get('/fonts/' + bad).status_code, 404, bad)
 
     def test_no_google_fonts(self):
@@ -104,6 +108,7 @@ class PegaoAssets(unittest.TestCase):
             for decl in re.finditer(r'(?<![\w-])color\s*:\s*([^;}]+)', css):
                 used.update(re.findall(r'var\((--[\w-]+)', decl.group(1)))
         self.assertIn('--brand-text', used)
+        self.assertIn('--text-on-media', used)
         failures = []
         for token in sorted(used):
             try:
@@ -114,10 +119,12 @@ class PegaoAssets(unittest.TestCase):
             if not re.fullmatch(r'#[0-9A-Fa-f]{6}', value):
                 failures.append(f'{token}: {value} is not a plain hex colour')
                 continue
-            for surface in LIGHT_SURFACES:
+            for surface in ((ON_MEDIA_TOKENS[token],) if token in ON_MEDIA_TOKENS else LIGHT_SURFACES):
                 if contrast(value, surface) < 4.5:
                     failures.append(f'{token} {value} on {surface}: {contrast(value, surface):.2f}')
         self.assertEqual(failures, [])
+        for token, surface in ON_MEDIA_TOKENS.items():
+            self.assertEqual(resolve('--media', tokens).upper(), surface, 'light --media must stay dark')
 
 
 if __name__ == '__main__':

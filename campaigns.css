@@ -36,7 +36,7 @@
 .campaign-featured-header p, .campaign-deal-note {
   margin:3px 0 0;
   color:var(--text-muted);
-  font-size:.8rem;
+  font-size:.82rem;
 }
 .campaign-deal-note { margin-top:10px; }
 .campaign-directory-title { margin:0 0 10px; padding-top:14px; border-top:1px solid var(--hairline); }
@@ -79,9 +79,9 @@
   letter-spacing:-.04em;
   font-variant-numeric:tabular-nums;
 }
-.campaign-money span { color:var(--text-muted); font-size:.78rem; }
+.campaign-money span { color:var(--text-muted); font-size:.82rem; }
 .campaign-deal h4 { margin:4px 0 0; font-size:.9rem; line-height:1.3; overflow-wrap:anywhere; }
-.campaign-deal p { color:var(--text-muted); font-size:.76rem; margin:0; }
+.campaign-deal p { color:var(--text-muted); font-size:.82rem; margin:0; }
 .campaign-deal-actions { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:6px; margin-top:4px; }
 .campaign-featured-action .campaign-join { white-space:nowrap; background:var(--brand); color:var(--brand-ink); }
 .campaign-featured-action .campaign-join:hover { filter:brightness(.94); }

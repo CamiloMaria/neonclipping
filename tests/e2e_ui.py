@@ -19,7 +19,9 @@ from playwright.sync_api import sync_playwright
 WIDTHS = (1440, 390)
 ALL_THEMES = ("dark", "light")
 # Dialogs opened from the sidebar; tabs are discovered inside whichever dialog is open.
-DIALOG_OPENERS = ("#side-settings", "#side-campaigns", "#report-side")
+DIALOG_OPENERS = ("#side-settings", "#side-campaigns", "#report-side", "#side-storage")
+# The clip editor is a view of its own: a sidebar button (not a [data-view]) that shows #clip-editor-view.
+CLIP_EDITOR_NAV = "#nav-clip-editor"
 TAB_SELECTOR = "dialog[open] .st-tabs [data-st]"
 # Advanced section of the editor: a toggle that reveals the tab bar (the first tab opens with it).
 ADV_TOGGLE = "#adv-toggle"
@@ -82,8 +84,14 @@ JS_CONTRAST = r"""
     const under = stops.length && below();
     return under && stops.flatMap(s => under.map(b => over(s, b)));
   };
-  const fail = [], skipped = [], seen = new Set(); let total = 0;
+  // Pictures of burned-in captions keep their own colours (they show what the subtitles look like), so they
+  // are not measured. Explicit selectors only; add one with its reason, never a blanket skip.
+  const DEPICTIONS = [
+    '.ed-style .demo',  // editor caption-style samples: inline colours per style, on the dark --media tile
+  ];
+  const fail = [], skipped = [], seen = new Set(); let total = 0, depictions = 0;
   for (const { el, s } of texts()) {
+    if (DEPICTIONS.some(sel => el.closest(sel))) { depictions++; continue; }
     total++;
     let opacity = 1;
     for (let e = el; e; e = e.parentElement) opacity *= parseFloat(getComputedStyle(e).opacity);
@@ -100,7 +108,7 @@ JS_CONTRAST = r"""
       fail.push({ el: hint(el), text: s.slice(0, 60), ratio: +worst.r.toFixed(2), fg: worst.fg.slice(0, 3).map(Math.round), bg: worst.bg.slice(0, 3).map(Math.round) });
     }
   }
-  return { total, unresolved: skipped.length, unresolved_elements: skipped, failures: fail };
+  return { total, depictions, unresolved: skipped.length, unresolved_elements: skipped, failures: fail };
 }
 """
 
@@ -234,6 +242,16 @@ def states(page):
         page.wait_for_timeout(400)
         yield f"view:{view}"
         yield from advanced_states(page, f"view:{view}")
+    editor = page.locator(CLIP_EDITOR_NAV)
+    if editor.count() and editor.is_visible():
+        editor.click()
+        page.wait_for_timeout(600)
+        first = page.locator(".ed-clip").first
+        if first.count():  # open a clip so the timeline, preview and tool panes render
+            first.click()
+            page.wait_for_timeout(1500)
+        yield "view:clip-editor"
+        yield from click_tabs(page, ".ed-tabs button", "view:clip-editor")
     if views:
         page.click(f'[data-view="{views[0]}"]')
     for opener in DIALOG_OPENERS:

@@ -77,8 +77,9 @@ body:has(:is(#youtube-view, #creators-view):not([hidden])) :is(main > header, ma
   left:9px;
   bottom:9px;
   padding:4px 7px;
-  color:#fff;
-  background:#B42318;
+  color:var(--live-fg);
+  background:var(--panel-bg);
+  border:1px solid var(--live-line);
   border-radius:5px;
   font-size:.75rem;
   font-weight:600;
