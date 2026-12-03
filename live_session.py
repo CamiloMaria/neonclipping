@@ -210,9 +210,10 @@ class LiveSession:
                         author = getattr(item, 'author', None)
                         self._note_chat(getattr(author, 'channelId', '') or getattr(author, 'name', ''),
                                         str(getattr(item, 'message', '') or ''))
-                    self._set(chat='connected (read-only)')
-                    delay = CHAT_BACKOFF
-                    time.sleep(0.5)
+                    if chat.is_alive():   # pytchat swallows a failed fetch inside get() and just stops being alive
+                        self._set(chat='connected (read-only)')
+                        delay = CHAT_BACKOFF
+                        time.sleep(0.5)
                 if not self.stop_ev.is_set():
                     chat.raise_for_status()   # pytchat keeps fetch errors and only raises them here
                     self._set(chat='ended')
@@ -222,7 +223,7 @@ class LiveSession:
                 with self.lock:
                     self.state['chat_error'] = type(e).__name__ + ': ' + str(e)[:120]
                     self.state['chat_errors'] += 1
-                    self.state['chat'] = 'reconnecting (' + type(e).__name__ + ')'
+                    self.state['chat'] = 'reconnecting (' + type(e).__name__ + ': ' + str(e)[:80] + ')'
             self.stop_ev.wait(delay)
             delay = min(CHAT_BACKOFF_MAX, delay * 2)
 

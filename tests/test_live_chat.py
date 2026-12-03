@@ -13,30 +13,34 @@ import live_session
 
 
 class FakeChat:
-    """Alive on the first is_alive() call of the whole run only; afterwards every call, on every object, is dead."""
+    """Like a real pytchat chat: alive when created, and a failed fetch inside get() stores the error,
+    stops being alive and returns an empty batch. raise_for_status() is the only place the error comes out."""
     def __init__(self, fake):
-        self.fake = fake
+        self.fake, self.alive, self.error = fake, True, None
 
     def is_alive(self):
-        self.fake.alive_calls += 1
-        return self.fake.alive_calls == 1
+        return self.alive
 
     def get(self):
+        if self.fake.raises is not None:
+            self.error, self.alive = self.fake.raises, False
+            return types.SimpleNamespace(sync_items=lambda: [])
         return types.SimpleNamespace(sync_items=lambda: list(self.fake.items))
 
     def raise_for_status(self):
-        raise self.fake.raises
+        if self.error is not None:
+            raise self.error
 
 
 class FakePytchat:
-    """Stands in for the pytchat package while a test runs; `raises` is the error the chat object stored."""
+    """Stands in for the pytchat package while a test runs; `raises` is the error every fetch fails with (None: no failure)."""
     def __init__(self, make_error):
         self.module = types.ModuleType('pytchat')
         self.module.exceptions = types.ModuleType('pytchat.exceptions')
         self.module.exceptions.ChatDataFinished = type('ChatDataFinished', (Exception,), {})
         self.module.exceptions.NoContents = type('NoContents', (Exception,), {})
         self.module.create = self.create
-        self.raises, self.items, self.creates, self.alive_calls = make_error(self.module.exceptions), [], 0, 0
+        self.raises, self.items, self.creates = make_error(self.module.exceptions), [], 0
 
     def create(self, **kw):
         self.creates += 1
@@ -52,47 +56,64 @@ class YoutubeChat(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, self.tmp, True)
-        patch = mock.patch.object(live_session, 'CHAT_BACKOFF', 0.2, create=True)
-        patch.start()
-        self.addCleanup(patch.stop)
+        self.patch(CHAT_BACKOFF=0.05, CHAT_BACKOFF_MAX=0.2)
 
-    def run_chat(self, make_error, secs=1.5):
-        """Runs the reader for `secs`, then stops it. -> (state, creates, seconds the thread took to end, still alive)."""
+    def patch(self, **consts):
+        for name, value in consts.items():
+            p = mock.patch.object(live_session, name, value)
+            p.start()
+            self.addCleanup(p.stop)
+
+    def run_chat(self, make_error, waits_wanted=1):
+        """Runs the reader until it has waited `waits_wanted` times, then stops it.
+        -> (timeouts passed to stop_ev.wait, state snapshot taken at each wait, seconds the thread took to end after the stop)."""
         fake = FakePytchat(make_error)
         fake.install(self)
         s = live_session.LiveSession(('youtube', 'abcdefghijk', 'https://www.youtube.com/watch?v=abcdefghijk'), Path(self.tmp), lambda *a: None)
+        waits, states, real_wait = [], [], s.stop_ev.wait
+
+        def wait(timeout=None):
+            with s.lock:
+                states.append(dict(s.state))
+            waits.append(timeout)
+            return real_wait(timeout)
+        s.stop_ev.wait = wait
         t = threading.Thread(target=s._youtube_chat, daemon=True)
         t.start()
-        time.sleep(secs)
-        with s.lock:
-            state = dict(s.state)
-        creates, stopped = fake.creates, time.time()
+        end = time.time() + 10
+        while len(waits) < waits_wanted and time.time() < end:
+            time.sleep(0.01)
+        stopped = time.time()
         s.stop_ev.set()
         t.join(5)
-        return state, creates, time.time() - stopped, t.is_alive()
+        self.assertFalse(t.is_alive())
+        return waits, states, time.time() - stopped
 
     def test_chat_error_is_shown(self):
-        state = self.run_chat(lambda exc: RuntimeError('HTTP 403 Forbidden'))[0]
-        self.assertIn('403', state['chat_error'])
-        self.assertGreaterEqual(state['chat_errors'], 1)
-        self.assertIn('reconnecting', state['chat'])
+        _, states, _ = self.run_chat(lambda exc: RuntimeError('HTTP 403 Forbidden'))
+        self.assertIn('403', states[0]['chat_error'])
+        self.assertGreaterEqual(states[0]['chat_errors'], 1)
+        self.assertIn('reconnecting', states[0]['chat'])
+        self.assertIn('403', states[0]['chat'])
 
-    def test_chat_backs_off(self):
-        creates = self.run_chat(lambda exc: RuntimeError('HTTP 403 Forbidden'))[1]
-        self.assertLessEqual(creates, 4)
+    def test_chat_backs_off_and_caps(self):
+        waits, _, _ = self.run_chat(lambda exc: RuntimeError('HTTP 403 Forbidden'), waits_wanted=5)
+        self.assertEqual(waits[:5], [0.05, 0.1, 0.2, 0.2, 0.2])
 
     def test_chat_stops_promptly(self):
-        _, _, took, alive = self.run_chat(lambda exc: RuntimeError('HTTP 403 Forbidden'))
-        self.assertFalse(alive)
-        self.assertLess(took, 1)
+        self.patch(CHAT_BACKOFF=30)
+        _, _, took = self.run_chat(lambda exc: RuntimeError('HTTP 403 Forbidden'))
+        self.assertLess(took, 0.3)
 
     def test_finished_chat_is_not_an_error(self):
         for name in ('ChatDataFinished', 'NoContents'):
             with self.subTest(name):
-                state = self.run_chat(lambda exc: getattr(exc, name)('done'), secs=1.0)[0]
-                self.assertEqual(state['chat_errors'], 0)
-                self.assertIsNone(state['chat_error'])
-                self.assertEqual(state['chat'], 'ended')
+                waits, states, _ = self.run_chat(lambda exc: getattr(exc, name)('done'), waits_wanted=3)
+                self.assertEqual(waits[:3], [0.05, 0.1, 0.2])
+                for state in states:
+                    self.assertEqual(state['chat_errors'], 0)
+                    self.assertIsNone(state['chat_error'])
+                    self.assertEqual(state['chat'], 'ended')
 
 
 if __name__ == '__main__':
