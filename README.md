@@ -17,7 +17,7 @@ Copia de [iamajmeena/neonclipping](https://github.com/iamajmeena/neonclipping) c
 
 ### Instalar en Windows
 
-1. Instala [Git](https://git-scm.com/download/win) y [Python 3.12](https://www.python.org/downloads/) (sirve de 3.10 a 3.13). En el instalador de Python marca **Add python.exe to PATH**.
+1. Instala [Git](https://git-scm.com/download/win) y [Python 3.12](https://www.python.org/downloads/release/python-3128/) (sirve de 3.10 a 3.13). En el instalador de Python marca **Add python.exe to PATH**. No uses el Python más nuevo (3.14, 3.15): todavía no hay `onnxruntime` para él y la instalación falla con `faster-whisper ... depends on onnxruntime<2 and >=1.14`. Puede quedarse instalado; `run.ps1` busca un Python compatible y, si la carpeta `.venv` se creó con uno que no sirve, la vuelve a crear.
 2. Abre PowerShell y ejecuta:
 
    ```powershell
