@@ -720,6 +720,16 @@ def prune_live(keep=3):
  done=[k for k,s_ in LIVE.items() if s_.state['status'] in ('stopped','ended','error') and not s_.state.get('pending',0)]
  for k in done[:max(0,len(done)-keep)]:LIVE.pop(k,None)
 
+def live_title(text,language):
+ title,hook,llm='Live clip','',None
+ try:
+  import smart
+  m=smart._model()
+  if m and len(text.split())>=4:
+   sc,t,h=smart._ask(m,text,language=language);title,hook,llm=t or title,h,sc/10
+ except Exception:pass
+ return title,hook,llm
+
 def live_render(sess,start,dur,why,chat_feature):
  """Cut the backdated window out of the growing recording, caption it, write a hook, export with the user's layout."""
  import learn,excite
@@ -732,7 +742,7 @@ def live_render(sess,start,dur,why,chat_feature):
   if r.returncode==0 and out.exists() and out.stat().st_size>10000:break
  else:raise RuntimeError('Could not cut the clip from the recording: '+r.stderr[-150:])
  real=_dur(out);lap('cut')
- lang=o.get('language') or None;want_caps=o.get('captions',True) is not False
+ lang=o['language'];want_caps=o.get('captions',True) is not False
  if want_caps:
   res=transcribe(out,0,real,DATA,lambda m:None,('hinglish' if lang=='hinglish' else lang))   # app default (large-v3-turbo): 'base' garbled Dominican Spanish
   words=res['words']
@@ -740,13 +750,7 @@ def live_render(sess,start,dur,why,chat_feature):
    words=[dict(w,text=to_hinglish(w['text'])) for w in words]
  else:words=[]
  text=' '.join(w['text'] for w in words);lap('captions')
- title,hook,llm='Live clip','',None
- try:
-  import smart
-  m=smart._model()
-  if m and len(text.split())>=4:
-   sc,t,h=smart._ask(m,text);title,hook,llm=t or title,h,sc/10
- except Exception:pass
+ title,hook,llm=live_title(text,lang)
  loud=None
  try:
   import numpy as np
@@ -760,7 +764,7 @@ def live_render(sess,start,dur,why,chat_feature):
  elif hm=='custom' and o.get('hook_text'):hook=str(o['hook_text'])[:70]
  feats={'chat':chat_feature,'words':excite.window_score(words,real),'llm':llm,'loud':loud}
  W=learn.load_weights(DATA);viral=min(99,round(100*learn.score(feats,W)))
- body={'id':name,'start':0,'end':real,'layout':o.get('layout','blur'),'captions':want_caps,'caption_style':o.get('caption_style',captions.DEFAULT_STYLE),'language':None,'hook':hook,
+ body={'id':name,'start':0,'end':real,'layout':o.get('layout','blur'),'captions':want_caps,'caption_style':o.get('caption_style',captions.DEFAULT_STYLE),'language':lang,'hook':hook,
        'aspect':o.get('aspect','vertical'),'resolution':o.get('resolution',1080),'fps':o.get('fps',0),'title':title,'post_caption':title,'cam':o['cam'],'game':o['game'],'top':o.get('top',.32),'words':words,'features':feats,'weights_used':W,'creator':o.get('creator')}
  for k in styling.KEYS+brands.KEYS+hooks.KEYS:
   if o.get(k) not in (None,''):body[k]=o[k]
@@ -778,10 +782,11 @@ def start_live(target,opts,creator=None,before=24,after=14):
  with LIVE_LOCK:
   if any(s_.state['status'] in ('starting','recording') for s_ in LIVE.values()):raise RuntimeError('A live session is already running. Stop it first.')
   clip_every=live_session.clip_interval(opts.get('clip_every',0))
+  language=live_session.live_language(opts.get('live_language') if creator is not None else opts.get('language'))
   sess=live_session.LiveSession(target,DATA,live_render,before,after)
   sess.creator=creator;sess.auto=bool(creator);sess.max_seconds=LIVE_AUTO_HOURS*3600 if creator else None
   sess.clip_every=clip_every
-  sess.opts={'layout':opts.get('layout','blur'),'caption_style':opts.get('caption_style',captions.DEFAULT_STYLE),'language':opts.get('language') or None,
+  sess.opts={'layout':opts.get('layout','blur'),'caption_style':opts.get('caption_style',captions.DEFAULT_STYLE),'language':language,
              'cam':opts.get('cam') or {'x':0,'y':0,'w':.25,'h':.3},'game':opts.get('game') or {'x':.25,'y':0,'w':.75,'h':1},
              'aspect':opts.get('aspect','vertical'),'resolution':opts.get('resolution',1080),'fps':opts.get('fps',0),'top':opts.get('top') if isinstance(opts.get('top'),(int,float)) else .32,'creator':creator,
              'captions':opts.get('captions',True) is not False,'hook_mode':opts.get('hook_mode') if opts.get('hook_mode') in ('ai','title','custom') else 'ai','hook_text':str(opts.get('hook_text') or '')[:70]}

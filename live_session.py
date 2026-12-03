@@ -66,6 +66,18 @@ def clip_interval(value):
     return value
 
 
+def live_language(value):
+    """Spanish unless chosen: None/'' is 'es', 'auto' is None (Whisper detects), else a listed code."""
+    import languages
+    if value in (None, ''):
+        return 'es'
+    if value == 'auto':
+        return None
+    if isinstance(value, str) and languages.valid(value):
+        return value
+    raise ValueError('Choose Auto or a language from the list.')
+
+
 def broad_spike(count, history, authors):
     return is_spike(count, history) and (authors == 0 or authors >= min(4, count))
 
