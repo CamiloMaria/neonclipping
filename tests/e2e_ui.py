@@ -21,8 +21,9 @@ ALL_THEMES = ("dark", "light")
 # Dialogs opened from the sidebar; tabs are discovered inside whichever dialog is open.
 DIALOG_OPENERS = ("#side-settings", "#side-campaigns", "#report-side")
 TAB_SELECTOR = "dialog[open] .st-tabs [data-st]"
-# Tabs of the Advanced section: same discovery, wherever it lives.
-ADV_TAB_SELECTOR = "[data-advanced-tab]"
+# Advanced section of the editor: a toggle that reveals the tab bar (the first tab opens with it).
+ADV_TOGGLE = "#adv-toggle"
+ADV_TAB_SELECTOR = "#adv .tabs [role=tab]"
 # Words that stay untranslated on purpose. Extend as the product grows.
 ALLOW_WORDS = ("Pegao", "YouTube", "TikTok", "Twitch", "Kick", "MP4", "SRT", "FFmpeg", "GPU", "NVIDIA",
                "Instagram", "Reels", "Shorts", "Whisper", "Gemini", "OpenAI", "Claude", "Groq", "AI")
@@ -48,9 +49,11 @@ JS_LIB = r"""
   const hint = e => e.tagName.toLowerCase() + (e.id ? '#' + e.id : '') + [...e.classList].slice(0, 2).map(c => '.' + c).join('');
   const shown = e => e.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true });
   const collapse = s => s.replace(/\s+/g, ' ').trim();
+  // An open modal hides everything behind it from the user, so checks look only inside it.
+  const root = () => document.querySelector('dialog[open]') || document.body;
   const SKIP = new Set(['SCRIPT', 'STYLE', 'NOSCRIPT', 'OPTION', 'TEXTAREA', 'TITLE']);
   const texts = () => {
-    const out = [], w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    const out = [], w = document.createTreeWalker(root(), NodeFilter.SHOW_TEXT);
     for (let n; (n = w.nextNode());) {
       const s = collapse(n.nodeValue), el = n.parentElement;
       if (!s || !el || SKIP.has(el.tagName) || !shown(el)) continue;
@@ -60,7 +63,7 @@ JS_LIB = r"""
     }
     return out;
   };
-  window.__e2e = { rgba, over, ratio, hint, shown, collapse, texts };
+  window.__e2e = { rgba, over, ratio, hint, shown, collapse, texts, root };
 })();
 """
 
@@ -68,30 +71,36 @@ JS_CONTRAST = r"""
 () => {
   const { rgba, over, ratio, hint, texts } = window.__e2e;
   const canvasBg = /dark/.test(getComputedStyle(document.documentElement).colorScheme) ? [18, 18, 18, 1] : [255, 255, 255, 1];
-  const fail = [], seen = new Set(); let total = 0, unresolved = 0;
+  // Opaque candidate backgrounds behind e: one per gradient stop, so the worst stop decides.
+  // null when an image (url) or an unparseable gradient is involved.
+  const base = e => {
+    if (!e) return [canvasBg];
+    const cs = getComputedStyle(e), c = rgba(cs.backgroundColor);
+    const below = () => { const b = base(e.parentElement); return b && (c[3] >= 1 ? [c] : c[3] > 0 ? b.map(x => over(c, x)) : b); };
+    if (cs.backgroundImage === 'none') return c[3] >= 1 ? [c] : below();
+    const stops = cs.backgroundImage.includes('url(') ? [] : (cs.backgroundImage.match(/rgba?\([^)]*\)/g) || []).map(rgba);
+    const under = stops.length && below();
+    return under && stops.flatMap(s => under.map(b => over(s, b)));
+  };
+  const fail = [], skipped = [], seen = new Set(); let total = 0;
   for (const { el, s } of texts()) {
     total++;
-    const layers = []; let blocked = false, opacity = 1;
-    for (let e = el; e; e = e.parentElement) {
-      const cs = getComputedStyle(e);
-      opacity *= parseFloat(cs.opacity);
-      if (cs.backgroundImage !== 'none') { blocked = true; break; }
-      const c = rgba(cs.backgroundColor);
-      if (c[3] > 0) { layers.push(c); if (c[3] >= 1) break; }
-    }
-    // shortcut: a gradient or image behind the text is not sampled, only counted
-    if (blocked) { unresolved++; continue; }
-    let bg = layers.length && layers[layers.length - 1][3] >= 1 ? layers.pop() : canvasBg;
-    while (layers.length) bg = over(layers.pop(), bg);
+    let opacity = 1;
+    for (let e = el; e; e = e.parentElement) opacity *= parseFloat(getComputedStyle(e).opacity);
+    const bgs = base(el);
+    if (!bgs) { if (skipped.length < 30) skipped.push({ el: hint(el), text: s.slice(0, 60) }); continue; }
     const fg0 = rgba(getComputedStyle(el).color);
-    const fg = over([fg0[0], fg0[1], fg0[2], fg0[3] * opacity], bg);
-    const r = ratio(fg, bg);
-    if (r < 4.5) {
+    let worst = null;
+    for (const bg of bgs) {
+      const fg = over([fg0[0], fg0[1], fg0[2], fg0[3] * opacity], bg), r = ratio(fg, bg);
+      if (!worst || r < worst.r) worst = { r, fg, bg };
+    }
+    if (worst.r < 4.5) {
       const key = hint(el) + '|' + s; if (seen.has(key)) continue; seen.add(key);
-      fail.push({ el: hint(el), text: s.slice(0, 60), ratio: +r.toFixed(2), fg: fg.slice(0, 3).map(Math.round), bg: bg.slice(0, 3).map(Math.round) });
+      fail.push({ el: hint(el), text: s.slice(0, 60), ratio: +worst.r.toFixed(2), fg: worst.fg.slice(0, 3).map(Math.round), bg: worst.bg.slice(0, 3).map(Math.round) });
     }
   }
-  return { total, unresolved, failures: fail };
+  return { total, unresolved: skipped.length, unresolved_elements: skipped, failures: fail };
 }
 """
 
@@ -103,7 +112,7 @@ JS_INVENTORY = r"""
 () => {
   const { collapse, shown, hint } = window.__e2e;
   const sel = 'button,a[href],input,select,textarea,summary,[role=button],[role=tab],[role=switch]';
-  return [...document.querySelectorAll(sel)].filter(shown).map(e => {
+  return [...window.__e2e.root().querySelectorAll(sel)].filter(shown).map(e => {
     let text = collapse(e.textContent || '');
     // Fall back to the rendered text when no translator is loaded yet.
     if (window.I18n && I18n.original) { try { text = collapse(I18n.original(e) || text); } catch (_) {} }
@@ -126,7 +135,7 @@ JS_OVERFLOW = r"""
 
 JS_CRAWL = r"""
 (allow) => {
-  const { texts, collapse, shown } = window.__e2e;
+  const { texts, collapse, shown, root } = window.__e2e;
   const words = new RegExp('\\b(' + allow.join('|') + ')\\b', 'g');
   const letters = s => /[A-Za-z]/.test(s.replace(words, '').replace(/\b\d+p?\b/g, ''));
   const has = !!(window.I18n && I18n.original), found = [];
@@ -134,10 +143,12 @@ JS_CRAWL = r"""
   for (const { el, s } of texts()) {
     if (el.closest('[data-i18n="off"]') || el.closest('input,textarea,video,canvas,[contenteditable]')) continue;
     if (!letters(s)) continue;
-    if (!has || orig(el).includes(s)) found.push({ kind: 'text', el: window.__e2e.hint(el), text: s.slice(0, 80) });
+    const o = orig(el);
+    // An element the translator never touched has no original: that is untranslated too.
+    if (!has || !o || o.includes(s)) found.push({ kind: 'text', el: window.__e2e.hint(el), text: s.slice(0, 80) });
   }
   for (const attr of ['placeholder', 'title', 'aria-label', 'alt']) {
-    for (const el of document.querySelectorAll('[' + attr + ']')) {
+    for (const el of root().querySelectorAll('[' + attr + ']')) {
       const s = collapse(el.getAttribute(attr));
       if (!s || !shown(el) || el.closest('[data-i18n="off"]') || !letters(s)) continue;
       if (!has || !el.hasAttribute('data-i18n-orig-' + attr)) found.push({ kind: attr, el: window.__e2e.hint(el), text: s.slice(0, 80) });
@@ -149,12 +160,12 @@ JS_CRAWL = r"""
 
 JS_PRIMARIES = r"""
 () => {
-  const { rgba, shown, hint } = window.__e2e;
-  const root = getComputedStyle(document.documentElement);
+  const { rgba, shown, hint, root } = window.__e2e;
+  const rootStyle = getComputedStyle(document.documentElement);
   // Before the brand token exists the current accent is --pink.
-  const token = root.getPropertyValue('--brand').trim() ? '--brand' : '--pink';
-  const want = rgba(root.getPropertyValue(token).trim()).map(Math.round).join();
-  const els = [...document.body.querySelectorAll('*')].filter(e => shown(e) && e.getBoundingClientRect().width > 0
+  const token = rootStyle.getPropertyValue('--brand').trim() ? '--brand' : '--pink';
+  const want = rgba(rootStyle.getPropertyValue(token).trim()).map(Math.round).join();
+  const els = [...root().querySelectorAll('*')].filter(e => shown(e) && e.getBoundingClientRect().width > 0
     && rgba(getComputedStyle(e).backgroundColor).map(Math.round).join() === want);
   return { token, count: els.length, elements: els.slice(0, 20).map(hint) };
 }
@@ -185,26 +196,44 @@ def close_dialogs(page):
         page.wait_for_timeout(150)
 
 
-def click_tabs(page, selector, state):
-    """Yield one state per tab found by selector. Re-queries each time: a click may rebuild the tab bar."""
+def click_tabs(page, selector, state, skip_selected=False):
+    """Yield one state per tab found by selector, clicking only tabs that are not already open
+    (re-clicking an open Advanced tab closes it). Re-queries each time: a click may rebuild the bar."""
     for i in range(page.locator(selector).count()):
         tab = page.locator(selector).nth(i)
         if not tab.is_visible():
             continue
-        label = (tab.get_attribute("data-st") or tab.get_attribute("data-advanced-tab") or tab.inner_text()).strip()[:30]
-        tab.click()
-        page.wait_for_timeout(300)
+        selected = tab.get_attribute("aria-selected") == "true" or "on" in (tab.get_attribute("class") or "").split()
+        if selected and skip_selected:
+            continue
+        label = (tab.get_attribute("data-st") or tab.get_attribute("data-key") or tab.inner_text()).strip()[:30]
+        if not selected:
+            tab.click()
+            page.wait_for_timeout(300)
         yield f"{state}/tab:{label}"
 
 
+def advanced_states(page, state):
+    """Open the editor's Advanced section, visit each of its tabs, then collapse it again."""
+    toggle = page.locator(ADV_TOGGLE)
+    if not toggle.count() or not toggle.is_visible():
+        return
+    if toggle.get_attribute("aria-expanded") != "true":
+        toggle.click()  # reveals the tab bar and opens its first tab
+        page.wait_for_timeout(300)
+    yield from click_tabs(page, ADV_TAB_SELECTOR, f"{state}/advanced")
+    toggle.click()
+    page.wait_for_timeout(200)
+
+
 def states(page):
-    """Visit every sidebar view, every sidebar dialog and every tab; yield each state's name once it is shown."""
+    """Visit every sidebar view with its Advanced tabs, then every sidebar dialog with its tabs."""
     views = page.eval_on_selector_all("[data-view]", "els => els.map(e => e.dataset.view)")
     for view in views:
         page.click(f'[data-view="{view}"]')
         page.wait_for_timeout(400)
         yield f"view:{view}"
-        yield from click_tabs(page, ADV_TAB_SELECTOR, f"view:{view}")
+        yield from advanced_states(page, f"view:{view}")
     if views:
         page.click(f'[data-view="{views[0]}"]')
     for opener in DIALOG_OPENERS:
@@ -216,9 +245,12 @@ def states(page):
             continue
         name = f"dialog:{opener.lstrip('#')}"
         yield name
-        yield from click_tabs(page, TAB_SELECTOR, name)
-        yield from click_tabs(page, ADV_TAB_SELECTOR, name)
+        # A modal blocks the page behind it, so only the dialog's own tabs are walked.
+        yield from click_tabs(page, TAB_SELECTOR, name, skip_selected=True)
         close_dialogs(page)
+
+
+THEME_MISMATCH = []  # states whose applied theme differs from the requested one
 
 
 def run(args, fn, themes, widths=WIDTHS, walk=True):
@@ -229,14 +261,18 @@ def run(args, fn, themes, widths=WIDTHS, walk=True):
         for theme in themes:
             for width in widths:
                 ctx = browser.new_context(viewport={"width": width, "height": 900 if width > 600 else 844})
-                ctx.add_init_script(f"try{{localStorage.setItem('pegao-theme','{theme}')}}catch(e){{}}")
                 page = ctx.new_page()
                 page.goto(f"{args.base}/?theme={theme}")
                 settle(page)
                 page.evaluate(JS_LIB)
                 for state in (states(page) if walk else ["page"]):
                     page.evaluate(JS_LIB)  # idempotent; a reload would drop it
-                    out.append(fn(page, state, theme, width))
+                    result = fn(page, state, theme, width)
+                    applied = page.evaluate("document.documentElement.dataset.theme || null")
+                    if applied != theme and not (applied is None and args.allow_unthemed):
+                        THEME_MISMATCH.append({"state": state, "requested": theme, "applied": applied, "width": width})
+                    result["applied_theme"] = applied
+                    out.append(result)
                 ctx.close()
         browser.close()
     return out
@@ -277,8 +313,11 @@ def check_contrast(args):
     if args.selftest:  # the check passes only when it flags the seeded element
         hit = any(f["el"] == "p#selftest-contrast" for r in res for f in r["failures"])
         return hit, {"selftest": True, "flagged_seed": hit, "results": res}
-    return not fails, {"checked": len(res), "unresolved_gradients": sum(r["unresolved"] for r in res),
-                       "failing_states": [r for r in fails]}
+    # Text over an image or an unparseable gradient cannot be measured: that fails too, unless allowed.
+    unresolved = sum(r["unresolved"] for r in res)
+    ok = not fails and (not unresolved or args.allow_unresolved)
+    return ok, {"checked": len(res), "unresolved": unresolved, "allow_unresolved": args.allow_unresolved,
+                "failing_states": fails, "unresolved_states": [r for r in res if r["unresolved"]]}
 
 
 def check_inventory(args):
@@ -299,8 +338,8 @@ def check_crawl(args):
     res = run(args, one, args.themes or ("dark",), widths=(1440,))
     found = sum(len(r["found"]) for r in res)
     i18n = all(r["i18n"] for r in res)
-    # Without a translator everything is "untranslated"; only --strict turns that into a failure.
-    return (found == 0 or not args.strict), {"i18n": i18n, "strict": args.strict, "untranslated": found,
+    # With a translator any leftover fails. Without one everything is "untranslated", so only --strict fails.
+    return (found == 0 or not (i18n or args.strict)), {"i18n": i18n, "strict": args.strict, "untranslated": found,
                                              "states": [r for r in res if r["found"]]}
 
 
@@ -324,14 +363,19 @@ def main():
     ap.add_argument("--out", default=os.path.join(tempfile.gettempdir(), "e2e-ui"), help="views: screenshot directory")
     ap.add_argument("--save", help="inventory: also write the report to this file")
     ap.add_argument("--selftest", action="store_true", help="contrast: seed a low-contrast element and require it be flagged")
-    ap.add_argument("--strict", action="store_true", help="crawl: fail on any untranslated string")
+    ap.add_argument("--strict", action="store_true", help="crawl: fail on untranslated strings even when no translator is loaded")
+    ap.add_argument("--allow-unresolved", action="store_true", help="contrast: do not fail on text over unmeasurable backgrounds")
+    ap.add_argument("--allow-unthemed", action="store_true", help="accept a page with no data-theme at all (app before the theme switch)")
     ap.add_argument("--max-primaries", type=int, help="primaries: fail above this count in any state")
     ap.add_argument("checks", nargs="+", choices=sorted(CHECKS))
     args = ap.parse_args()
     args.base = args.base.rstrip("/")
     ok_all = True
     for name in args.checks:
+        THEME_MISMATCH.clear()
         ok, report = CHECKS[name](args)
+        if THEME_MISMATCH:
+            ok, report["theme_mismatch"] = False, THEME_MISMATCH[:10]
         ok_all &= ok
         print(json.dumps({"check": name, "ok": ok, **report}, ensure_ascii=False, indent=1))
     sys.exit(0 if ok_all else 1)
