@@ -719,7 +719,7 @@ def live_render(sess,start,dur,why,chat_feature):
  real=_dur(out);lap('cut')
  lang=o.get('language') or None;want_caps=o.get('captions',True) is not False
  if want_caps:
-  res=transcribe(out,0,real,DATA,lambda m:None,('hinglish' if lang=='hinglish' else lang),'base')
+  res=transcribe(out,0,real,DATA,lambda m:None,('hinglish' if lang=='hinglish' else lang))   # app default (large-v3-turbo): 'base' garbled Dominican Spanish
   words=res['words']
   if res.get('language')=='hi' and lang in (None,'hinglish'):
    words=[dict(w,text=to_hinglish(w['text'])) for w in words]
