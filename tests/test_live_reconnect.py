@@ -1,5 +1,4 @@
 """The live recorder survives a network drop: Streamlink exiting with an error is restarted and keeps appending to the same recording."""
-import shutil
 import sys
 import tempfile
 import textwrap
@@ -43,12 +42,13 @@ class Reconnect(unittest.TestCase):
         self.script = self.tmp / 'fake_streamlink.py'
         self.script.write_text(FAKE)
         self.counter = self.tmp / 'runs'
-        self.saved = live_session.recorder_cmd, live_session.RETRY_PAUSE, live_session.RECONNECTS
+        self.saved = live_session.recorder_cmd, live_session.RETRY_PAUSE, live_session.RECONNECTS, live_session.MIN_FREE_GB
         live_session.RETRY_PAUSE = 0
+        live_session.MIN_FREE_GB = 0                # the disk guard must not depend on the test machine's free space
         self.sess = None
 
     def tearDown(self):
-        live_session.recorder_cmd, live_session.RETRY_PAUSE, live_session.RECONNECTS = self.saved
+        live_session.recorder_cmd, live_session.RETRY_PAUSE, live_session.RECONNECTS, live_session.MIN_FREE_GB = self.saved
         if self.sess:
             self.sess.stop()
 
@@ -97,11 +97,13 @@ class Reconnect(unittest.TestCase):
         self.assertEqual(self.runs(), 3)
 
     def test_stop_during_startup_is_a_stop(self):
-        s = self.start('slow')
+        s = self.make('slow')
+        run = threading.Thread(target=s._run, daemon=True)
+        run.start()
         time.sleep(0.5)
         s.stop()
-        self.assertTrue(self.wait(lambda: s.stop_ev.is_set() and s.proc.returncode is not None, 10), s.state)
-        time.sleep(0.5)
+        run.join(10)
+        self.assertFalse(run.is_alive(), s.state)
         self.assertEqual(s.state['status'], 'stopped')
         self.assertIsNone(s.state['error'])
         self.assertIsNotNone(s.proc.returncode)
@@ -145,6 +147,14 @@ class Reconnect(unittest.TestCase):
         self.assertEqual(s.state['status'], 'stopped')
         self.assertNotIn('recording', seen[seen.index('stopped'):])
 
+    def test_manual_stop_that_races_a_limit_keeps_its_status(self):
+        s = self.make('run')
+        s.stop()
+        s.limit = 'disk'
+        s._note_limit()
+        self.assertEqual(s.state['status'], 'stopped')
+        self.assertIsNone(s.state['error'])
+
     def test_length_limit_during_reconnect_ends_the_session(self):
         s = self.make('drop,hang')
         s.auto, s.max_seconds = True, 2
@@ -156,12 +166,12 @@ class Reconnect(unittest.TestCase):
 
     def test_disk_guard_during_reconnect(self):
         usage = namedtuple('usage', 'total used free')
-        real = shutil.disk_usage
         s = self.make('drop,hang')
         s.auto = True
         s.max_seconds = 3600
+        live_session.MIN_FREE_GB = 8
         with mock.patch('live_session.shutil.disk_usage',
-                        lambda path: usage(0, 0, 1024 ** 3) if self.runs() >= 2 else real(path)):
+                        lambda path: usage(0, 0, 1024 ** 3) if self.runs() >= 2 else usage(0, 0, 1024 ** 4)):
             s.start()
             self.assertTrue(self.wait(lambda: s.state['status'] in ('ended', 'error'), 15), s.state)
         self.assertEqual(s.state['status'], 'error')

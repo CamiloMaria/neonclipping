@@ -283,6 +283,8 @@ class LiveSession:
         return None
 
     def _note_limit(self):
+        if self.stop_ev.is_set():                      # a manual stop that raced the limit keeps its own status
+            return
         if self.limit == 'length':
             self._set(reconnecting=False, stage='Reached the length limit; a new session starts if the stream is still live')
         elif self.limit == 'disk':
