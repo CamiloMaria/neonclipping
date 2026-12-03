@@ -189,7 +189,7 @@
     'Pause queue': 'Pausar la cola',
     'Peak volume': 'Volumen máximo',
     'Phone access': 'Acceso desde el teléfono',
-    'Pick one, or draw the boxes yourself in step 03.': 'Elige una, o dibuja las cajas tú mismo en el paso 03.',
+    'Pick one, or draw the boxes yourself in Frame & layout (Advanced).': 'Elige una, o dibuja las cajas tú mismo en Encuadre y diseño (Avanzado).',
     'Pill': 'Píldora',
     'Pink / cyan / electric lime': 'Rosa / cian / lima eléctrico',
     'Plan selected segment': 'Planificar el segmento seleccionado',
@@ -515,7 +515,7 @@
     'Gameplay + face': 'Set + invitado',
     'Opening hook': 'Gancho inicial',
     'SRT subtitles': 'Subtítulos SRT',
-    'Preset set. Fine-tune by drawing in step 03 if your cam sits a bit differently.': 'Preset aplicado. Ajústalo dibujando en el paso 03 si tu cámara está un poco distinta.',
+    'Preset set. Fine-tune by drawing in Frame & layout (Advanced) if your cam sits a bit differently.': 'Preset aplicado. Ajústalo dibujando en Encuadre y diseño (Avanzado) si tu cámara está un poco distinta.',
     // composer.js
     '⚙ Clip options': '⚙ Opciones del clip',
     '▣ Frame & layout': '▣ Encuadre y diseño',
@@ -799,7 +799,7 @@
     'Looking for the facecam (a few seconds)…': 'Buscando la cámara del invitado (unos segundos)…',
     'nothing convincing': 'nada convincente',
     'No facecam found automatically; your selected boxes were used.': 'No se encontró la cámara del invitado automáticamente; se usaron las cajas que elegiste.',
-    'No facecam found, so the full-frame blur layout was used (no empty box). Draw the facecam box in step 03 to use a facecam layout.': 'No se encontró la cámara del invitado, así que se usó el diseño de imagen completa difuminada (sin caja vacía). Dibuja la caja de la cámara en el paso 03 para usar un diseño con cámara.',
+    'No facecam found, so the full-frame blur layout was used (no empty box). Draw the facecam box in Frame & layout (Advanced) to use a facecam layout.': 'No se encontró la cámara del invitado, así que se usó el diseño de imagen completa difuminada (sin caja vacía). Dibuja la caja de la cámara en Encuadre y diseño (Avanzado) para usar un diseño con cámara.',
     'Clip length': 'Duración del clip',
     '10 s (short)': '10 s (corto)',
     'Auto (38 s)': 'Automático (38 s)',
@@ -1606,7 +1606,9 @@
     'All good · 1 note': 'Todo listo · 1 nota',
     'Install FFmpeg': 'Instalar FFmpeg',
     'Open Storage': 'Abrir Almacenamiento',
-    'How to fix': 'Cómo arreglarlo'
+    'How to fix': 'Cómo arreglarlo',
+    'Could not check the system.': 'No se pudo revisar el sistema.',
+    'Try again': 'Intentar de nuevo'
   };
   exact[GUIDE] = 'YouTube bloqueó esta descarga (su verificación de bot). Pasa con internet compartido, de datos móviles o con VPN. ' +
     'Arréglalo, lo más fácil primero: ' +
@@ -1697,7 +1699,7 @@
       [/^Open (.+) ↗$/, 'Abrir $1 ↗'],
       [/^✓ Works \((.+) ms\)\. Clips will now use (.+)\.$/, '✓ Funciona ($1 ms). Los clips ahora usarán $2.'],
       [/^Imported (.+) caption words from (.+) \((.+) lines\)\. Within-cue word timings are estimated; review before applying\.$/, 'Se importaron $1 palabras de subtítulos de $2 ($3 líneas). Los tiempos de las palabras dentro de cada línea son estimados; revisa antes de aplicar.'],
-      [/^Facecam found \((.+)% sure, (.+)\)\. Boxes set; fine-tune in step 03 if needed\.$/, 'Cámara del invitado encontrada ($1 % de seguridad, $2). Cajas puestas; ajústalas en el paso 03 si hace falta.'],
+      [/^Facecam found \((.+)% sure, (.+)\)\. Boxes set; fine-tune in Frame & layout \(Advanced\) if needed\.$/, 'Cámara del invitado encontrada ($1 % de seguridad, $2). Cajas puestas; ajústalas en Encuadre y diseño (Avanzado) si hace falta.'],
       [/^No facecam found: (.+)\. Pick a position or draw the boxes yourself\.$/, 'No se encontró la cámara del invitado: $t1. Elige una posición o dibuja las cajas tú mismo.'],
       [/^Facecam found automatically \((.+)% sure\) and used for every clip\.$/, 'Cámara del invitado encontrada automáticamente ($1 % de seguridad) y usada en todos los clips.'],
       [/^(.+) comments in the last 30 s \(usual (.+) per 10 s\)$/, '$1 comentarios en los últimos 30 s (lo normal: $2 por 10 s)'],
@@ -1709,7 +1711,7 @@
       [/^Moment (\d+)$/, 'Momento $1'],
       [/^(\d+) lines skipped: (.+)$/, '$1 líneas omitidas: $2'],
       [/^(\d+) moments ready\.$/, '$1 momentos listos.'],
-      [/^Making (\d+) clips… watch the progress in step 01 \/ Make clips\.$/, 'Haciendo $1 clips… sigue el progreso en el paso 01 / Hacer clips.'],
+      [/^Making (\d+) clips… watch the progress under Make clips\.$/, 'Haciendo $1 clips… sigue el progreso en Hacer clips.'],
       [/^A piece must be at least 0\.2 s and inside the saved video \((.+) s\)\.$/, 'Un trozo debe durar al menos 0.2 s y estar dentro del video guardado ($1 s).'],
       [/^The clip must be 3 to 180 seconds in total \(now (.+) s\)\.$/, 'El clip debe durar entre 3 y 180 segundos en total (ahora $1 s).'],
       [/^(.+): 9:16 · 1080p · 30 fps\. ?(.*)$/, '$t1: 9:16 · 1080p · 30 fps. $t2'],

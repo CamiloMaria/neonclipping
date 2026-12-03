@@ -190,7 +190,7 @@
       const q = document.createElement('div'); q.id = 'quick-start'; q.className = 'qs';
       q.innerHTML = '<div class="qs-steps"><span><b>1</b> Paste a video link</span><i>→</i><span><b>2</b> Pick <em>Fast</em></span><i>→</i><span><b>3</b> Press <em>Make clips</em></span></div>' +
         '<small>That is all. Everything else (caption style, layout, Settings) is optional and is applied when you press Make clips.</small><button type="button" data-qs="close">Got it</button>';
-      row.before(q);
+      $('video-input').prepend(q);
     }
     const make = document.querySelector('.make-row') || ($('make') && $('make').closest('.url-row'));
     if (!make || $('mode-tiles')) return;

@@ -110,7 +110,7 @@
     $('rb-toggle').onclick = () => set(!document.body.classList.contains('rb-open'));
     bar.addEventListener('click', e => {
       const t = e.target; let b;
-      if (t.closest('#rb-make')) { const m = $('make'); if (m) { m.click(); setTimeout(refresh, 800); } return; }
+      if (t.closest('#rb-make')) { const m = $('make'); if (m) { setInputMode('video'); m.click(); setTimeout(refresh, 800); } return; } // the link box and the progress live in the video input
       if ((b = t.closest('[data-tab]'))) { tab = b.dataset.tab; drawPane(); return; }
       if ((b = t.closest('[data-style]'))) { press('.caption-choice[data-style="' + b.dataset.style + '"]'); }
       else if ((b = t.closest('[data-layout]'))) { press('.choice[data-layout="' + b.dataset.layout + '"]'); }

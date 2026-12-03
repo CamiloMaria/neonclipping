@@ -9,7 +9,7 @@ async function request(path,body){let response;try{response=await fetch(path,bod
 function signature(){return [id,Number($('start').value),Number($('end').value),$('language').value].join(':');}
 function clearWords(){words=null;wordRange='';$('words').replaceChildren();}
 function setRange(start,end){$('start').value=start;$('end').value=end;clearWords();}
-function setSource(j,seek=0){editingClip=null;$('saved-edit').hidden=true;id=j.id;sourceW=j.w;sourceH=j.h;sourceDuration=j.duration;still=null;v.onloadeddata=()=>{if(seek>0&&seek<v.duration)v.currentTime=seek;};v.src='/media/'+id;c.width=j.w;c.height=j.h;$('empty-source').hidden=true;$('source-mode').textContent='SOURCE READY';}
+function setSource(j,seek=0){editingClip=null;$('saved-edit').hidden=true;id=j.id;updatePrimary();sourceW=j.w;sourceH=j.h;sourceDuration=j.duration;still=null;v.onloadeddata=()=>{if(seek>0&&seek<v.duration)v.currentTime=seek;};v.src='/media/'+id;c.width=j.w;c.height=j.h;$('empty-source').hidden=true;$('source-mode').textContent='SOURCE READY';}
 async function requireSource(){if(pendingImport&&!id){status('Source is downloading. Your layout is saved; this step will continue when ready.');await pendingImport;}if(!id)throw Error('Add a video link or upload a file first.');}
 function showFrame(frame,meta,button){const image=new Image();image.onload=()=>{still=image;sourceW=image.naturalWidth;sourceH=image.naturalHeight;c.width=sourceW;c.height=sourceH;sourceDuration=meta.duration;selectedTime=frame.time;$('empty-source').hidden=true;$('source-mode').textContent=frame.kind.includes('storyboard')?'EARLY FRAME · LOW RES':'PREVIEW FRAME';v.pause();document.querySelectorAll('.frame-btn').forEach(b=>b.classList.remove('active'));button.classList.add('active');};image.src=frame.url;}
 function addFrames(frames,meta){const current=$('frames').children.length;frames.slice(current).forEach((frame,index)=>{const button=document.createElement('button');button.className='frame-btn';const image=document.createElement('img');image.src=frame.url;image.alt='Source frame at '+frame.time+' seconds';const label=document.createElement('small');label.textContent=frame.time+'s';button.append(image,label);button.onclick=()=>showFrame(frame,meta,button);$('frames').append(button);if(current===0&&index===0&&!id){showFrame(frame,meta,button);if(Number($('end').value)>meta.duration)$('end').value=meta.duration;}});}
@@ -19,7 +19,7 @@ $('range-go').onclick=()=>{const a=hms($('range-start').value),b=hms($('range-en
 $('link').onclick=async(_e,range)=>{
  const url=$('url').value.trim();if(!url){status('Paste a video link first.');return;}$('range-pick').hidden=true;
  if(!range&&$('part-end').value.trim()){const a=hms($('part-start').value),b=hms($('part-end').value);if(!(b>a)){$('link-status').textContent='Part: To must be later than From (h:mm:ss).';return;}range={start:a,end:b};}
- const token=++importToken;id=null;still=null;clearWords();$('frames').replaceChildren();$('link').disabled=true;$('progress-wrap').hidden=false;$('progress').style.width='2%';$('link-status').textContent='Getting early source frames…';
+ const token=++importToken;id=null;updatePrimary();still=null;clearWords();$('frames').replaceChildren();$('link').disabled=true;$('progress-wrap').hidden=false;$('progress').style.width='2%';$('link-status').textContent='Getting early source frames…';
  const operation=(async()=>{const {job}=await request('/link',{url,source_height:Number(($('srcq')||{}).value)||1080,...(range||{})});let completed=false;
   for(;;){const s=await request('/status/'+job);if(token!==importToken)return;if(s.preview_frames)addFrames(s.preview_frames,s.preview_meta);
    $('link-status').textContent=s.status==='done'?'Source ready. Your selected areas are preserved.':(s.message||s.stage||'Importing source');$('progress').style.width=(s.status==='done'?100:Math.min(95,(s.progress||.05)*300))+'%';
@@ -33,7 +33,8 @@ $('link').onclick=async(_e,range)=>{
  try{await operation;}catch(e){$('link-status').textContent=e.message;status(e.message);}finally{if(token===importToken){pendingImport=null;$('link').disabled=false;}}
  if(token===importToken&&id&&$('auto-analyze').checked&&!$('analyze').disabled)await $('analyze').onclick();
 };
-$('file').onchange=async()=>{try{if(!$('file').files[0])return;++importToken;pendingImport=null;id=null;still=null;$('link').disabled=false;$('frames').replaceChildren();status('Uploading source…');const form=new FormData();form.append('file',$('file').files[0]);const response=await fetch('/upload',{method:'POST',body:form});const j=await response.json();if(!response.ok)throw Error(j.detail);$('url').value='';setSource(j);setRange(0,Math.min(30,j.duration));$('link-status').textContent='File ready';status('Draw the facecam and gameplay areas.');}catch(e){status(e.message);}};
+$('upload-video').onclick=()=>$('file').click();
+$('file').onchange=async()=>{try{if(!$('file').files[0])return;++importToken;pendingImport=null;id=null;updatePrimary();still=null;$('link').disabled=false;$('frames').replaceChildren();status('Uploading source…');const form=new FormData();form.append('file',$('file').files[0]);const response=await fetch('/upload',{method:'POST',body:form});const j=await response.json();if(!response.ok)throw Error(j.detail);$('url').value='';setSource(j);setRange(0,Math.min(30,j.duration));$('link-status').textContent='File ready';status('Draw the facecam and gameplay areas.');}catch(e){status(e.message);}};
 function showHighlights(jobs){highlights=jobs.flatMap(job=>(job.clips||[]).map(clip=>({...clip,job:job.job||job.id,video:job.title})));highlights=highlights.filter(h=>Number.isFinite(h.start)&&Number.isFinite(h.end));const select=$('recent');select.replaceChildren();if(!highlights.length){const option=document.createElement('option');option.textContent='No highlights yet — add a video and Find highlights';select.append(option);}highlights.forEach((h,index)=>{const option=document.createElement('option');option.value=index;option.textContent=h.start.toFixed(1)+'–'+h.end.toFixed(1)+'s · '+h.title+(h.score!==undefined?' · activity '+h.score:'');option.dataset.i18n='off';select.append(option);});}
 async function openHighlight(){const h=highlights[Number($('recent').value)];if(!h)return;const j=await request('/highlight-source',{job:h.job});setSource(j,h.start);setRange(h.start,h.end);status('Moment loaded. Review the source and selected areas.');}
 $('import').onclick=()=>openHighlight().catch(e=>status(e.message));
@@ -79,6 +80,7 @@ document.querySelectorAll('[data-view]').forEach(button => {
   button.onclick = () => {
     const view = button.dataset.view;
     document.querySelectorAll('[data-view]').forEach(nav => nav.classList.toggle('active', nav === button));
+    lightLiveNav(false);
     for (const key of ['editor', 'library', 'youtube', 'creators']) {
       $(key + '-view').hidden = key !== view;
     }
@@ -222,7 +224,7 @@ const PRESETS={tl:{cam:{x:0,y:0,w:.24,h:.32},game:{x:.24,y:0,w:.76,h:1}},tr:{cam
 let preset=null;
 function applyPreset(k,save=true){preset=k;document.querySelectorAll('[data-preset]').forEach(b=>b.classList.toggle('on',b.dataset.preset===k));
  if(k==='none'){$('preset-note').textContent='Blurred full frame, no separate facecam.';document.querySelector('[data-layout=blur]')?.click();}
- else{rectEdited=true;if($('cam-auto'))$('cam-auto').checked=false;rect={cam:{...PRESETS[k].cam},game:{...PRESETS[k].game}};$('preset-note').textContent='Preset set. Fine-tune by drawing in step 03 if your cam sits a bit differently.';document.querySelector('[data-layout=stack]')?.click();}
+ else{rectEdited=true;if($('cam-auto'))$('cam-auto').checked=false;rect={cam:{...PRESETS[k].cam},game:{...PRESETS[k].game}};$('preset-note').textContent='Preset set. Fine-tune by drawing in Frame & layout (Advanced) if your cam sits a bit differently.';document.querySelector('[data-layout=stack]')?.click();}
  if(save)try{localStorage.setItem('neonclipping-preset',k);}catch(e){}}
 document.querySelectorAll('[data-preset]').forEach(b=>b.onclick=()=>applyPreset(b.dataset.preset));
 try{const k=localStorage.getItem('neonclipping-preset');if(k)applyPreset(k,false);}catch(e){}
@@ -392,11 +394,18 @@ function setInputMode(next) {
   $('input-seg').querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', b.dataset.mode === inputMode));
   $('video-input').hidden = inputMode !== 'video';
   $('live-panel').hidden = inputMode !== 'live';
+  if (inputMode !== 'live' && $('side-live')?.classList.contains('active')) { lightLiveNav(false); document.querySelector('[data-view=editor]').classList.add('active'); }
   updatePrimary();
+}
+// The sidebar Live item is lit instead of Create clips while the person is in live mode through it.
+function lightLiveNav(on) {
+  const live = $('side-live'); if (!live) return;
+  live.classList.toggle('active', on);
+  if (on) document.querySelector('[data-view=editor]').classList.remove('active');
 }
 // One filled primary per state: primaryFor says which of the four buttons, the others become secondary.
 function updatePrimary() {
-  const which = primaryFor({ mode: inputMode, hasUrl: !!$('url').value.trim(), running: $('make').disabled, interrupted: !$('resume-make').hidden, liveStatus: liveState });
+  const which = primaryFor({ mode: inputMode, hasUrl: !!$('url').value.trim() || !!id, running: $('make').disabled, interrupted: !$('resume-make').hidden, liveStatus: liveState });
   ['make', 'resume-make', 'live-start', 'live-now'].forEach(key => {
     $(key).classList.toggle('primary', key === which);
     $(key).classList.toggle('secondary', key !== which);
@@ -473,19 +482,24 @@ const camReset=document.getElementById('cam-reset');if(camReset)camReset.onclick
  new MutationObserver(ms=>ms.forEach(m=>m.addedNodes.forEach(scan))).observe(document.body,{childList:true,subtree:true});scan(document.body);})();
 
 // System check: one pill. A required check that fails (FFmpeg, encoder, disk) makes it red and names it; an optional one
-// (YouTube runtime, AI model) is a note. The pill opens the list of checks, each failing one with its fix.
-(async()=>{const pill=$('sys-pill'),box=$('readiness');if(!pill||!box)return;
+// (YouTube runtime, AI model) is a note. The pill opens the list of checks, each failing one with its fix. If the check itself
+// cannot be read (twice), the list says so and offers a retry.
+(()=>{const pill=$('sys-pill'),box=$('readiness');if(!pill||!box)return;
  const tone=(t,...text)=>{pill.dataset.tone=t;pill.replaceChildren(...text);};
  pill.onclick=()=>{box.hidden=!box.hidden;pill.setAttribute('aria-expanded',String(!box.hidden));};
  const fix=async i=>{if(i.key==='ffmpeg'){status('Installing FFmpeg (one time, about a minute)...');try{const r=await request('/readiness/fix',{key:'ffmpeg'});status(r.detail+(r.ok?' Reload the page.':''));}catch(e){status(e.message+' '+i.fix);}return;}if(i.key==='disk'){const sc=document.getElementById('side-storage');if(sc)sc.click();status('Disk almost full: use the clean-up buttons in Storage.');return;}status(i.label+': '+i.fix);};
- try{const r=await request('/readiness');box.replaceChildren();
+ const failed=e=>{console.error('System check failed',e);tone('muted','Could not check');box.replaceChildren();const row=document.createElement('div');row.className='rd bad';const t=document.createElement('span');t.textContent='Could not check the system.';const f=document.createElement('button');f.type='button';f.className='btn-text';f.textContent='Try again';f.onclick=load;row.append(t,f);box.append(row);};
+ const read=async()=>{try{return await request('/readiness');}catch(e){await sleep(1200);return request('/readiness');}};
+ async function load(){tone('muted','Checking…');
+  let r;try{r=await read();}catch(e){failed(e);return;}
+  box.replaceChildren();
   r.items.forEach(i=>{const row=document.createElement('div');row.className='rd '+(i.ok?'ok':'bad');const l=document.createElement('span');l.textContent=i.label;const b=document.createElement('b');b.textContent=(i.ok?'\u2713 ':'\u26A0 ')+i.detail;row.append(l,b);
    if(!i.ok){const f=document.createElement('button');f.type='button';f.className='btn-text';f.textContent=i.key==='ffmpeg'?'Install FFmpeg':i.key==='disk'?'Open Storage':'How to fix';f.onclick=()=>fix(i);row.append(f);}box.append(row);});
   const bad=r.items.filter(i=>!i.ok&&['ffmpeg','encoder','disk'].includes(i.key)),notes=r.items.filter(i=>!i.ok).length-bad.length;
   if(bad.length){tone('bad','Needs attention: ',...bad.flatMap((i,n)=>[n?', ':'',i.label]));box.hidden=false;pill.setAttribute('aria-expanded','true');}
   else if(notes)tone('info',notes===1?'All good \u00B7 1 note':'All good \u00B7 '+notes+' notes');
-  else tone('ok','All good');
- }catch(e){tone('muted','Could not check');}})();
+  else tone('ok','All good');}
+ load();})();
 
 // Cloud AI panel (optional OpenAI-compatible provider)
 (async()=>{const q=id=>document.getElementById(id);if(!q('llm-panel'))return;let presets={};

@@ -2,7 +2,7 @@
 
     uv run -q --with playwright python tests/e2e_ui.py --base http://127.0.0.1:8790 <check> [...]
 
-Checks: views, overflow, contrast, inventory, crawl, primaries, primaries-by-state, live-panel, i18n, appearance.
+Checks: views, overflow, contrast, inventory, crawl, primaries, primaries-by-state, live-panel, sys-pill, i18n, appearance.
 Each prints a JSON report and exits 1 when it fails. To add a check, write a
 function ``(args) -> (ok, report)`` and register it in CHECKS.
 """
@@ -716,11 +716,13 @@ LIVE_RECORDING = {"status": "recording", "stage": "Recording", "elapsed": 75, "c
                   "chat": 120, "spikes": 1, "clips": [], "pending": 0}
 
 
-def editor_page(browser, args, width=1440):
-    ctx = browser.new_context(viewport={"width": width, "height": 900})
+def editor_page(browser, args, width=1440, readiness=None):
+    ctx = browser.new_context(viewport={"width": width, "height": 900 if width > 600 else 844})
     ctx.add_init_script("localStorage.setItem('nc_auto_update','0');")
     page = ctx.new_page()
     page.set_default_timeout(8000)
+    if readiness is not None:
+        page.route(re.compile(r"/readiness$"), lambda r: r.fulfill(json=readiness))
     page.goto(f"{args.base}/?theme=dark")
     settle(page)
     page.evaluate(JS_LIB)
@@ -756,6 +758,18 @@ def check_primaries_by_state(args):
         page.click("#live-start")
         page.wait_for_selector("#live-now:not([hidden])", state="visible", timeout=8000)
         expect(page, "live, recording", ["live-now"])
+        # code that writes the link or the source without a keystroke must not leave the wrong button filled
+        page.route(re.compile(r"/queue$"), lambda r: r.fulfill(json={}) if r.request.method == "POST" else r.continue_())
+        page.click('#input-seg [data-mode="video"]')
+        page.fill("#url", "https://example.com/watch?v=2")
+        expect(page, "video, link typed again", ["make"])
+        page.click(".queue-add-link")
+        page.wait_for_function("document.getElementById('url').value === ''", timeout=5000)
+        expect(page, "video, link cleared by Add to queue", [])
+        page.route(re.compile(r"/upload$"), lambda r: r.fulfill(json={"id": "u1", "w": 640, "h": 360, "duration": 10}))
+        page.set_input_files("#file", {"name": "a.mp4", "mimeType": "video/mp4", "buffer": b"x"})
+        wait_until(page, "!!document.getElementById('link-status') && I18n.original(document.getElementById('link-status')).trim() === 'File ready'")
+        expect(page, "video, file uploaded and no link", ["make"])
         ctx.close()
         browser.close()
     return not failures, {"failures": failures, "states": seen}
@@ -767,7 +781,8 @@ def check_live_panel(args):
     probe = """() => { const p = document.getElementById('live-panel'), seg = [...document.querySelectorAll('#input-seg button')];
       return { visible: !!p && __e2e.shown(p) && p.getBoundingClientRect().height > 0, pane: !!p && !!p.closest('.pane'),
                urlVisible: __e2e.shown(document.getElementById('url')), pressed: seg.filter(b => b.getAttribute('aria-pressed') === 'true').map(b => b.dataset.mode),
-               stored: localStorage.getItem('pegao-input'), speed: document.getElementById('mode').value }; }"""
+               stored: localStorage.getItem('pegao-input'), speed: document.getElementById('mode').value,
+               nav: [...document.querySelectorAll('.nav.active')].map(n => n.id || n.dataset.view) }; }"""
 
     def expect(page, step, **want):
         got = page.evaluate(probe)
@@ -781,6 +796,17 @@ def check_live_panel(args):
         expect(page, "first load", visible=True, pane=False, urlVisible=False, pressed=["live"])
         page.click('#input-seg [data-mode="video"]')
         expect(page, "video", visible=False, urlVisible=True, pressed=["video"], stored="video", speed="fast")  # the speed select is not the input switch
+        layout = page.evaluate("""() => { const top = id => document.getElementById(id).getBoundingClientRect(), label = document.querySelector('label[for=url]').getBoundingClientRect(),
+          qs = document.getElementById('quick-start'), up = top('upload-video'), queue = document.querySelector('.queue-add-link').getBoundingClientRect();
+          return { bannerAbove: !qs || qs.getBoundingClientRect().bottom <= label.top + 1, labelOverInput: top('url').top - label.bottom < 16, sameLine: Math.abs(up.top - queue.top) < 1.5 }; }""")
+        if not all(layout.values()):
+            failures.append({"step": "video block layout", "observed": layout})
+        page.focus("#upload-video")  # a real button: reachable by keyboard, and Enter opens the file chooser
+        try:
+            with page.expect_file_chooser(timeout=3000):
+                page.keyboard.press("Enter")
+        except PlaywrightTimeout:
+            failures.append({"step": "Upload video", "problem": "Enter on the button did not open the file chooser"})
         page.focus('#input-seg [data-mode="live"]')
         page.keyboard.press("Enter")
         focus = page.evaluate("document.activeElement.dataset.mode")
@@ -792,12 +818,100 @@ def check_live_panel(args):
         page.click('[data-view="editor"]')
         expect(page, "Create clips keeps the last mode", visible=False, urlVisible=True, pressed=["video"])
         page.click("#side-live")
-        expect(page, "sidebar Live", visible=True, pane=False, urlVisible=False, pressed=["live"], stored="live")
+        expect(page, "sidebar Live", visible=True, pane=False, urlVisible=False, pressed=["live"], stored="live", nav=["side-live"])
+        # Make clips from the preview rail while in live mode: the video input opens and its feedback is on screen
+        page.click("#rb-make")
+        shown_note = wait_until(page, "(() => { const n = document.getElementById('composer-note'); return !!n && __e2e.shown(n) && /Paste a video link or upload/.test(I18n.original(n)); })()")
+        if not shown_note:
+            failures.append({"step": "Make clips from the rail in live mode", "problem": "no visible feedback"})
+        expect(page, "after the rail Make clips", urlVisible=True, pressed=["video"])
+        page.click('[data-view="editor"]')
+        expect(page, "Create clips lights its own item", nav=["editor"])
+        page.click("#side-live")
         page.click('#input-seg [data-mode="video"]')
+        expect(page, "leaving live mode moves the highlight back", nav=["editor"])
         page.reload()
         settle(page)
         page.evaluate(JS_LIB)
         expect(page, "after reload", urlVisible=True, pressed=["video"])
+        ctx.close()
+        browser.close()
+    failures += touch_targets(args)
+    return not failures, {"failures": failures}
+
+
+JS_SMALL = """(sel) => [...document.querySelectorAll(sel)].filter(e => __e2e.shown(e)).map(e => ({ el: __e2e.hint(e), h: Math.round(e.getBoundingClientRect().height * 10) / 10 })).filter(x => x.h < 43.5)"""
+READINESS_BAD = {"items": [{"key": "ffmpeg", "label": "FFmpeg", "ok": False, "detail": "not found", "fix": "Install it"},
+                           {"key": "encoder", "label": "Encoder", "ok": True, "detail": "CPU", "fix": ""},
+                           {"key": "youtube", "label": "YouTube", "ok": False, "detail": "no JS runtime", "fix": "Install Deno"}], "ok": False}
+
+
+def touch_targets(args):
+    """At 390 px every control of the Create clips header and link row is at least 44 px tall (the readiness fixes included)."""
+    failures = []
+    with sync_playwright() as p:
+        browser = p.chromium.launch(executable_path=args.chromium or chromium_path(), headless=True)
+        ctx, page = editor_page(browser, args, width=390, readiness=READINESS_BAD)
+        page.wait_for_selector(".queue-add-link", state="attached")
+        page.wait_for_selector("#readiness button", state="visible")
+        live = "#input-seg button, #sys-pill, #readiness button, #live-panel .url-row > *, #live-panel select"
+        video = "#url-tools button, #video-input .url-row > *, #quick-start button, #adv-toggle"
+        small = page.evaluate(JS_SMALL, live)
+        page.click('#input-seg [data-mode="video"]')
+        page.wait_for_selector("#mode-tiles .seg", state="attached")
+        small += page.evaluate(JS_SMALL, video + ", #mode-tiles button")
+        if small:
+            failures.append({"step": "touch targets at 390", "under_44": small})
+        ctx.close()
+        browser.close()
+    return failures
+
+
+def check_sys_pill(args):
+    """The system pill: tone and words for each outcome, a visible fix, and a visible retry when the check itself fails."""
+    failures = []
+    ok_items = [dict(i, ok=True) for i in READINESS_BAD["items"]]
+    cases = (("bad", READINESS_BAD, "bad", "Requiere atención: FFmpeg"),
+             ("optional only", {"items": [dict(i, ok=(i["key"] != "youtube")) for i in READINESS_BAD["items"]]}, "info", "Todo listo · 1 nota"),
+             ("all good", {"items": ok_items}, "ok", "Todo listo"))
+    with sync_playwright() as p:
+        browser = p.chromium.launch(executable_path=args.chromium or chromium_path(), headless=True)
+        for name, body, tone, text in cases:
+            ctx, page = editor_page(browser, args, readiness=body)
+            wait_until(page, "document.getElementById('sys-pill').dataset.tone !== 'muted'")
+            got = page.evaluate("""() => { const pill = document.getElementById('sys-pill'), box = document.getElementById('readiness');
+              return { tone: pill.dataset.tone, text: pill.textContent.trim(), open: !box.hidden, fixes: box.querySelectorAll('.rd.bad button').length }; }""")
+            if (got["tone"], got["text"]) != (tone, text) or got["open"] != (tone == "bad") or (tone == "bad" and got["fixes"] != 2):
+                failures.append({"case": name, "expected": [tone, text], "observed": got})
+            ctx.close()
+        # the check itself fails twice, then works after "Try again"
+        ctx = browser.new_context(viewport={"width": 1440, "height": 900})
+        ctx.add_init_script("localStorage.setItem('nc_auto_update','0');")
+        page = ctx.new_page()
+        page.set_default_timeout(8000)
+        state = {"up": False, "calls": 0}
+
+        def readiness(route):
+            state["calls"] += 1
+            route.fulfill(json={"items": ok_items}) if state["up"] else route.abort()
+
+        page.route(re.compile(r"/readiness$"), readiness)
+        errors = []
+        page.on("console", lambda m: errors.append(m.text) if m.type == "error" and "System check failed" in m.text else None)
+        page.goto(f"{args.base}/?theme=dark")
+        settle(page)
+        page.evaluate(JS_LIB)
+        page.click('[data-view="editor"]')
+        if not wait_until(page, "document.getElementById('sys-pill').textContent.trim() === 'No se pudo revisar'", timeout=8000):
+            failures.append({"case": "failure", "problem": "the pill never said the check failed"})
+        page.click("#sys-pill")
+        row = page.evaluate("[...document.querySelectorAll('#readiness .rd')].map(r => r.textContent.replace(/\\s+/g, ' ').trim())")
+        if row != ["No se pudo revisar el sistema.Intentar de nuevo"] or not errors or state["calls"] != 2:
+            failures.append({"case": "failure", "strip": row, "console_errors": len(errors), "calls": state["calls"]})
+        state["up"] = True
+        page.click("#readiness button")
+        if not wait_until(page, "document.getElementById('sys-pill').dataset.tone === 'ok'"):
+            failures.append({"case": "retry", "problem": "Try again did not recover the pill"})
         ctx.close()
         browser.close()
     return not failures, {"failures": failures}
@@ -805,7 +919,7 @@ def check_live_panel(args):
 
 CHECKS = {"views": check_views, "overflow": check_overflow, "contrast": check_contrast,
           "inventory": check_inventory, "crawl": check_crawl, "primaries": check_primaries, "primaries-by-state": check_primaries_by_state,
-          "live-panel": check_live_panel, "i18n": check_i18n,
+          "live-panel": check_live_panel, "sys-pill": check_sys_pill, "i18n": check_i18n,
           "appearance": check_appearance}
 
 

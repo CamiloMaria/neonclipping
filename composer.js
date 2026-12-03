@@ -63,21 +63,22 @@
       composerNote.hidden = false;
     }).observe(statusLine, { childList: true, characterData: true, subtree: true });
 
-    // "Add to queue" sits beside "Upload video" under the link box
+    // "Add to queue" sits beside "Upload video" under the link box; the note below the header shows in both input modes
     const queueLink = document.createElement('button');
     queueLink.type = 'button';
     queueLink.className = 'btn-text queue-add-link';
     queueLink.textContent = 'Add to queue';
     queueLink.title = 'Runs after the current job';
     const urlTools = $('url-tools');
-    if (urlTools) { urlTools.append(queueLink); urlTools.after(composerNote); }
+    if (urlTools) urlTools.append(queueLink);
+    if ($('readiness')) $('readiness').after(composerNote); // in view in both input modes
     queueLink.onclick = async () => {
       const url = ($('url') && $('url').value.trim()) || '';
       if (!url) { if (typeof status === 'function') status('Paste a video link first.'); return; }
       if ($('queue-urls') && $('queue-add')) {
         $('queue-urls').value = url;
         $('queue-add').click();
-        setTimeout(() => { $('url').value = ''; refresh(); }, 600);
+        setTimeout(() => { $('url').value = ''; $('url').dispatchEvent(new Event('input', { bubbles: true })); refresh(); }, 600);
       }
     };
 

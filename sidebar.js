@@ -139,7 +139,7 @@
 
     // ---- Live: opens Create clips in live mode
     const live = $('side-live');
-    if (live) live.onclick = () => showLiveControls();
+    if (live) live.onclick = () => { showLiveControls(); lightLiveNav(true); };
   }
   if (document.readyState === 'complete') setTimeout(init, 400);
   else window.addEventListener('load', () => setTimeout(init, 400));

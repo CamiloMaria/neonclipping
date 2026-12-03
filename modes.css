@@ -65,3 +65,4 @@ html body .au-card .kd-row label{display:flex;flex-direction:row;align-items:cen
 .qs-steps i{color:var(--brand-text);font-style:normal}.qs-steps em{font-style:normal;color:var(--brand-text)}
 .qs small{flex:1 1 260px;color:var(--text-muted)}
 html body .qs button{background:transparent!important;border-color:var(--line-strong)!important;color:var(--text)!important;border-radius:99px;padding:5px 14px;font-weight:600;cursor:pointer}
+@media(max-width:760px){html body .mt-link,html body .qs button{min-height:44px}}

@@ -197,3 +197,4 @@ details.lite summary small{color:var(--text-muted);margin-left:6px}
 .readiness .ok b{color:var(--ok-fg)}
 .readiness .bad b{color:var(--bad-fg)}
 .readiness .rd .btn-text{margin-left:auto}
+@media(max-width:760px){.readiness .rd .btn-text{min-height:44px}}

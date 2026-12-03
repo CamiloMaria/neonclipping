@@ -20,8 +20,7 @@
 .tab{padding:8px 14px;border-radius:999px;font-size:12px;font-weight:600;background:var(--raised);border:1px solid var(--hairline);color:var(--text-muted)}
 .tab:hover{color:var(--text)}
 .tab.on{background:var(--brand-soft);color:var(--text);border-color:var(--brand)}
-.adv-body .pane{margin-top:6px}
-.adv-body>.section{padding:0;border-top:0}
+.adv-body .pane{margin-top:12px}
 .adv-body .pane>.panel:first-child{border-top:0}
 .composer-empty{display:none;margin-top:18px;padding:34px 20px;text-align:center;border:1px dashed var(--line-strong);border-radius:14px;color:var(--text-muted)}
 .composer-empty b{display:block;color:var(--text);font-size:15px;margin-bottom:5px}
@@ -34,7 +33,7 @@
 .mk>small:nth-of-type(2){color:var(--text-muted);font-style:italic}
 .mk>b{font-size:14px}
 .make-grid{grid-template-columns:repeat(auto-fill,minmax(230px,1fr))}
-@media(max-width:760px){.adv-head{padding:10px 0}.tabs{width:100%}.tab{flex:1;text-align:center;padding:9px 6px}}
+@media(max-width:760px){.url-tools .btn-text,.import-panel .url-row button,.live-panel .url-row button,.live-panel select,.adv-toggle,.tab,.adv .linklike{min-height:44px}.adv .linklike{display:inline-flex;align-items:center}.adv-head{padding:10px 0}.tabs{width:100%}.tab{flex:1;text-align:center;padding:9px 6px}}
 
 /* queue-add link and Activity list */
 .activity{margin:0;padding:14px 0;border-top:1px solid var(--hairline)}
@@ -55,7 +54,7 @@
 .mini-btn{flex:none;padding:6px 12px;font-size:12px;border-radius:8px}
 @media (prefers-reduced-motion:reduce){.abar i.indet{animation:none}}
 
-.composer-note{margin:8px 0 0;font-size:13px;color:var(--text-2)}
+.composer-note{margin:0 0 14px;font-size:13px;color:var(--text-2)}
 .adv-body .pane>.export-bar{margin-top:16px}
 
 /* sidebar footer: storage meter, updates line; storage dialog */
