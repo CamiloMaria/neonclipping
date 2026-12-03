@@ -385,7 +385,7 @@
         '<h4>Font</h4><div class="ed-row">' + chip('data-font=""', 'Auto', !st.caption_font) + FONTS.map(f => '<button type="button" class="ed-chip' + (st.caption_font === f ? ' on' : '') + '" data-font="' + f + '" style="font-family:\'' + f + '\'">Aa</button>').join('') + '</div>' +
         '<h4>Text colour</h4>' + swatches('caption_color') + '<h4>Active word</h4>' + swatches('caption_active') + '<h4>Outline</h4>' + swatches('caption_outline') +
         '<h4>Caption profiles</h4><div class="ed-row"><select id="ed-brand-profile" aria-label="Saved caption profile"><option value="">Choose saved profile</option>' +
-        Object.keys(captionProfiles).map(name => '<option value="' + esc(name) + '">' + esc(name) + '</option>').join('') + '</select></div>' +
+        Object.keys(captionProfiles).map(name => '<option value="' + esc(name) + '" data-i18n="off">' + esc(name) + '</option>').join('') + '</select></div>' +
         '<div class="ed-row"><input type="text" id="ed-brand-name" maxlength="60" placeholder="Profile name" aria-label="Caption profile name"><button type="button" id="ed-brand-save" class="mini-btn">Save current look</button></div>' +
         '<p class="muted">Tip: drag the captions on the preview to move them.</p>';
     } else if (tab === 'framing') {

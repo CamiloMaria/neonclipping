@@ -106,7 +106,7 @@
   el('add').onclick=async()=>{try{
     const opt=el('source').selectedOptions[0];if(!opt)throw Error('Upload a source or generate a clip first.');
     const info=await request('/studio/source/'+opt.value);
-    replace([...rows,{id:opt.value,start:0,end:info.duration,label:opt.textContent}],rows.length);
+    replace([...rows,{id:opt.value,start:0,end:info.duration,label:window.I18n?I18n.original(opt):opt.textContent}],rows.length);
   }catch(e){note(e.message);}};
   el('undo').onclick=()=>{if(undo.length){redo.push(rows);rows=undo.pop();save();}};
   el('redo').onclick=()=>{if(redo.length){undo.push(rows);rows=redo.pop();save();}};

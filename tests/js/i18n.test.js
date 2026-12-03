@@ -2,7 +2,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { execFileSync } = require('node:child_process');
 const path = require('node:path');
-const { translate } = require('../../i18n.js');
+const { translate, english } = require('../../i18n.js');
 
 const D = {
   exact: { 'Make clips': 'Hacer clips' },
@@ -37,4 +37,31 @@ test('run-translate lists only the strings without a translation', () => {
     input: JSON.stringify(['Edit clip', 'Live', 'Bachata Dominicana']),
   });
   assert.deepEqual(JSON.parse(out), ['Bachata Dominicana']);
+});
+
+test('english: a Spanish value goes back to its English key and keeps the outer whitespace', () => {
+  assert.equal(english('Hacer clips', D), 'Make clips');
+  assert.equal(english(' Hacer\n clips ', D), ' Make clips ');
+});
+
+test('english: English keys and unknown text are returned as they are', () => {
+  assert.equal(english('Make clips', D), 'Make clips');
+  assert.equal(english('Bachata Dominicana', D), 'Bachata Dominicana');
+  assert.equal(english('constructor', D), 'constructor');
+});
+
+test('english: a value that is also a key is a key', () => {
+  const E = { exact: { Viral: 'Viral', Live: 'En vivo' }, patterns: [] };
+  assert.equal(english('Viral', E), 'Viral');
+  assert.equal(english('En vivo', E), 'Live');
+});
+
+test('the real dictionary: no exact value is also an exact key, so no text is both English and Spanish', () => {
+  globalThis.window = globalThis;
+  delete require.cache[require.resolve('../../i18n-es.js')];
+  require('../../i18n-es.js');
+  const { exact } = globalThis.I18N_ES, keys = new Set(Object.keys(exact).map(k => k.replace(/\s+/g, ' ').trim()));
+  const clash = Object.values(exact).filter(v => keys.has(v.replace(/\s+/g, ' ').trim()));
+  assert.deepEqual(clash, []);
+  assert.ok(keys.size > 0);
 });

@@ -19,7 +19,21 @@
     return out === null ? null : m[1] + out + m[3];
   }
 
-  if (typeof module !== 'undefined') module.exports = { translate: translate };
+  // A Spanish dictionary value goes back to its English key (outer whitespace kept); anything else is returned as is.
+  // Code that reads displayed Spanish and writes it back must not turn it into the English original.
+  var reverses = new WeakMap();
+  function english(text, dict) {
+    var rev = reverses.get(dict);
+    if (!rev) {
+      rev = {};
+      for (var k in dict.exact) if (has(dict.exact, k) && !has(rev, collapse(dict.exact[k]))) rev[collapse(dict.exact[k])] = k;
+      reverses.set(dict, rev);
+    }
+    var m = /^(\s*)([\s\S]*?)(\s*)$/.exec(text), c = collapse(m[2]);
+    return has(rev, c) && !has(dict.exact, c) ? m[1] + rev[c] + m[3] : text;
+  }
+
+  if (typeof module !== 'undefined') module.exports = { translate: translate, english: english };
   if (typeof window === 'undefined' || typeof document === 'undefined') return;
 
   var DICT = window.I18N_ES || { exact: {}, patterns: [] };
@@ -27,18 +41,10 @@
   var ATTRS = ['placeholder', 'title', 'aria-label', 'alt'];
   var SKIP_ATTR = 'script,style,video,canvas,[contenteditable],[data-i18n="off"]'; // a placeholder is UI copy, so inputs stay in
   var SKIP = 'input,textarea,' + SKIP_ATTR;
-  var values = null; // Spanish outputs of the exact entries
   var nodes = new WeakMap(); // text node -> { orig, shown }
   var shownAttr = new WeakMap(); // element -> { attr: last value the translator wrote }
   var lang = 'es';
   try { var saved = localStorage.getItem(KEY); if (saved === 'en' || saved === 'es') lang = saved; } catch (e) { /* private mode: Spanish */ }
-
-  // Code that reads Spanish and writes it back must not turn it into the English original.
-  function isValue(s) {
-    if (!values) { values = {}; for (var k in DICT.exact) if (has(DICT.exact, k)) values[collapse(DICT.exact[k])] = 1; }
-    var c = collapse(s);
-    return has(values, c) && !has(DICT.exact, c);
-  }
 
   function target(orig) { var t = lang === 'es' ? translate(orig, DICT) : null; return t === null ? orig : t; }
 
@@ -46,8 +52,8 @@
     var el = n.parentElement;
     if (!el || el.closest(SKIP)) return;
     var v = n.nodeValue, st = nodes.get(n);
-    if (!st) { if (!collapse(v)) return; st = { orig: v, shown: v }; nodes.set(n, st); }
-    else if (v !== st.shown && !isValue(v)) st.orig = v; // code wrote new text
+    if (!st) { if (!collapse(v)) return; st = { orig: english(v, DICT), shown: v }; nodes.set(n, st); }
+    else if (v !== st.shown) st.orig = english(v, DICT); // code wrote new text
     var want = target(st.orig);
     if (n.nodeValue !== want) n.nodeValue = want;
     st.shown = want;
@@ -56,7 +62,7 @@
   function attribute(el, a) {
     if (!el.hasAttribute(a) || el.closest(SKIP_ATTR)) return;
     var k = 'data-i18n-orig-' + a, cur = el.getAttribute(a), mine = shownAttr.get(el) || {};
-    var orig = el.hasAttribute(k) && (cur === mine[a] || isValue(cur)) ? el.getAttribute(k) : cur;
+    var orig = el.hasAttribute(k) && cur === mine[a] ? el.getAttribute(k) : english(cur, DICT);
     var want = target(orig);
     if (want !== orig || el.hasAttribute(k)) el.setAttribute(k, orig);
     if (cur !== want) el.setAttribute(a, want);
@@ -78,25 +84,28 @@
 
   // English text of an element (or text node) as the code wrote it, whatever is displayed.
   function original(el) {
+    if (ready) handle(observer.takeRecords()); // writes the page just made, not yet delivered to the observer
     if (el.nodeType === 3) { var s = nodes.get(el); return s ? s.orig : el.nodeValue; }
     var out = '', w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
     for (var n; (n = w.nextNode());) { var st = nodes.get(n); out += st ? st.orig : n.nodeValue; }
     return out;
   }
 
-  function t(english) { var r = translate(english, DICT); return lang === 'es' && r !== null ? r : english; }
+  function t(text) { var r = translate(text, DICT); return lang === 'es' && r !== null ? r : text; }
 
   // Created now, before any other script's observer: observers run in creation order, so a node the page
   // writes is translated before the page's own observers read it. That is why readers ask for the original.
   var ready = false;
-  var observer = new MutationObserver(function (records) {
-    if (!ready) return; // the parser is still filling text nodes; the first full pass comes at DOMContentLoaded
+  function handle(records) {
     records.forEach(function (r) {
       if (r.type === 'characterData') textNode(r.target);
       else if (r.type === 'attributes') attribute(r.target, r.attributeName);
       else r.addedNodes.forEach(function (n) { apply(n); });
     });
     observer.takeRecords();
+  }
+  var observer = new MutationObserver(function (records) {
+    if (ready) handle(records); // else the parser is still filling text nodes; the first full pass comes at DOMContentLoaded
   });
   observer.observe(document.documentElement, { childList: true, subtree: true, characterData: true,
     attributes: true, attributeFilter: ATTRS });

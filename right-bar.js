@@ -87,7 +87,7 @@
       }
       live.innerHTML = rows.length ? rows.map(r => {
         const pct = typeof r.p === 'number' ? Math.max(2, Math.min(100, Math.round(r.p * 100))) : null;
-        return '<div class="rb-row2"><div class="rb-top"><b>' + esc(r.t) + '</b>' + (r.wait ? '<span class="rb-pct">waiting</span>' : '<span class="rb-pct">' + (pct == null ? '…' : pct + '%') + '</span>') + '</div>' +
+        return '<div class="rb-row2"><div class="rb-top"><b data-i18n="off">' + esc(r.t) + '</b>' + (r.wait ? '<span class="rb-pct">waiting</span>' : '<span class="rb-pct">' + (pct == null ? '…' : pct + '%') + '</span>') + '</div>' +
           (r.wait ? '' : '<div class="rb-bar"><i' + (pct == null ? ' class="indet"' : ' style="width:' + pct + '%"') + '></i></div>') + '<small>' + esc(String(r.s).slice(0, 120)) + '</small></div>';
       }).join('') : '<small class="rb-empty">Nothing is being made right now.</small>';
     } catch (e) { live.innerHTML = '<small class="rb-empty">Activity is unavailable.</small>'; }

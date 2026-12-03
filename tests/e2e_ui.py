@@ -15,6 +15,7 @@ import re
 import sys
 import tempfile
 
+from playwright.sync_api import TimeoutError as PlaywrightTimeout
 from playwright.sync_api import sync_playwright
 
 WIDTHS = (1440, 390)
@@ -408,6 +409,15 @@ def ytdl_guide():
     raise SystemExit("ytdl.GUIDE not found")
 
 
+def wait_until(page, expr, timeout=5000):
+    """True once the page expression is truthy; False on timeout, so the caller reports it as a failure."""
+    try:
+        page.wait_for_function(expr, timeout=timeout)
+        return True
+    except PlaywrightTimeout:
+        return False
+
+
 def i18n_page(browser, args, lang, width=1440):
     ctx = browser.new_context(viewport={"width": width, "height": 900})
     ctx.add_init_script(f"localStorage.setItem('nc_auto_update','0'); localStorage.setItem('pegao-lang','{lang}');")
@@ -421,11 +431,12 @@ def i18n_page(browser, args, lang, width=1440):
 def i18n_zones(browser, args):
     """Content stays as written; UI around it is translated."""
     ctx, page = i18n_page(browser, args, "es")
-    clip = page.evaluate("fetch('/library').then(r => r.json()).then(l => l.map(c => c.id))")
+    cid = "zoneclip1"
+    # the library the page sees is this one record (title and creator are what the zones need); no data dir is assumed
+    record = {"score": 36, "score_parts": {}, "id": cid, "title": "Edit clip", "created": 1796316816.8,
+              "meta": {"w": 1080, "h": 1920, "duration": 26.7}, "settings": {"id": "s1", "layout": "blur", "creator": "c1", "title": "Edit clip"}}
+    page.route(re.compile(r"/library$"), lambda r: r.fulfill(json=[record]))
     failures = []
-    if not clip:
-        return ["the scratch data dir has no clip: the content zones cannot be built"]
-    cid = clip[0]
     job = {"status": "done", "progress": 1, "stage": "done", "elapsed_seconds": 1, "engine": "x", "phase": "done",
            "clips": [{"file": cid, "title": "Live", "start": 0, "end": 10, "score": 80, "viral": 80, "hook": "Hook line",
                       "reason": "A reason", "axes": {}, "parts": {}, "flags": []}]}
@@ -439,7 +450,8 @@ def i18n_zones(browser, args):
     # creator mini cards are built by fillCreatorFeed from the library: the scratch record belongs to creator c1
     page.evaluate("() => { const g = document.createElement('div'); g.id = 'zone-creator'; document.body.append(g); return fillCreatorFeed('c1', g); }")
     page.wait_for_selector("#zone-creator .mk b", state="attached", timeout=8000)
-    page.wait_for_timeout(300)
+    if not wait_until(page, "document.querySelector('#library .clip-card .card-links button')?.textContent.trim() === 'Editar clip'"):
+        failures.append({"part": "zones", "problem": "the library card control never showed its translation"})
     got = page.evaluate(r"""() => {
       const orig = el => I18n.original(el).trim(), txt = el => el.textContent.trim();
       const btn = document.querySelector('#library .clip-card .card-links button');
@@ -468,7 +480,7 @@ def i18n_readers(browser, args):
         if before["ytLogin"] or before["optionsTab"]:
             failures.append({"part": "readers", "problem": "precondition: helper already open", "state": before})
         page.evaluate(JS_BOT, text)
-        page.wait_for_timeout(500)
+        wait_until(page, "(() => { const n = document.getElementById('link-status'); return I18n.original(n) !== n.textContent; })()")
         after = page.evaluate(JS_READERS)
         if after["shown"].strip() == after["original"].strip():
             failures.append({"part": "readers", "case": label, "problem": "rendered text equals its original, nothing was translated"})
@@ -480,17 +492,60 @@ def i18n_readers(browser, args):
     return failures
 
 
+JS_WRITEBACK = r"""
+async (path) => {
+  // The page reads displayed Spanish, shows something else, then writes the read value back (copyText does this).
+  const until = async f => { for (let i = 0; i < 40 && !f(); i++) await new Promise(r => setTimeout(r, 50)); };
+  const b = document.createElement('button'); b.textContent = 'Copy prompt'; b.title = 'Copy prompt'; document.body.append(b);
+  await until(() => b.textContent === 'Copiar prompt' && b.title === 'Copiar prompt');
+  const read = b.textContent, readTitle = b.title;
+  if (path === 'textContent') b.textContent = 'Copied ✓'; else b.firstChild.nodeValue = 'Copied ✓';
+  b.title = 'Copied ✓';
+  const immediate = I18n.original(b); // before the observer has delivered the write
+  await until(() => b.textContent === 'Copiado ✓' && b.title === 'Copiado ✓');
+  if (path === 'textContent') b.textContent = read; else b.firstChild.nodeValue = read;
+  b.title = readTitle;
+  await until(() => b.textContent === 'Copiar prompt' && b.title === 'Copiar prompt');
+  const es = { original: I18n.original(b), text: b.textContent, title: b.title };
+  I18n.setLang('en');
+  return { immediate, es, en: { original: I18n.original(b), text: b.textContent, title: b.title } };
+}
+"""
+
+
+def i18n_writeback(browser, args):
+    """Spanish the page read and wrote back is not taken for English: switching to EN restores the English."""
+    failures = []
+    for path in ("textContent", "nodeValue"):
+        ctx, page = i18n_page(browser, args, "es")
+        got = page.evaluate(JS_WRITEBACK, path)
+        if got["es"]["text"] != "Copiar prompt":
+            failures.append({"part": "write-back", "path": path, "problem": "Spanish mode did not show the translation", "got": got["es"]})
+        if got["immediate"] != "Copied ✓":
+            failures.append({"part": "write-back", "path": path, "problem": "original() is stale right after a write", "observed": got["immediate"]})
+        if got["en"] != {"original": "Copy prompt", "text": "Copy prompt", "title": "Copy prompt"}:
+            failures.append({"part": "write-back", "path": path, "problem": "EN after a write-back is not the English source", "observed": got["en"]})
+        ctx.close()
+    return failures
+
+
 JS_ROUND = r"""
 async () => {
+  // Waits on conditions the page itself reaches; a stuck one throws and the check reports it.
+  const until = async (what, f) => { for (let i = 0; i < 60 && !f(); i++) await new Promise(r => setTimeout(r, 100)); if (!f()) throw new Error('timed out: ' + what); };
+  const $ = id => document.getElementById(id);
   // Copy button: the AI panel builds one per part from /ai/parts (mocked by the caller).
-  document.getElementById('ai-url').value = 'https://example.com/watch?v=1';
-  document.getElementById('ai-split').click();
-  const until = async f => { for (let i = 0; i < 40 && !f(); i++) await new Promise(r => setTimeout(r, 100)); };
-  await until(() => [...document.querySelectorAll('#ai-list button')].length);
-  document.querySelector('#ai-list button').click();
+  $('ai-url').value = 'https://example.com/watch?v=1';
+  $('ai-split').click();
+  await until('copy button', () => $('ai-list').querySelector('button'));
+  const copy = $('ai-list').querySelector('button');
+  copy.click();
+  await until('copied label', () => /^(Copied|Copiado)/.test(copy.textContent.trim()));
   document.querySelector('[data-preset="tl"]').click();
-  const hs = document.getElementById('hook-style'); hs.value = 'impact'; hs.dispatchEvent(new Event('change', { bubbles: true }));
-  await new Promise(r => setTimeout(r, 2200)); // the copy button restores its label after 1.5 s; the summary refreshes after 120 ms
+  const first = document.querySelector('#composer-summary b'), hs = $('hook-style');
+  hs.value = 'impact'; hs.dispatchEvent(new Event('change', { bubbles: true }));
+  await until('summary refresh', () => document.querySelector('#composer-summary b') !== first);
+  await until('copy label restored', () => /^(Copy prompt|Copiar prompt)$/.test(copy.textContent.trim())); // restored by the page after 1.5 s
 }
 """
 
@@ -506,7 +561,6 @@ def i18n_round(browser, args):
     page.evaluate(JS_ROUND)
     in_es = page.evaluate(JS_SNAPSHOT)
     page.evaluate("I18n.setLang('en')")
-    page.wait_for_timeout(300)
     back = page.evaluate(JS_SNAPSHOT)
     ctx.close()
     failures = []
@@ -523,7 +577,7 @@ def check_i18n(args):
     failures = []
     with sync_playwright() as p:
         browser = p.chromium.launch(executable_path=args.chromium or chromium_path(), headless=True)
-        for part in (i18n_zones, i18n_readers, i18n_round):
+        for part in (i18n_zones, i18n_readers, i18n_writeback, i18n_round):
             failures += part(browser, args)
         browser.close()
     return not failures, {"failures": failures}
