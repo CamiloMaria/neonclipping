@@ -6,6 +6,37 @@ NeonClipping turns long YouTube / Twitch / Kick videos (or your own MP4) into ve
 
 [![Star on GitHub](https://img.shields.io/github/stars/iamajmeena/neonclipping?style=for-the-badge&logo=github&label=Star%20on%20GitHub)](https://github.com/iamajmeena/neonclipping) [![Instagram](https://img.shields.io/badge/Follow-%40iamajmeena-E4405F?style=for-the-badge&logo=instagram&logoColor=white)](https://www.instagram.com/iamajmeena/)
 
+## Este fork
+
+Copia de [iamajmeena/neonclipping](https://github.com/iamajmeena/neonclipping) con estos arreglos:
+
+- El fondo difuminado ya no sale verde y gris cuando el video se decodifica en una GPU NVIDIA.
+- Los clips en vivo usan el modelo de subtítulos bueno (large-v3-turbo) en vez de `base`, que rompía el español rápido y con jerga.
+- El gancho de arriba sale en el idioma del clip (español si se habla español).
+- Claude (Anthropic) como IA en la nube, con Claude Haiku 5.5 ya configurado: cerca de $0.00025 por clip.
+
+### Instalar en Windows
+
+1. Instala [Git](https://git-scm.com/download/win) y [Python 3.12](https://www.python.org/downloads/) (sirve de 3.10 a 3.13). En el instalador de Python marca **Add python.exe to PATH**.
+2. Abre PowerShell y ejecuta:
+
+   ```powershell
+   git clone https://github.com/CamiloMaria/neonclipping
+   cd neonclipping
+   .\run.ps1
+   ```
+
+   La primera vez instala todo y abre la app en el navegador (http://127.0.0.1:8770). Si Windows no deja ejecutar el script, corre antes `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned`.
+3. Si arriba sale **FFmpeg** en rojo, pulsa el botón de arreglarlo: lo descarga solo.
+4. Abre **Settings → AI key**, elige **Anthropic Claude**, pega tu API key y pulsa **Save and test**. El modelo `claude-haiku-5-5` ya viene puesto.
+5. Para volver a abrirla otro día: entra a la carpeta `neonclipping` y ejecuta `.\run.ps1`.
+
+**Para actualizar:** `git pull` dentro de la carpeta.
+
+**No uses** `NeonClipping-Setup.bat` ni el botón **Update now** de la app: descargan el proyecto original y quitan estos arreglos. Instalado con `git clone`, la actualización automática queda apagada.
+
+Con una tarjeta AMD (por ejemplo una RX 580) los subtítulos y el render van por la CPU, así que cada clip tarda más que con una NVIDIA.
+
 🌐 **Website with one-click Windows setup:** <https://iamajmeena.github.io/neonclipping/>
 
 **Made by [Ajay K Meena](https://www.instagram.com/iamajmeena/)** (Director, DOP, colorist, DaVinci Resolve educator, Jaipur). If NeonClipping saves you time, please ⭐ star the repo and follow [@iamajmeena](https://www.instagram.com/iamajmeena/) on Instagram.
