@@ -13,7 +13,7 @@
     const groups = [
       { key: 'options', label: '⚙ Clip options', panels: [$('part-pick'), $('yt-login'), panelOf('accurate')] },
       { key: 'frame', label: '▣ Frame & layout', panels: [panelOf('source')] },
-      { key: 'captions', label: 'Aa Captions & heading', panels: [panelOf('captions')] },
+      { key: 'captions', label: 'Aa Captions & hook', panels: [panelOf('captions')] },
       { key: 'style', label: '✦ Style extras', panels: [$('style-panel')] },
       { key: 'tools', label: '🧰 Streams & tools', panels: tools },
     ];
@@ -132,7 +132,7 @@
         select('srcq'),
         pick('[data-layout].active b') || 'auto layout',
         $('captions') && !$('captions').checked ? 'no captions' : (pick('.caption-choice.active b') || 'GTA Neon') + ' captions',
-        select('hook-style') ? select('hook-style') + ' heading' : '',
+        select('hook-style') ? select('hook-style') + ' hook' : '',
       ].filter(Boolean);
       $('composer-summary').innerHTML = '<span>' + parts.map(p => '<b>' + esc(p) + '</b>').join(' · ') + '</span> <button type="button" class="linklike" id="composer-change">Change</button>';
       $('composer-change').onclick = () => { setAdvanced(true); open('options'); };

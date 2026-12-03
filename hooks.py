@@ -8,7 +8,7 @@ def style(body):
     """Look of the opening heading: impact (bold pop, default), neon (glow), banner (colour bar) or box (classic black box)."""
     value=body.get('hook_style')
     if value in (None,''):return DEFAULT_STYLE
-    if value not in STYLES:raise ValueError('Choose a heading style: impact, neon, banner or box.')
+    if value not in STYLES:raise ValueError('Choose an opening hook style: impact, neon, banner or box.')
     return value
 
 
@@ -45,7 +45,7 @@ def enabled(body):
     """Opening heading on (default) or off. Off means no heading text, no backing box and no local-model call."""
     value=body.get('hook_enabled',True)
     if value is None:return True
-    if not isinstance(value,bool):raise ValueError('Opening heading must be on or off.')
+    if not isinstance(value,bool):raise ValueError('Opening hook must be on or off.')
     return value
 def settings(body):
     value=body.get('hook_duration',8);duration=float(8 if value in (None,'') else value)

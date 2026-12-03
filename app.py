@@ -587,7 +587,7 @@ def start_make(b, previous=None):
       import smart
       model=smart._model(b.get('mode') in ('balanced','deep'))
       if model:
-       save(job,{'stage':f'Writing opening heading {i+1}/{len(found)}'})
+       save(job,{'stage':f'Writing opening hook {i+1}/{len(found)}'})
        c['hook']=smart._heading(model,c['transcript'])
      except Exception:pass
     if sections:

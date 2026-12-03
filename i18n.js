@@ -13,15 +13,17 @@
     var m = made.get(dict);
     if (!m) made.set(dict, m = new Map());
     out = collapse(out);
+    m.delete(out); // an older source for the same text is stale, also when this one maps to itself
     if (out === source) return;
-    m.delete(out); m.set(out, source);
+    m.set(out, source);
     if (m.size > MADE_MAX) m.delete(m.keys().next().value);
   }
 
   // A pattern's replacement: $1 is the captured text as it is, $t1 is the capture translated by the dictionary when it
-  // has an entry for it (a message built from a fixed part and a message that comes from the server).
+  // has an entry for it (a message built from a fixed part and a message that comes from the server). $$ is a dollar sign.
   function expand(rep, hit, dict) {
-    return rep.replace(/\$(t?)(\d)/g, function (_, t, n) {
+    return rep.replace(/\$(?:(\$)|(t?)(\d))/g, function (_, d, t, n) {
+      if (d) return '$';
       var c = hit[+n] === undefined ? '' : hit[+n], r = t ? translate(c, dict) : null;
       return r === null ? c : r;
     });

@@ -6,7 +6,7 @@
   const get = async path => { const r = await fetch(path); if (!r.ok) throw new Error('x'); return r.json(); };
   const STYLES = [['karaoke', 'Karaoke'], ['tiktok', 'TikTok'], ['pill', 'Pill'], ['oneword', 'One word'], ['cine', 'Cinematic'], ['boxed', 'Boxed'], ['outlined', 'Outlined'], ['comic', 'Comic'], ['gta', 'GTA Neon'], ['bold', 'Impact'], ['hormozi', 'Hormozi'], ['mrbeast', 'MrBeast'], ['clean', 'Clean']];
   const LAYOUTS = [['stack', 'Face + gameplay'], ['bottom', 'Gameplay + face'], ['blur', 'Blurred'], ['fill', 'Fill'], ['game', 'Gameplay only'], ['pip_tl', 'Cam ↖'], ['pip_tr', 'Cam ↗'], ['pip_bl', 'Cam ↙'], ['pip_br', 'Cam ↘'], ['circle', 'Circle'], ['side', 'Side by side']];
-  const HEADINGS = [['impact', 'Impact'], ['neon', 'Neon'], ['banner', 'Banner'], ['box', 'Box']];
+  const HEADINGS = [['impact', 'Impact'], ['neon', 'Neon'], ['banner', 'Banner bar'], ['box', 'Box']];
   const POS = [['Top', 520], ['Middle', 950], ['Bottom', 1450]];
   const QUAL = [['720p', '720'], ['1080p', '1080'], ['4K', '2160']];
   const ASPECT = [['9:16', 'vertical'], ['1:1', 'square'], ['4:5', 'portrait'], ['3:4', 'threefour'], ['16:9', 'landscape']];
@@ -42,7 +42,7 @@
     } else if (tab === 'layout') {
       pane.innerHTML = '<div class="rb-lays">' + LAYOUTS.map(([k, n]) => '<button type="button" class="rb-lay' + (curLayout() === k ? ' on' : '') + '" data-layout="' + k + '">' + layoutSvg(k) + '<small>' + n + '</small></button>').join('') + '</div>';
     } else if (tab === 'heading') {
-      pane.innerHTML = '<label class="rb-chk"><input type="checkbox" data-cb="hook-enabled"' + (cur('hook-enabled') ? ' checked' : '') + '> Opening heading</label>' +
+      pane.innerHTML = '<label class="rb-chk"><input type="checkbox" data-cb="hook-enabled"' + (cur('hook-enabled') ? ' checked' : '') + '> Opening hook</label>' +
         '<input id="rb-hook" class="rb-text" maxlength="65" placeholder="Opening line" value="' + esc(cur('hook')) + '">' +
         '<div class="rb-row">' + HEADINGS.map(([k, n]) => chip('data-hs="' + k + '"', n, cur('hook-style') === k)).join('') + '</div>';
     } else {
@@ -101,7 +101,7 @@
       '<div class="rb-inner"><div class="rb-head"><b>Live Preview (9:16)</b><span class="rb-badge">● Real-time style preview</span></div>' +
       '<div class="rb-stage"><canvas id="rb-canvas" width="360" height="640"></canvas><div class="rb-empty-note" id="rb-empty">Paste a link and press Get preview to see your clip here.</div></div>' +
       '<button type="button" class="rb-make secondary" id="rb-make">⚡ Make clips</button><div id="rb-live"></div>' +
-      '<div class="rb-tabs" id="rb-tabs">' + [['caption', 'Aa Caption'], ['layout', '▦ Layout'], ['heading', '✦ Heading'], ['output', '⚙ Output']].map(([k, n]) => '<button type="button" data-tab="' + k + '">' + n + '</button>').join('') + '</div>' +
+      '<div class="rb-tabs" id="rb-tabs">' + [['caption', 'Aa Caption'], ['layout', '▦ Layout'], ['heading', '✦ Hook'], ['output', '⚙ Output']].map(([k, n]) => '<button type="button" data-tab="' + k + '">' + n + '</button>').join('') + '</div>' +
       '<div class="rb-pane" id="rb-pane"></div></div>';
     document.body.append(bar);
     try { open = localStorage.getItem('neon-rightbar') !== '0' && window.innerWidth > 1280; } catch (e) { /* ignore */ }

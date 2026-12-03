@@ -2,6 +2,7 @@
 import ast
 import json
 import re
+import shutil
 import subprocess
 import sys
 import unittest
@@ -96,13 +97,18 @@ FRIENDLY_SAMPLES = [
 ]
 
 
+NODE = unittest.skipUnless(shutil.which('node'), 'node is not installed')
+
+
 class I18nCoverage(unittest.TestCase):
+    @NODE
     def test_static_ui_strings_have_spanish(self):
         allow = allow_words()
         strings = [s for name in ('index.html', 'mobile.html') for s in static_strings(name) if translatable(s, allow)]
         self.assertGreater(len(strings), 100)  # the parser really read the pages
         self.assertEqual(untranslated(strings), [])
 
+    @NODE
     def test_friendly_errors_have_spanish(self):
         self.assertEqual(len(FRIENDLY_SAMPLES), len(friendly._COMPILED), 'one sample per rule')
         shown = []

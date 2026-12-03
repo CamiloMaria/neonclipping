@@ -64,7 +64,7 @@ def normalize_action(action):
                 label = ('4K' if value == 2160 else f'{value}p') + ' download'
             elif key in ('captions', 'heading_on'):
                 value = bool(value)
-                label = ('captions ' if key == 'captions' else 'opening heading ') + ('on' if value else 'off')
+                label = ('captions ' if key == 'captions' else 'opening hook ') + ('on' if value else 'off')
             elif key == 'aspect':
                 if value not in ASPECTS:
                     return None
@@ -198,7 +198,7 @@ def parse_rules(message, context=None):
 
 
 HELP = ('I can change settings and start clips from a sentence. Try: "use pill captions", "3 clips of 30-45 seconds in 4K", '
-        '"face + gameplay layout, no opening heading", "make clips from <link>", or select a clip and say "this clip: tiktok captions".')
+        '"face + gameplay layout, no opening hook", "make clips from <link>", or select a clip and say "this clip: tiktok captions".')
 
 
 def _model_prompt(message, context):
