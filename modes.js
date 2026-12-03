@@ -89,11 +89,11 @@
   }
   function addSidebarItem() {
     const side = document.querySelector('aside.sidebar'); if (!side || $('side-settings')) return;
-    const navs = side.querySelectorAll('.nav'); const last = navs[navs.length - 1]; if (!last) return;
-    const b = document.createElement('button'); b.type = 'button'; b.className = 'nav'; b.id = 'side-settings'; b.innerHTML = '⚙ &nbsp; Settings';
+    const group = $('nav-system'); if (!group) return;
+    const b = document.createElement('button'); b.type = 'button'; b.className = 'nav'; b.id = 'side-settings'; b.dataset.hue = '6';
+    b.innerHTML = '<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 4h-7M10 4H3M21 12h-9M8 12H3M21 20h-5M12 20H3M14 2v4M8 10v4M16 18v4"/></svg><span class="nav-text">Settings</span>';
     b.onclick = () => settingsDialog('key');
-    const campaigns = $('side-campaigns');
-    if (campaigns) campaigns.before(b); else last.after(b);
+    group.append(b);
   }
 
   // ---------- API key pane

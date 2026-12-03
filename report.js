@@ -2,8 +2,8 @@
 (() => {
   const css = `
   #rp-btn{position:fixed;right:14px;bottom:14px;z-index:60;background:var(--panel,#171320);color:var(--white,#fbf6ff);border:1px solid var(--line,#30263e);border-radius:999px;padding:9px 14px;font:600 13px system-ui,sans-serif;cursor:pointer;box-shadow:0 4px 18px #0008}
-  #rp-btn:hover{border-color:var(--pink,#ff4ba5)}
-  #rp-dlg{width:min(720px,94vw);max-height:90vh;overflow:auto;background:var(--panel,#171320);color:var(--white,#fbf6ff);border:1px solid var(--pink,#ff4ba5);border-radius:16px;padding:20px 22px;font:14px/1.5 system-ui,sans-serif}
+  #rp-btn:hover{border-color:var(--brand,#ff8a1f)}
+  #rp-dlg{width:min(720px,94vw);max-height:90vh;overflow:auto;background:var(--panel,#171320);color:var(--white,#fbf6ff);border:1px solid var(--hairline,#2e2923);border-radius:16px;padding:20px 22px;font:14px/1.5 system-ui,sans-serif}
   #rp-dlg::backdrop{background:#000a}
   #rp-dlg h2{margin:0 0 4px;font-size:20px}
   #rp-dlg .rp-hi{color:var(--cyan,#58e8f7)}
@@ -11,9 +11,9 @@
   #rp-dlg .rp-card b{display:block;margin-bottom:2px}
   #rp-dlg .rp-safe{border-color:var(--lime,#d4fb58)}
   #rp-dlg p{margin:4px 0;color:var(--muted,#a99db7)}
-  #rp-dlg textarea{width:100%;box-sizing:border-box;background:#0b0912;color:var(--white,#fbf6ff);border:1px solid var(--line,#30263e);border-radius:8px;padding:8px;font:12px/1.4 ui-monospace,Consolas,monospace}
-  #rp-dlg button,#rp-dlg a.rp-a{background:var(--pink,#ff4ba5);color:#14081a;border:0;border-radius:8px;padding:8px 14px;font:700 13px system-ui,sans-serif;cursor:pointer;text-decoration:none;display:inline-block;margin-top:6px}
-  #rp-dlg button[disabled]{opacity:.4;cursor:not-allowed}
+  #rp-dlg textarea{width:100%;box-sizing:border-box;background:var(--sunken,#110f0d);color:var(--white,#f3eee8);border:1px solid var(--line,#30263e);border-radius:8px;padding:8px;font:12px/1.4 ui-monospace,Consolas,monospace}
+  #rp-dlg button,#rp-dlg a.rp-a{background:var(--brand,#ff8a1f);color:var(--brand-ink,#1a1208);border:0;border-radius:8px;padding:8px 14px;font:700 13px system-ui,sans-serif;cursor:pointer;text-decoration:none;display:inline-block;margin-top:6px}
+  #rp-dlg button[disabled]{background:var(--sunken,#110f0d);color:var(--muted,#a39a8f);cursor:not-allowed}
   #rp-dlg .rp-x{background:transparent;color:var(--muted,#a99db7);border:1px solid var(--line,#30263e)}
   #rp-dlg label.rp-c{display:flex;gap:8px;align-items:flex-start;margin-top:6px;color:var(--white,#fbf6ff)}
   #rp-msg{margin-top:6px;color:var(--lime,#d4fb58)}`;

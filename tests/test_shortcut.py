@@ -19,6 +19,7 @@ class Shortcut(unittest.TestCase):
     def test_manifest_installable(self):
         m = shortcut.manifest()
         self.assertEqual((m['start_url'], m['display']), ('/', 'standalone'))
+        self.assertEqual((m['name'], m['short_name'], m['theme_color'], m['background_color']), ('Pegao', 'Pegao', '#141210', '#141210'))
         self.assertTrue(m['icons'])
 
 

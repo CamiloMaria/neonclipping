@@ -77,3 +77,8 @@ __pycache__/
 !NOTICE
 !CLA.md
 !CONTRIBUTING.md
+
+!pegao.css
+!theme.js
+!fonts/
+!fonts/*

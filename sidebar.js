@@ -1,4 +1,4 @@
-// Left sidebar helpers: Storage (free space, clean-up, data folder) and Supporters as a small toggle.
+// Left sidebar helpers: Storage (free space, clean-up, data folder), the Updates line and the Live shortcut.
 (function () {
   const $ = id => document.getElementById(id);
   const esc = t => String(t == null ? '' : t).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -13,14 +13,14 @@
   function init() {
     const side = document.querySelector('aside.sidebar');
     if (!side || $('side-storage')) return;
-    const anchor = $('report-side') || side.querySelector('.side-note');
+    const anchor = $('report-side');
 
     // ---- Storage card
     const card = document.createElement('button');
     card.type = 'button';
     card.id = 'side-storage';
     card.className = 'side-card';
-    card.innerHTML = '<span class="sc-title">▤ Storage</span><span class="sc-line" id="side-storage-line">checking…</span><span class="sc-bar"><i id="side-storage-bar"></i></span>';
+    card.innerHTML = '<span class="sc-title">Storage</span><span class="sc-line" id="side-storage-line">checking…</span><span class="sc-bar"><i id="side-storage-bar"></i></span>';
     if (anchor) anchor.before(card); else side.append(card);
 
     const dlg = document.createElement('dialog');
@@ -123,7 +123,7 @@
     ver.type = 'button';
     ver.id = 'side-version';
     ver.className = 'side-card';
-    ver.innerHTML = '<span class="sc-title">⟳ Updates</span><span class="sc-line" id="side-version-line">checking…</span>';
+    ver.innerHTML = '<span class="sc-title">Updates</span><span class="sc-line" id="side-version-line">checking…</span>';
     (card.after ? card : side).after(ver);
     async function versionLine(force) {
       try {
@@ -137,23 +137,14 @@
     ver.onclick = () => { const bar = $('update-bar'); if (bar && !bar.hidden) bar.scrollIntoView({ block: 'center', behavior: 'smooth' }); else versionLine(); };
     versionLine();
 
-    // ---- Supporters as a small toggle
-    const sup = $('supporters');
-    if (sup) {
-      const toggle = document.createElement('button');
-      toggle.type = 'button';
-      toggle.className = 'side-toggle';
-      sup.before(toggle);
-      sup.classList.add('collapsed');
-      const label = () => {
-        const n = sup.querySelectorAll('.supporter').length;
-        toggle.innerHTML = '<span>♥ Supporters' + (n ? ' (' + n + ')' : '') + '</span><span class="chev">' + (sup.classList.contains('collapsed') ? '▸' : '▾') + '</span>';
-        toggle.hidden = sup.hidden;
-      };
-      toggle.onclick = () => { sup.classList.toggle('collapsed'); label(); };
-      new MutationObserver(label).observe(sup, { attributes: true, attributeFilter: ['hidden'], childList: true, subtree: true });
-      label();
-    }
+    // ---- Live: opens Create clips on the live-clipping panel
+    const live = $('side-live');
+    if (live) live.onclick = () => {
+      const editor = document.querySelector('[data-view=editor]'); if (editor) editor.click();
+      const adv = $('adv-toggle'); if (adv && adv.getAttribute('aria-expanded') !== 'true') adv.click();
+      const tab = document.querySelector('#adv .tab[data-key=tools]'); if (tab && !tab.classList.contains('on')) tab.click();
+      const panel = $('live-panel'); if (panel) panel.scrollIntoView({ block: 'start', behavior: 'smooth' });
+    };
   }
   if (document.readyState === 'complete') setTimeout(init, 400);
   else window.addEventListener('load', () => setTimeout(init, 400));

@@ -73,15 +73,22 @@ def create():
     return {'made': made, 'note': 'Shortcut made.' if made else 'No Desktop folder found.'}
 
 
+# The brand mark: a mango squircle with a play-notch cut out of it (the same path is inlined in the sidebar).
+MARK_PATH = ('M18 0H46C58 0 64 6 64 18V46C64 58 58 64 46 64H18C6 64 0 58 0 46V18C0 6 6 0 18 0Z'
+             'M24 18L47 32L24 46Z')
+FAVICON = ("<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'>"
+           f"<path fill='#FF8A1F' fill-rule='evenodd' d='{MARK_PATH}'/></svg>")
+
+
 def manifest():
-    return {'name': 'NeonClipping', 'short_name': 'NeonClipping', 'start_url': '/', 'scope': '/', 'display': 'standalone',
-            'background_color': '#0b0912', 'theme_color': '#ff3d6e', 'description': 'Long video to captioned 9:16 clips, on your own PC.',
-            'icons': [{'src': '/phone-icon.svg', 'sizes': 'any', 'type': 'image/svg+xml', 'purpose': 'any'}]}
+    return {'name': 'Pegao', 'short_name': 'Pegao', 'start_url': '/', 'scope': '/', 'display': 'standalone',
+            'background_color': '#141210', 'theme_color': '#141210', 'description': 'Long video to captioned 9:16 clips, on your own PC.',
+            'icons': [{'src': '/favicon.svg', 'sizes': 'any', 'type': 'image/svg+xml', 'purpose': 'any'}]}
 
 
 def attach(app):
     from fastapi import HTTPException
-    from fastapi.responses import JSONResponse
+    from fastapi.responses import JSONResponse, Response
 
     @app.post('/shortcut')
     def make_shortcut():
@@ -93,3 +100,7 @@ def attach(app):
     @app.get('/app.webmanifest')
     def app_manifest():
         return JSONResponse(manifest(), media_type='application/manifest+json')
+
+    @app.get('/favicon.svg')
+    def favicon():
+        return Response(FAVICON, media_type='image/svg+xml')
