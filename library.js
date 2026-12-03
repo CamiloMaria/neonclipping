@@ -88,7 +88,7 @@
         if (window.__storageLine) window.__storageLine();
         setTimeout(() => { $('lib-msg').textContent = ''; }, 8000);
         if (selecting) { decorate(); refreshCount(); }
-      } catch (e) { $('lib-msg').textContent = e.message; }
+      } catch (e) { showError($('lib-msg'), e); }
     }
     $('lib-select').onclick = () => setSelecting(true);
     $('lib-done').onclick = () => setSelecting(false);

@@ -166,10 +166,18 @@ main{margin:var(--inset) var(--inset) var(--inset) var(--side-w);padding:28px 32
 /* loading silhouette and error block */
 .skeleton{display:block;min-height:1em;border-radius:var(--r-sm);background:linear-gradient(90deg,var(--sunken) 0,var(--raised) 50%,var(--sunken) 100%);background-size:200% 100%;animation:pegao-shimmer 1.4s linear infinite}
 @keyframes pegao-shimmer{from{background-position:200% 0}to{background-position:-200% 0}}
-.error-box{display:flex;flex-wrap:wrap;gap:4px 10px;align-items:flex-start;padding:12px 14px;border:1px solid var(--bad-line);border-radius:var(--r-md);background:var(--bad-bg);color:var(--text)}
-.error-box::before{content:"!";display:grid;place-items:center;width:20px;height:20px;flex:none;border:2px solid var(--bad-fg);border-radius:50%;color:var(--bad-fg);font:700 12px/1 var(--font-sans)}
-.error-box>*{flex:1 1 calc(100% - 40px);margin:0}
-.error-box summary{cursor:pointer;color:var(--text-muted)}
+.error-box{display:grid;grid-template-columns:20px minmax(0,1fr) auto;gap:6px 10px;align-items:start;box-sizing:border-box;width:100%;margin:6px 0;padding:12px 14px;border:1px solid var(--bad-line);border-radius:var(--r-md);background:var(--bad-bg);color:var(--text);font:400 14px/1.5 var(--font-sans);text-align:left}
+.error-box::before{content:"!";grid-row:1;grid-column:1;display:grid;place-items:center;width:20px;height:20px;margin-top:1px;border:2px solid var(--bad-fg);border-radius:50%;box-sizing:border-box;color:var(--bad-fg);font:700 12px/1 var(--font-sans)}
+:has(>.error-box){display:block;flex:1 1 100%;min-width:0}
+.error-text{grid-column:2;margin:0;font-weight:500;color:var(--text);overflow-wrap:anywhere}
+.error-actions{grid-column:3;grid-row:1;display:flex;gap:6px;align-items:flex-start}
+.error-actions button{min-height:32px;min-width:32px;padding:4px 10px;border:1px solid var(--bad-line);border-radius:var(--r-sm);background:transparent;color:var(--text);font:500 13px/1.2 var(--font-sans);cursor:pointer}
+.error-actions .error-close{font-size:18px;line-height:1}
+.error-actions button:hover{background:var(--bad-bg);border-color:var(--bad-fg)}
+.error-box details{grid-column:2/-1;min-width:0}
+.error-box summary{cursor:pointer;color:var(--text-2);font-size:13px}
+.error-box pre{margin:6px 0 0;padding:8px 10px;max-height:200px;overflow:auto;border-radius:var(--r-sm);background:var(--sunken);color:var(--text-2);font:400 13px/1.5 var(--font-mono);white-space:pre-wrap;overflow-wrap:anywhere}
+@media(max-width:760px){.error-actions button,.error-box summary{min-height:44px;min-width:44px;display:inline-flex;align-items:center;justify-content:center}.error-box summary{justify-content:flex-start}.error-box{grid-template-columns:20px minmax(0,1fr)}.error-actions{grid-column:2;grid-row:auto}.error-box details{grid-column:2}}
 
 /* Create clips: header, field label, and one work surface (the main panel is the surface; blocks in it are not boxed) */
 .create-head{display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:14px 24px;margin:0 0 22px}

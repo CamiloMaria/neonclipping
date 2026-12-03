@@ -2,7 +2,7 @@
 
     uv run -q --with playwright python tests/e2e_ui.py --base http://127.0.0.1:8790 <check> [...]
 
-Checks: views, overflow, contrast, inventory, crawl, primaries, primaries-by-state, live-panel, sys-pill, i18n, appearance.
+Checks: views, overflow, contrast, inventory, crawl, primaries, primaries-by-state, live-panel, sys-pill, i18n, appearance, errors.
 Each prints a JSON report and exits 1 when it fails. To add a check, write a
 function ``(args) -> (ok, report)`` and register it in CHECKS.
 """
@@ -270,6 +270,11 @@ def states(page):
                 page.wait_for_timeout(250)
                 if mode == "video":
                     yield "view:editor/video"
+                    page.wait_for_selector("#composer-note", state="attached")  # built by the composer script after load
+                    page.evaluate(JS_ERRORS_SHOW)  # a known and an unknown error with long unbroken text, details open
+                    page.wait_for_timeout(250)
+                    yield "view:editor/video/errors"
+                    page.evaluate(JS_ERRORS_CLEAR)
         yield from advanced_states(page, f"view:{view}")
     editor = page.locator(CLIP_EDITOR_NAV)
     if editor.count() and editor.is_visible():
@@ -296,6 +301,18 @@ def states(page):
         yield from click_tabs(page, TAB_SELECTOR, name, skip_selected=True)
         close_dialogs(page)
 
+
+JS_ERRORS_SHOW = r"""() => {
+  const link = document.getElementById('link-status'), note = document.getElementById('composer-note');
+  window.__errSaved = { link: link.innerHTML, linkClass: link.className, note: note.innerHTML, noteHidden: note.hidden };
+  showError(link, new Error('Paste a full YouTube, Twitch or Kick video URL.'));
+  showError(note, new Error('ERROR: unexpected failure ' + 'x'.repeat(160) + ' https://example.com/' + 'a'.repeat(120)));
+  for (const d of document.querySelectorAll('.error-box details')) d.open = true;
+}"""
+JS_ERRORS_CLEAR = r"""() => {
+  const link = document.getElementById('link-status'), note = document.getElementById('composer-note'), s = window.__errSaved;
+  link.innerHTML = s.link; link.className = s.linkClass; note.innerHTML = s.note; note.hidden = s.noteHidden;
+}"""
 
 THEME_MISMATCH = []  # states whose applied theme differs from the requested one
 
@@ -917,10 +934,78 @@ def check_sys_pill(args):
     return not failures, {"failures": failures}
 
 
+JS_ERROR_PROBE = r"""(sel) => { const b = document.querySelector(sel); if (!b) return null;
+  const t = e => (e ? e.textContent.replace(/\s+/g, ' ').trim() : null);
+  return { sentence: t(b.querySelector('.error-text')), original: t(b.querySelector('details pre')), label: t(b.querySelector('summary')),
+           copy: t(b.querySelector('.error-copy')), close: (b.querySelector('.error-close') || {getAttribute: () => null}).getAttribute('aria-label'),
+           visible: __e2e.shown(b), pre_off: b.querySelector('details pre') ? b.querySelector('details pre').dataset.i18n : null }; }"""
+
+
+def check_errors(args):
+    """Every user-visible error is a persistent box: a Spanish sentence, the English original under Details, copy and close."""
+    failures = []
+
+    def expect(step, got, **want):
+        if got is None:
+            failures.append({"step": step, "problem": "no error box"})
+            return
+        diff = {k: [want[k], got[k]] for k in want if got[k] != want[k]}
+        if diff:
+            failures.append({"step": step, "expected_vs_observed": diff})
+
+    known = "Paste a full YouTube, Twitch or Kick video URL."
+    try:
+        with sync_playwright() as p:
+            browser = p.chromium.launch(executable_path=args.chromium or chromium_path(), headless=True)
+            ctx, page = editor_page(browser, args)
+            page.click(f'{INPUT_SEG} [data-mode="video"]')
+            page.fill("#url", "not a video link")
+            page.click("#link")
+            box = "#link-status .error-box"
+            wait_until(page, f"!!document.querySelector('{box}')")
+            expect("bad link", page.evaluate(JS_ERROR_PROBE, box), sentence="Pega la URL completa de un video de YouTube, Twitch o Kick.",
+                   original=known, label="Detalles", copy="Copiar texto", close="Cerrar", visible=True, pre_off="off")
+            page.wait_for_timeout(30000)  # real page time: nothing hides the box
+            expect("still there after 30 s", page.evaluate(JS_ERROR_PROBE, box), original=known, visible=True)
+            page.click(f"{box} .error-copy")
+            expect("copy feedback", page.evaluate(JS_ERROR_PROBE, box), copy="Copiado")
+            page.evaluate("I18n.setLang('en')")
+            expect("English", page.evaluate(JS_ERROR_PROBE, box), sentence=known, label="Details", copy="Copied", original=known)
+            page.evaluate("I18n.setLang('es')")
+            page.click(f"{box} .error-close")
+            if page.locator(box).count():
+                failures.append({"step": "close", "problem": "the box is still there after Close"})
+            # an error the dictionary does not know: the generic sentence, the original kept
+            page.route(re.compile(r"/link$"), lambda r: r.fulfill(status=500, json={"detail": "zzz unexpected failure 42"}))
+            page.click("#link")
+            wait_until(page, f"!!document.querySelector('{box}')")
+            expect("unknown error", page.evaluate(JS_ERROR_PROBE, box), sentence="Algo falló.", original="zzz unexpected failure 42", label="Detalles")
+            # a failure from a button of the editor lands under the Create clips header, where it shows in both input modes
+            page.evaluate("document.getElementById('analyze').click()")
+            note = "#composer-note .error-box"
+            wait_until(page, f"!!document.querySelector('{note}')")
+            expect("note", page.evaluate(JS_ERROR_PROBE, note), sentence="Primero añade un enlace de video o sube un archivo.",
+                   original="Add a video link or upload a file first.", visible=True)
+            page.click(f'{INPUT_SEG} [data-mode="live"]')
+            expect("note in live mode", page.evaluate(JS_ERROR_PROBE, note), visible=True)
+            ctx.close()
+            # touch targets of the box buttons at 390
+            ctx, page = editor_page(browser, args, width=390)
+            page.evaluate("showError(document.getElementById('composer-note'), new Error('zzz unexpected failure 42'))")
+            small = page.evaluate(JS_SMALL, "#composer-note .error-box button, #composer-note .error-box summary")
+            if small:
+                failures.append({"step": "touch targets at 390", "under_44": small})
+            ctx.close()
+            browser.close()
+    except PlaywrightTimeout as e:  # a missing box or control is a failed step, not a crash
+        failures.append({"step": "timeout", "problem": str(e).splitlines()[0]})
+    return not failures, {"failures": failures}
+
+
 CHECKS = {"views": check_views, "overflow": check_overflow, "contrast": check_contrast,
           "inventory": check_inventory, "crawl": check_crawl, "primaries": check_primaries, "primaries-by-state": check_primaries_by_state,
           "live-panel": check_live_panel, "sys-pill": check_sys_pill, "i18n": check_i18n,
-          "appearance": check_appearance}
+          "appearance": check_appearance, "errors": check_errors}
 
 
 def main():

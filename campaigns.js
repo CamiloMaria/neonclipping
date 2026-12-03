@@ -158,7 +158,7 @@
           ' · USD · Check each brief for eligibility and payout terms.'
         : 'No featured offers are available right now.';
     } catch {
-      if (attempt === loadNumber) dealNote.textContent = 'Featured offers are temporarily unavailable.';
+      if (attempt === loadNumber) showError(dealNote, 'Featured offers are temporarily unavailable.');
     }
   }
 
@@ -209,7 +209,7 @@
       loadDeals(platforms.find(platform => platform.id === 'contentrewards'), attempt);
     } catch {
       if (attempt !== loadNumber) return;
-      feedback.textContent = 'Campaigns could not load. ';
+      showError(feedback, 'Campaigns could not load.');
       const retry = element('button', 'mini-btn', 'Retry');
       retry.type = 'button';
       retry.onclick = () => open(currentFilter);

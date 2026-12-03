@@ -232,6 +232,10 @@ module.exports = {
   '^✂ Clip the last (\\d+) s now$': '✂ Clip the last 5 s now',
   '^● Recording (\\d+:\\d+)$': '● Recording 5:5',
   '^All good · (\\d+) notes$': 'All good · 5 notes',
+  // live session strings on the main branch: written like their producer (f-string and concatenation with the streamlink log tail)
+  '^Connection to the stream dropped\\. Reconnecting \\((\\d+)\\/(\\d+)\\)$': 'Connection to the stream dropped. Reconnecting (' + 2 + '/' + 5 + ')',
+  '^Lost the connection to the stream and could not reconnect \\(it may have ended\\)\\. (.*)$': 'Lost the connection to the stream and could not reconnect (it may have ended). ' + '[cli][warning] Stream timed out',
+  '^Cloud AI request failed \\((.+)\\):$': 'Cloud AI request failed (' + 'TimeoutError' + '): ' + '',
   '^(\\d+) this session$': '5 this session',
   '^Cutting the last (\\d+) s…$': 'Cutting the last 5 s…',
   '^(\\d+)% · (.*)$': '5% · foo',

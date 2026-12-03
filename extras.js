@@ -79,7 +79,7 @@
       const j = await r.json();
       if (!r.ok) throw Error(j.detail || 'Upload failed');
       assets[key] = j.id; nameEl.textContent = j.name || 'uploaded';
-    } catch (e) { assets[key] = ''; nameEl.textContent = '⚠ ' + e.message; }
+    } catch (e) { assets[key] = ''; showError(nameEl, e); }
   }
   const hook = (id, fn) => { const el = $(id); if (el) el.addEventListener('change', fn); };
   hook('st-bg-file', e => { const f = e.target.files[0]; if (f) { uploadAsset(f, 'image', $('st-bg-name'), 'bg_image'); if ($('st-bg-mode').value === 'none') $('st-bg-mode').value = 'image'; } });
@@ -93,7 +93,7 @@
   if($('mode')){const panel=document.createElement('details');panel.className='caption-brand';panel.innerHTML='<summary>Tell the AI what you want (topic, time, style)</summary><p class="muted">Write it plainly: a topic, a time (<b data-i18n="off">1:35:00</b>, <b data-i18n="off">10:00-12:00</b>, <b data-i18n="off">end mein</b>, <b data-i18n="off">shuru mein</b>) and a style (<b data-i18n="off">funny</b>, <b data-i18n="off">chase</b>, <b data-i18n="off">reaction</b>). Write <b>only a time</b> (<b data-i18n="off">1:35:00</b> or <b data-i18n="off">1:35:00 to 1:36:00</b>) and exactly that clip is made. Add words (funny, chase) and the times become hints that add points and extra moments. A topic guides ranking. Required and excluded phrases are hard transcript filters; fewer clips may match.</p><label>Transcript focus<textarea id="focus-brief" rows="2" maxlength="800" placeholder="Funny moments first, police chase near the end, more from around 1:35:00…"></textarea></label><label>Must mention at least one phrase<input id="focus-include" placeholder="brand name, product name (comma-separated)"></label><label>Exclude passages mentioning<input id="focus-exclude" placeholder="sponsor, subscribe (comma-separated)"></label>';$('mode').closest('label').parentNode.append(panel);}
   const lang = $('language');
   if($('mode')){const label=document.createElement('label');label.textContent='Moment mix';const select=document.createElement('select');select.id='moment-profile';select.innerHTML='<option value="balanced">Balanced: action + dialogue + story</option><option value="action">Action / high energy</option><option value="dialogue">Dialogue, humour & insights</option>';label.append(select);$('mode').closest('label').after(label);}
-  if($('hook')){const duration=document.createElement('label');duration.textContent='Opening hook duration (seconds)';const input=document.createElement('input');input.id='hook-duration';input.type='number';input.min='2';input.max='60';input.value='8';duration.append(input);$('hook').closest('label').after(duration);const backing=document.createElement('label');backing.className='check';backing.innerHTML='<input id="hook-background" type="checkbox" checked> Black backing behind opening hook';duration.after(backing);const improve=document.createElement('button');improve.textContent='Improve opening hook';improve.onclick=async()=>{try{const selected=collectWords();if(!selected?.length)throw Error('Generate or import this clip subtitles first.');improve.disabled=true;status('Writing a grounded hook with the local model…');const result=await request('/hooks/suggest',{text:selected.map(w=>w.text).join(' ')});$('hook').value=result.hook;status('Hook ready. Review the wording, then apply or export.');}catch(error){status(error.message);}finally{improve.disabled=false;}};backing.after(improve);const en=document.createElement('label');en.className='check';en.innerHTML='<input id="hook-enabled" type="checkbox" checked> Show opening hook on the clip';$('hook').closest('label').after(en);const fd=document.createElement('label');fd.className='check';fd.innerHTML='<input id="fade-inout" type="checkbox"> Fade in / out (0.3 s, picture and sound)';en.after(fd);const hs=document.createElement('label');hs.textContent='Hook look';const sel=document.createElement('select');sel.id='hook-style';[['impact','Impact (bold pop)'],['neon','Neon glow'],['banner','Banner bar'],['box','Classic box']].forEach(([v,t])=>{const o=document.createElement('option');o.value=v;o.textContent=t;sel.append(o);});hs.append(sel);fd.after(hs);}
+  if($('hook')){const duration=document.createElement('label');duration.textContent='Opening hook duration (seconds)';const input=document.createElement('input');input.id='hook-duration';input.type='number';input.min='2';input.max='60';input.value='8';duration.append(input);$('hook').closest('label').after(duration);const backing=document.createElement('label');backing.className='check';backing.innerHTML='<input id="hook-background" type="checkbox" checked> Black backing behind opening hook';duration.after(backing);const improve=document.createElement('button');improve.textContent='Improve opening hook';improve.onclick=async()=>{try{const selected=collectWords();if(!selected?.length)throw Error('Generate or import this clip subtitles first.');improve.disabled=true;status('Writing a grounded hook with the local model…');const result=await request('/hooks/suggest',{text:selected.map(w=>w.text).join(' ')});$('hook').value=result.hook;status('Hook ready. Review the wording, then apply or export.');}catch(error){fail(error);}finally{improve.disabled=false;}};backing.after(improve);const en=document.createElement('label');en.className='check';en.innerHTML='<input id="hook-enabled" type="checkbox" checked> Show opening hook on the clip';$('hook').closest('label').after(en);const fd=document.createElement('label');fd.className='check';fd.innerHTML='<input id="fade-inout" type="checkbox"> Fade in / out (0.3 s, picture and sound)';en.after(fd);const hs=document.createElement('label');hs.textContent='Hook look';const sel=document.createElement('select');sel.id='hook-style';[['impact','Impact (bold pop)'],['neon','Neon glow'],['banner','Banner bar'],['box','Classic box']].forEach(([v,t])=>{const o=document.createElement('option');o.value=v;o.textContent=t;sel.append(o);});hs.append(sel);fd.after(hs);}
   if(lang){
     const panel=document.createElement('details');panel.className='caption-brand';
     const summary=document.createElement('summary');summary.textContent='Custom caption look & saved profiles';panel.append(summary);
@@ -107,8 +107,8 @@
     (lang.closest('label')||lang).parentNode.append(panel);
     let stored={};async function refresh(){const data=await request('/brands');stored=data.profiles;profiles.replaceChildren(new Option('Choose a profile',''));for(const key of Object.keys(stored))profiles.add(new Option(key,key));}
     profiles.onchange=()=>{const config=stored[profiles.value];if(config){for(const key of BRAND_KEYS)$('brand-'+key).value=config[key]||'';name.value=profiles.value;status('Caption profile loaded. Apply or export to update the video.');}};
-    save.onclick=async()=>{try{const settings={};for(const key of BRAND_KEYS){const value=$('brand-'+key).value;if(value)settings[key]=value;}await request('/brands',{name:name.value,settings});await refresh();profiles.value=name.value;status('Caption profile saved on this computer.');}catch(error){status(error.message);}};
-    refresh().catch(error=>status(error.message));
+    save.onclick=async()=>{try{const settings={};for(const key of BRAND_KEYS){const value=$('brand-'+key).value;if(value)settings[key]=value;}await request('/brands',{name:name.value,settings});await refresh();profiles.value=name.value;status('Caption profile saved on this computer.');}catch(error){fail(error);}};
+    refresh().catch(fail);
   }
   if (lang && !$('caption-anim')) {
     const anchor = lang.closest('label') || lang;
@@ -126,13 +126,13 @@
     }
     const paste=document.createElement('details');paste.className='caption-brand';const title=document.createElement('summary');title.textContent='Paste subtitle text';paste.append(title);
     const text=document.createElement('textarea');text.rows=6;text.setAttribute('aria-label','Subtitle file contents');text.placeholder='Paste SRT, ASS or WebVTT contents here';paste.append(text);
-    const importButton=document.createElement('button');importButton.textContent='Import pasted subtitles';importButton.onclick=async()=>{try{await importText(text.value,'pasted text');}catch(error){status(error.message);}};paste.append(importButton);basis.after(paste);
+    const importButton=document.createElement('button');importButton.textContent='Import pasted subtitles';importButton.onclick=async()=>{try{await importText(text.value,'pasted text');}catch(error){fail(error);}};paste.append(importButton);basis.after(paste);
     $('srt-file').addEventListener('change', async e => {
       const f = e.target.files[0]; e.target.value = '';
       if (!f) return;
       try {
         await importText(await f.text(),f.name);
-      } catch (err) { status(err.message); }
+      } catch (err) { fail(err); }
     });
   }
 
@@ -159,7 +159,7 @@
         } else {
           $('preset-note').textContent = 'No facecam found: ' + (r.reason || 'nothing convincing') + '. Pick a position or draw the boxes yourself.';
         }
-      } catch (e) { $('preset-note').textContent = e.message; } finally { b.disabled = false; }
+      } catch (e) { showError($('preset-note'), e); } finally { b.disabled = false; }
     };
   }
 
@@ -314,7 +314,7 @@
           const c = document.createElement('button'); c.className = 'secondary'; c.textContent = 'Copy prompt'; c.onclick = () => copyText(p.prompt, c);
           d.append(t, m, c); $('ai-list').append(d);
         }
-      } catch (e) { aiStatus('⚠ ' + e.message); } finally { $('ai-split').disabled = false; }
+      } catch (e) { showError($('ai-status'), e); } finally { $('ai-split').disabled = false; }
     };
     $('ai-read').onclick = async () => {
       try {
@@ -328,7 +328,7 @@
         });
         if (r.rejected.length) { const n = document.createElement('small'); n.textContent = r.rejected.length + ' lines skipped: ' + r.rejected.slice(0, 3).map(x => x.why).join(', '); $('ai-moments').append(n); }
         $('ai-make').disabled = false; aiStatus(r.moments.length + ' moments ready.');
-      } catch (e) { aiStatus('⚠ ' + e.message); $('ai-make').disabled = true; }
+      } catch (e) { showError($('ai-status'), e); $('ai-make').disabled = true; }
     };
     $('ai-make').onclick = () => {
       const picked = [...$('ai-moments').querySelectorAll('input[type=checkbox]')].filter(c => c.checked).map(c => aiMoments[Number(c.dataset.i)]);

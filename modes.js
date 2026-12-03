@@ -73,7 +73,7 @@
   // ---------- Automation: watch folder, webhook, words to avoid
   async function autoPane() {
     const b = $('st-body'); b.innerHTML = 'Loading…'; let s = {};
-    try { s = await request('/automation'); } catch (e) { b.textContent = e.message; return; }
+    try { s = await request('/automation'); } catch (e) { showError(b, e); return; }
     b.innerHTML = '<div class="au-card"><label class="au-sw"><input type="checkbox" id="au-on"' + (s.watch_on ? ' checked' : '') + '><b>📂 Watch a folder</b></label>' +
       '<small>Drop a finished recording into this folder and clips are made by themselves, even overnight. Status: <b id="au-status">' + esc(s.status || 'off') + '</b>' + (s.last ? ' · last: ' + esc(s.last) : '') + '</small>' +
       '<input id="au-folder" placeholder="Full folder path, e.g. D:\\Recordings" value="' + esc(s.watch_folder || '') + '">' +
@@ -91,7 +91,7 @@
     try {
       const s = await request('/automation', { watch_folder: $('au-folder').value.trim(), watch_on: $('au-on').checked, watch_count: Number($('au-count').value) || 4, watch_mode: $('au-mode').value, webhook_url: $('au-hook').value.trim(), banned: $('au-banned').value });
       note('✓ Saved' + (s.watch_on ? ' · watching ' + s.watch_folder : ''));
-    } catch (e) { note('✗ ' + e.message); }
+    } catch (e) { const n = $('au-note'); if (n) showError(n, e); }
   }
 
   function shortcutPane() {
@@ -101,7 +101,7 @@
   }
   async function shortcutAction(kind) {
     const note = t => { const n = $('sc-note'); if (n) n.innerHTML = t; };
-    if (kind === 'desk') { note('Making it…'); try { const r = await request('/shortcut', {}); note(r.made && r.made.length ? '✓ ' + esc(r.note) : '✗ ' + esc(r.note)); } catch (e) { note('✗ ' + esc(e.message)); } return; }
+    if (kind === 'desk') { note('Making it…'); try { const r = await request('/shortcut', {}); if (r.made && r.made.length) note('✓ ' + esc(r.note)); else showError($('sc-note'), r.note); } catch (e) { showError($('sc-note'), e); } return; }
     if (installPrompt) { installPrompt.prompt(); const c = await installPrompt.userChoice.catch(() => ({})); note(c.outcome === 'accepted' ? '✓ Installed. Find Pegao in your Start Menu / apps.' : 'Not installed.'); installPrompt = null; return; }
     note('In Chrome: menu <b>⋮</b> → <b>Cast, save and share</b> → <b>Install page as app</b>. In Edge: menu <b>…</b> → <b>Apps</b> → <b>Install this site as an app</b>.');
   }
@@ -124,7 +124,7 @@
       $('kd-grid').innerHTML = order.filter(k => pr[k]).map(k => '<button type="button" class="kd-p" data-prov="' + k + '"><b>' + esc(pr[k].label) + '</b><small>' + esc(pr[k].free || '') + '</small></button>').join('');
       d.dataset.presets = JSON.stringify(pr);
       if (s.ready) $('kd-grid').insertAdjacentHTML('beforebegin', '<p class="kd-ok">✓ Working now: ' + esc(s.model) + '</p>');
-    }).catch(e => { $('kd-grid').textContent = e.message; });
+    }).catch(e => showError($('kd-grid'), e));
   }
   function keySteps(k) {
     const d = $('key-dialog'), p = JSON.parse(d.dataset.presets || '{}')[k]; if (!p) return;
@@ -141,7 +141,7 @@
     if (a === 'models') {
       const l = $('kd-list'); l.textContent = 'Asking the provider…';
       try { const r = await request('/llm/models', { base_url: p.base_url, api_key: $('kd-key').value }); l.innerHTML = (r.models || []).slice(0, 40).map(m => '<button type="button" class="kd-m" data-model="' + esc(m) + '">' + esc(m) + '</button>').join('') || 'No models listed.'; }
-      catch (e) { l.textContent = e.message; }
+      catch (e) { showError(l, e); }
       return;
     }
     if (a === 'save') {
@@ -149,9 +149,9 @@
       try {
         await request('/llm/settings', { enabled: true, base_url: p.base_url, model: $('kd-model').value.trim(), api_key: $('kd-key').value.trim() });
         const r = await request('/llm/test', {});
-        note(r.ok ? '✓ Works (' + r.ms + ' ms). Clips will now use ' + r.model + '.' : '✗ ' + (r.error || 'Did not work. Check the key and the model.'));
+        if (r.ok) note('✓ Works (' + r.ms + ' ms). Clips will now use ' + r.model + '.'); else showError($('kd-note'), r.error || 'Did not work. Check the key and the model.');
         if (r.ok) { $('kd-key').value = ''; const sum = $('mt-key'); if (sum) sum.classList.add('ok'); }
-      } catch (e) { note('✗ ' + e.message); }
+      } catch (e) { const n = $('kd-note'); if (n) showError(n, e); }
     }
   }
 

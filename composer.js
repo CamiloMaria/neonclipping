@@ -58,7 +58,7 @@
     const statusLine = $('status');
     if (statusLine) new MutationObserver(() => {
       const t = (window.I18n ? I18n.original(statusLine) : statusLine.textContent || '').trim();
-      if (!t || /^Add a video to begin/i.test(t)) return;
+      if (!t || /^Add a video to begin|^Something went wrong\.$/i.test(t)) return; // the error box under the header already holds the failure
       composerNote.textContent = t;
       composerNote.hidden = false;
     }).observe(statusLine, { childList: true, characterData: true, subtree: true });

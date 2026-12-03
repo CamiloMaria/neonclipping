@@ -82,7 +82,7 @@
         status.textContent = item.creator + ' added. Enable auto-clipping in Creators.';
         render();
       } catch (error) {
-        status.textContent = error.message;
+        showError(status, error);
       } finally {
         save.disabled = false;
       }

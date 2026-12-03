@@ -149,6 +149,7 @@
   document.documentElement.lang = lang;
   window.I18n = {
     apply: apply, original: original, t: t,
+    knows: function (text) { return translate(text, DICT) !== null; }, // false: the dictionary has nothing for this text
     lang: function () { return lang; },
     setLang: function (l) {
       if (l !== 'es' && l !== 'en') return;
