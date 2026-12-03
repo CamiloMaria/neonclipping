@@ -73,12 +73,12 @@
     if (!$('captions').checked) return;
     const spec = layoutSpecs[layout]; if (!spec) return;
     const st = (typeof style === 'string' && LOOKS[style]) ? style : 'karaoke', per = st === 'oneword' ? 1 : 3;
-    let list = 'YOUR NEXT BIG MOMENT'.split(' '), active = Math.floor(Date.now() / 450) % 4;
+    let list = 'TU PRÓXIMO GRAN MOMENTO'.split(' '), active = Math.floor(Date.now() / 450) % 4;
     if (words && wordRange === signature() && words.length) {
       const time = Math.max(0, v.currentTime - Number($('start').value));
       let i = words.findIndex(w => time >= w.start && time <= w.end); if (i < 0) i = 0;
       const from = Math.floor(i / per) * per; list = words.slice(from, from + per).map(w => w.text); active = i - from;
-    } else if (st === 'oneword') { list = 'YOUR NEXT BIG MOMENT'.split(' '); }
+    } else if (st === 'oneword') { list = 'TU PRÓXIMO GRAN MOMENTO'.split(' '); }
     const scale = pc.canvas.width / spec.width, fs = 72 * Math.min(spec.width / 1080, spec.height / 1920) * scale;
     const y = Number($('caption-y').value) === 1450 ? spec.caption_y : Number($('caption-y').value) / 1920 * spec.height;
     draw(pc, { style: st, words: list, active, cx: pc.canvas.width / 2, cy: y * scale, fs: st === 'clean' ? fs * .8 : fs, maxW: pc.canvas.width * .9 });

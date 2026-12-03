@@ -65,3 +65,38 @@ test('the real dictionary: no exact value is also an exact key, so no text is bo
   assert.deepEqual(clash, []);
   assert.ok(keys.size > 0);
 });
+
+test('english: the output of a pattern goes back to the English text it was made from', () => {
+  const P = { exact: {}, patterns: [[/^Clip (\d+) of (\d+)$/, 'Clip $1 de $2']] };
+  assert.equal(english('Clip 3 de 10', P), 'Clip 3 de 10'); // nothing produced it yet: not known as Spanish
+  assert.equal(translate('Clip 3 of 10', P), 'Clip 3 de 10');
+  assert.equal(english('Clip 3 de 10', P), 'Clip 3 of 10');
+  assert.equal(english('  Clip 3  de 10\n', P), '  Clip 3 of 10\n');
+  assert.equal(english('Clip 4 de 10', P), 'Clip 4 de 10'); // another number, never produced
+});
+
+test('english: a pattern output that is a key stays a key', () => {
+  const P = { exact: { 'Ready 5': 'Listo 5' }, patterns: [[/^Ready (\d+)$/, 'Ready $1']] };
+  assert.equal(translate('Ready 7', P), 'Ready 7');
+  assert.equal(english('Ready 5', P), 'Ready 5');
+});
+
+test('the real dictionary: no two English keys give the same Spanish text, so english() is never ambiguous', () => {
+  globalThis.window = globalThis;
+  delete require.cache[require.resolve('../../i18n-es.js')];
+  require('../../i18n-es.js');
+  const seen = new Map(), clash = [];
+  for (const [k, v] of Object.entries(globalThis.I18N_ES.exact)) {
+    const spanish = v.replace(/\s+/g, ' ').trim();
+    if (seen.has(spanish)) clash.push([seen.get(spanish), k, spanish]); else seen.set(spanish, k);
+  }
+  assert.deepEqual(clash, []);
+});
+
+test('pattern replacement: $1 keeps the capture, $t1 translates it when the dictionary can', () => {
+  const P = { exact: { 'No space': 'Sin espacio' }, patterns: [[/^Failed: (.+)$/, 'Falló: $t1'], [/^Raw: (.+)$/, 'Crudo: $1']] };
+  assert.equal(translate('Failed: No space', P), 'Falló: Sin espacio');
+  assert.equal(translate('Failed: Something odd', P), 'Falló: Something odd');
+  assert.equal(translate('Raw: No space', P), 'Crudo: No space');
+  assert.equal(english('Falló: Sin espacio', P), 'Failed: No space');
+});

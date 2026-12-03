@@ -29,8 +29,15 @@ TAB_SELECTOR = "dialog[open] .st-tabs [data-st]"
 ADV_TOGGLE = "#adv-toggle"
 ADV_TAB_SELECTOR = "#adv .tabs [role=tab]"
 # Words that stay untranslated on purpose. Extend as the product grows.
-ALLOW_WORDS = ("Pegao", "YouTube", "TikTok", "Twitch", "Kick", "MP4", "SRT", "FFmpeg", "GPU", "NVIDIA",
-               "Instagram", "Reels", "Shorts", "Whisper", "Gemini", "OpenAI", "Claude", "Groq", "AI")
+ALLOW_WORDS = ("Pegao", "PEGAO STUDIO", "YouTube", "TikTok", "Twitch", "Kick", "MP4", "SRT", "WebVTT", "ASS", "FFmpeg", "GPU",
+               "NVIDIA", "Instagram", "Reels", "Shorts", "Whisper", "Gemini", "OpenAI", "Claude", "Groq", "AI", "xAI", "Grok",
+               "Anthropic", "OpenRouter", "LM Studio", "Ollama", "Gemma4", "Pexels", "GitHub", "Discord", "Zapier", "Whop",
+               "Clipster", "Content Rewards", "100x Clipping", "Google", "build.nvidia.com", "Error", "Audio", "Clip", "GTA", "UGC", "Gaming", "Chrome", "Edge", "Firefox", "Brave", "Opera", "Vivaldi",
+               # caption styles keep their names; Viral, Editor and Clips are written the same in Spanish
+               "GTA Neon", "Hormozi", "MrBeast", "Karaoke", "Viral", "Editor", "Clips", "clips", "4K", "fps", "auto")
+# Numbers with a unit, and a token with no space that is a path, address or model id, are not words either.
+UNIT = r"\d+(?:\.\d+)?\s?(?:s|ms|min|h|k|MB|GB|px|%)(?![A-Za-z])"
+CODE_TOKEN = r"^(?:\S*[A-Za-z0-9][./:@_=\\][A-Za-z0-9\\]\S*|@\S+|\S*\d\S*)$"
 
 # --- in-page helpers (shared by the checks) -------------------------------------------------
 JS_LIB = r"""
@@ -144,10 +151,11 @@ JS_OVERFLOW = r"""
 """
 
 JS_CRAWL = r"""
-(allow) => {
+([allow, unitSrc, codeSrc]) => {
   const { texts, collapse, shown, root } = window.__e2e;
-  const words = new RegExp('\\b(' + allow.join('|') + ')\\b', 'g');
-  const letters = s => /[A-Za-z]/.test(s.replace(words, '').replace(/\b\d+p?\b/g, ''));
+  const words = new RegExp('\\b(' + allow.slice().sort((a, b) => b.length - a.length).join('|') + ')\\b', 'g'); // longest first: GTA Neon before GTA
+  const unit = new RegExp(unitSrc, 'g'), code = new RegExp(codeSrc);
+  const letters = s => !code.test(s) && /[A-Za-z]{2}/.test(s.replace(words, '').replace(unit, '').replace(/\b\d+p?\b/g, ''));
   const has = !!(window.I18n && I18n.original), found = [];
   const orig = el => { try { return collapse(I18n.original(el) || ''); } catch (_) { return ''; } };
   for (const { el, s } of texts()) {
@@ -157,7 +165,7 @@ JS_CRAWL = r"""
     // An element the translator never touched has no original: that is untranslated too.
     if (!has || !o || o.includes(s)) found.push({ kind: 'text', el: window.__e2e.hint(el), text: s.slice(0, 80) });
   }
-  for (const attr of ['placeholder', 'title', 'aria-label', 'alt']) {
+  for (const attr of ['placeholder', 'title', 'aria-label', 'alt', 'label']) {
     for (const el of root().querySelectorAll('[' + attr + ']')) {
       const s = collapse(el.getAttribute(attr));
       if (!s || !shown(el) || el.closest('[data-i18n="off"]') || !letters(s)) continue;
@@ -353,7 +361,7 @@ def check_crawl(args):
     def one(page, state, theme, width):
         if page.evaluate("!!(window.I18n && I18n.lang && I18n.lang() !== 'es')"):
             page.evaluate("I18n.setLang('es')")
-        return tag(state, theme, width, **page.evaluate(JS_CRAWL, list(ALLOW_WORDS)))
+        return tag(state, theme, width, **page.evaluate(JS_CRAWL, [list(ALLOW_WORDS), UNIT, CODE_TOKEN]))
 
     res = run(args, one, args.themes or ("dark",), widths=(1440,))
     found = sum(len(r["found"]) for r in res)
@@ -381,7 +389,7 @@ JS_SNAPSHOT = r"""
     if (!el || ['SCRIPT', 'STYLE'].includes(el.tagName) || !n.nodeValue.trim()) continue;
     out.push('T ' + __e2e.hint(el) + ' ' + n.nodeValue.trim());
   }
-  for (const a of ['placeholder', 'title', 'aria-label', 'alt'])
+  for (const a of ['placeholder', 'title', 'aria-label', 'alt', 'label'])
     for (const el of document.body.querySelectorAll('[' + a + ']')) out.push('A ' + a + ' ' + __e2e.hint(el) + ' ' + el.getAttribute(a));
   return out;
 }
@@ -493,39 +501,45 @@ def i18n_readers(browser, args):
 
 
 JS_WRITEBACK = r"""
-async (path) => {
+async ([path, source, shown, other, otherShown]) => {
   // The page reads displayed Spanish, shows something else, then writes the read value back (copyText does this).
   const until = async f => { for (let i = 0; i < 40 && !f(); i++) await new Promise(r => setTimeout(r, 50)); };
-  const b = document.createElement('button'); b.textContent = 'Copy prompt'; b.title = 'Copy prompt'; document.body.append(b);
-  await until(() => b.textContent === 'Copiar prompt' && b.title === 'Copiar prompt');
+  const b = document.createElement('button'); b.textContent = source; b.title = source; document.body.append(b);
+  await until(() => b.textContent === shown && b.title === shown);
   const read = b.textContent, readTitle = b.title;
-  if (path === 'textContent') b.textContent = 'Copied ✓'; else b.firstChild.nodeValue = 'Copied ✓';
-  b.title = 'Copied ✓';
+  if (path === 'textContent') b.textContent = other; else b.firstChild.nodeValue = other;
+  b.title = other;
   const immediate = I18n.original(b); // before the observer has delivered the write
-  await until(() => b.textContent === 'Copiado ✓' && b.title === 'Copiado ✓');
+  await until(() => b.textContent === otherShown && b.title === otherShown);
   if (path === 'textContent') b.textContent = read; else b.firstChild.nodeValue = read;
   b.title = readTitle;
-  await until(() => b.textContent === 'Copiar prompt' && b.title === 'Copiar prompt');
+  await until(() => b.textContent === shown && b.title === shown);
   const es = { original: I18n.original(b), text: b.textContent, title: b.title };
   I18n.setLang('en');
   return { immediate, es, en: { original: I18n.original(b), text: b.textContent, title: b.title } };
 }
 """
 
+# (English the code wrote, its Spanish, another English text, its Spanish): the first pair is a dictionary entry, the second
+# a pattern with a number in it, whose output cannot be found by reversing the dictionary values.
+WRITEBACK_CASES = (("Copy prompt", "Copiar prompt", "Copied ✓", "Copiado ✓"), ("Moment 3", "Momento 3", "Moment 4", "Momento 4"))
+
 
 def i18n_writeback(browser, args):
     """Spanish the page read and wrote back is not taken for English: switching to EN restores the English."""
     failures = []
-    for path in ("textContent", "nodeValue"):
-        ctx, page = i18n_page(browser, args, "es")
-        got = page.evaluate(JS_WRITEBACK, path)
-        if got["es"]["text"] != "Copiar prompt":
-            failures.append({"part": "write-back", "path": path, "problem": "Spanish mode did not show the translation", "got": got["es"]})
-        if got["immediate"] != "Copied ✓":
-            failures.append({"part": "write-back", "path": path, "problem": "original() is stale right after a write", "observed": got["immediate"]})
-        if got["en"] != {"original": "Copy prompt", "text": "Copy prompt", "title": "Copy prompt"}:
-            failures.append({"part": "write-back", "path": path, "problem": "EN after a write-back is not the English source", "observed": got["en"]})
-        ctx.close()
+    for source, shown, other, other_shown in WRITEBACK_CASES:
+        for path in ("textContent", "nodeValue"):
+            ctx, page = i18n_page(browser, args, "es")
+            got = page.evaluate(JS_WRITEBACK, [path, source, shown, other, other_shown])
+            case = {"part": "write-back", "path": path, "text": source}
+            if got["es"]["text"] != shown:
+                failures.append({**case, "problem": "Spanish mode did not show the translation", "got": got["es"]})
+            if got["immediate"] != other:
+                failures.append({**case, "problem": "original() is stale right after a write", "observed": got["immediate"]})
+            if got["en"] != {"original": source, "text": source, "title": source}:
+                failures.append({**case, "problem": "EN after a write-back is not the English source", "observed": got["en"]})
+            ctx.close()
     return failures
 
 
@@ -573,11 +587,37 @@ def i18n_round(browser, args):
     return failures
 
 
+def i18n_fallbacks(browser, args):
+    """The words the UI shows when a job has no title are translated; a real title next to them is not."""
+    ctx, page = i18n_page(browser, args, "es")
+    runtime = {"active": [{"id": "fb1234567", "status": "running", "stage": "Finding moments"},
+                          {"id": "fb7654321", "status": "running", "stage": "Finding moments"}]}
+    page.route(re.compile(r"/runtime$"), lambda r: r.fulfill(json=runtime))
+    page.route(re.compile(r"/queue$"), lambda r: r.fulfill(json={"paused": False, "jobs": [{"id": "q1", "status": "queued", "payload": {}}]}))
+    page.route(re.compile(r"/make/fb1234567$"), lambda r: r.fulfill(json={"progress": 0.4, "phase": "analyze", "title": ""}))
+    page.route(re.compile(r"/make/fb7654321$"), lambda r: r.fulfill(json={"progress": 0.5, "phase": "analyze", "title": "Live"}))
+    page.reload()
+    settle(page)
+    want = ("document.querySelector('#activity-list')?.innerText.includes('Trabajo de clips fb1234') && "
+            "document.querySelector('#activity-list')?.innerText.includes('Clip guardado') && "
+            "document.querySelector('#rb-live')?.textContent.includes('Haciendo clips')")
+    failures = []
+    if not wait_until(page, want, timeout=12000):
+        failures.append({"part": "fallbacks", "problem": "the untitled job names were not translated",
+                         "activity": page.evaluate("document.querySelector('#activity-list')?.innerText"),
+                         "rail": page.evaluate("document.querySelector('#rb-live')?.textContent")})
+    titles = page.evaluate("[...document.querySelectorAll('#activity-list b, #rb-live b')].map(b => b.textContent.trim())")
+    if "Live" not in titles or "En vivo" in titles:
+        failures.append({"part": "fallbacks", "problem": "a real job title must stay as written", "observed": titles})
+    ctx.close()
+    return failures
+
+
 def check_i18n(args):
     failures = []
     with sync_playwright() as p:
         browser = p.chromium.launch(executable_path=args.chromium or chromium_path(), headless=True)
-        for part in (i18n_zones, i18n_readers, i18n_writeback, i18n_round):
+        for part in (i18n_zones, i18n_readers, i18n_writeback, i18n_fallbacks, i18n_round):
             failures += part(browser, args)
         browser.close()
     return not failures, {"failures": failures}

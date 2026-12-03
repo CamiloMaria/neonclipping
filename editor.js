@@ -22,7 +22,7 @@
     bold: ['Impact', 'color:#fff;font-weight:900;text-transform:uppercase;font-family:Impact,sans-serif', 'color:#ffe14a'], hormozi: ['Hormozi', 'color:#fff;font-weight:900;text-transform:uppercase', 'color:#3ddc84'],
     mrbeast: ['MrBeast', 'color:#fff;font-weight:900;-webkit-text-stroke:3px #000;paint-order:stroke fill;text-transform:uppercase', 'color:#ff3d3d'], clean: ['Clean', 'color:#fff;font-weight:500', 'font-weight:800'],
   };
-  const LAYOUTS = [['stack', 'Face + game'], ['bottom', 'Game + face'], ['blur', 'Blurred'], ['fill', 'Fill'], ['game', 'Game only'], ['pip_tl', 'Cam ↖'], ['pip_tr', 'Cam ↗'], ['pip_bl', 'Cam ↙'], ['pip_br', 'Cam ↘'], ['circle', 'Circle'], ['side', 'Side by side']];
+  const LAYOUTS = [['stack', 'Face + gameplay'], ['bottom', 'Gameplay + face'], ['blur', 'Blurred'], ['fill', 'Fill'], ['game', 'Gameplay only'], ['pip_tl', 'Cam ↖'], ['pip_tr', 'Cam ↗'], ['pip_bl', 'Cam ↙'], ['pip_br', 'Cam ↘'], ['circle', 'Circle'], ['side', 'Side by side']];
   function layoutSvg(id) {
     const g = '#4a4a5a', c = '#ff3d6e';
     const r = (x, y, w, h, f) => '<rect x="' + x + '" y="' + y + '" width="' + w + '" height="' + h + '" rx="2" fill="' + f + '"/>';
@@ -379,7 +379,7 @@
     const pane = $('ed-pane'); if (!st) { pane.innerHTML = '<p class="muted">Pick a clip on the left.</p>'; return; }
     if (tab === 'captions') {
       pane.innerHTML = '<label class="ed-chk"><input type="checkbox" data-key="captions"' + (st.captions ? ' checked' : '') + '> Captions on</label>' +
-        '<div class="ed-styles">' + Object.entries(STYLES).map(([k, [n, base, hi]]) => '<button type="button" class="ed-style' + (st.caption_style === k ? ' on' : '') + '" data-style="' + k + '"><span class="demo"><span style="' + base + '">YOUR </span><span style="' + base + ';' + hi + '">STORY</span></span><small>' + n + '</small></button>').join('') + '</div>' +
+        '<div class="ed-styles">' + Object.entries(STYLES).map(([k, [n, base, hi]]) => '<button type="button" class="ed-style' + (st.caption_style === k ? ' on' : '') + '" data-style="' + k + '"><span class="demo" data-i18n="off"><span style="' + base + '">TU </span><span style="' + base + ';' + hi + '">HISTORIA</span></span><small>' + n + '</small></button>').join('') + '</div>' +
         '<h4>Size</h4><div class="ed-row">' + SIZES.map(([n, v]) => chip('data-size="' + v + '"', n, Number(st.caption_size) === v)).join('') + chip('data-size=""', 'Auto', !st.caption_size) + '</div>' +
         '<h4>Words per line</h4><div class="ed-row">' + [1, 2, 3, 4, 5, 6].map(n => chip('data-words="' + n + '"', n, Number(st.caption_max_words) === n)).join('') + '</div>' +
         '<h4>Font</h4><div class="ed-row">' + chip('data-font=""', 'Auto', !st.caption_font) + FONTS.map(f => '<button type="button" class="ed-chip' + (st.caption_font === f ? ' on' : '') + '" data-font="' + f + '" style="font-family:\'' + f + '\'">Aa</button>').join('') + '</div>' +
@@ -488,7 +488,7 @@
   }
 
   // ---------- your words (glossary): fix a word once, every future caption, hook and title spells it right
-  const strip = t => String(t).replace(/^(?:[^\wऀ-ॿ]|[।॥])+|(?:[^\wऀ-ॿ]|[।॥])+$/g, '');   // ।॥ are punctuation
+  const strip = t => String(t).replace(/^(?:[^\wऀ-ॿ]|[।॥])+|(?:[^\wऀ-ॿ]|[।॥])+$/g, '');   // the Devanagari danda marks count as punctuation
   let gloss = [];
   function drawGloss() {
     const box = $('ed-gloss'); if (!box) return;

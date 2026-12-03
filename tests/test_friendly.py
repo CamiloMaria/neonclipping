@@ -21,7 +21,7 @@ class Friendly(unittest.TestCase):
         }
         for raw, key in cases.items():
             self.assertIn(key.lower(), self.plain(raw).lower(), raw)
-            self.assertIn('\n', self.plain(raw))                    # English line + Hinglish line
+            self.assertNotIn('\n', self.plain(raw))                 # one sentence: the Spanish comes from the UI dictionary
 
     def test_original_text_kept_for_reports(self):
         plain, original = friendly.explain('ERROR: Private video')

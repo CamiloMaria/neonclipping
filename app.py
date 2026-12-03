@@ -327,7 +327,7 @@ def start_make(b, previous=None):
   try:storage.apply(DATA,'temp')      # old .part files, leftover audio and preview folders only; never clips or sources
   except Exception:pass
   free_=shutil.disk_usage(DATA).free
- if free_<2*1024**3:raise HTTPException(507,'Your disk is almost full (%.1f GB free). Open Storage in the left sidebar and press the clean-up buttons, then press Make clips again. Disk bhar gayi hai: left mein Storage kholo aur clean-up dabao.'%(free_/1024**3))
+ if free_<2*1024**3:raise HTTPException(507,'Your disk is almost full (%.1f GB free). Open Storage in the left sidebar and press the clean-up buttons, then press Make clips again.'%(free_/1024**3))
  try:
   count=max(1,min(12,int(b.get('count',4))));raw_max=float(b.get('max_len',b.get('length',60)));raw_min=float(b.get('min_len',30))
   if not (math.isfinite(raw_max) and math.isfinite(raw_min)):raise ValueError()

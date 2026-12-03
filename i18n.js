@@ -6,6 +6,27 @@
   var collapse = function (s) { return s.replace(/\s+/g, ' ').trim(); };
   var has = function (o, k) { return Object.prototype.hasOwnProperty.call(o, k); };
 
+  // Every text translate() produced, back to its English source, per dictionary: a pattern output cannot be reversed from the
+  // dictionary alone. Bounded: dynamic text (counters, times) makes new outputs all the time, the oldest go first.
+  var made = new WeakMap(), MADE_MAX = 4000;
+  function remember(dict, out, source) {
+    var m = made.get(dict);
+    if (!m) made.set(dict, m = new Map());
+    out = collapse(out);
+    if (out === source) return;
+    m.delete(out); m.set(out, source);
+    if (m.size > MADE_MAX) m.delete(m.keys().next().value);
+  }
+
+  // A pattern's replacement: $1 is the captured text as it is, $t1 is the capture translated by the dictionary when it
+  // has an entry for it (a message built from a fixed part and a message that comes from the server).
+  function expand(rep, hit, dict) {
+    return rep.replace(/\$(t?)(\d)/g, function (_, t, n) {
+      var c = hit[+n] === undefined ? '' : hit[+n], r = t ? translate(c, dict) : null;
+      return r === null ? c : r;
+    });
+  }
+
   // Pure lookup: translated text, or null when the dictionary has no entry for it.
   function translate(text, dict) {
     var m = /^(\s*)([\s\S]*?)(\s*)$/.exec(text);
@@ -14,13 +35,17 @@
     var out = null;
     if (has(dict.exact, core)) out = dict.exact[core];
     else for (var i = 0; i < dict.patterns.length && out === null; i++) {
-      if (dict.patterns[i][0].test(core)) out = core.replace(dict.patterns[i][0], dict.patterns[i][1]);
+      var hit = dict.patterns[i][0].exec(core);
+      if (hit) out = expand(dict.patterns[i][1], hit, dict);
     }
-    return out === null ? null : m[1] + out + m[3];
+    if (out === null) return null;
+    remember(dict, out, core);
+    return m[1] + out + m[3];
   }
 
-  // A Spanish dictionary value goes back to its English key (outer whitespace kept); anything else is returned as is.
-  // Code that reads displayed Spanish and writes it back must not turn it into the English original.
+  // Spanish this dictionary produced (a value, or a pattern's output) goes back to its English source (outer whitespace
+  // kept); anything else is returned as is. Code that reads displayed Spanish and writes it back must not turn it
+  // into the English original.
   var reverses = new WeakMap();
   function english(text, dict) {
     var rev = reverses.get(dict);
@@ -29,8 +54,11 @@
       for (var k in dict.exact) if (has(dict.exact, k) && !has(rev, collapse(dict.exact[k]))) rev[collapse(dict.exact[k])] = k;
       reverses.set(dict, rev);
     }
-    var m = /^(\s*)([\s\S]*?)(\s*)$/.exec(text), c = collapse(m[2]);
-    return has(rev, c) && !has(dict.exact, c) ? m[1] + rev[c] + m[3] : text;
+    var m = /^(\s*)([\s\S]*?)(\s*)$/.exec(text), c = collapse(m[2]), seen = made.get(dict);
+    if (has(dict.exact, c)) return text;
+    var src = seen && seen.get(c);
+    if (src === undefined && has(rev, c)) src = rev[c];
+    return src === undefined ? text : m[1] + src + m[3];
   }
 
   if (typeof module !== 'undefined') module.exports = { translate: translate, english: english };
@@ -38,7 +66,7 @@
 
   var DICT = window.I18N_ES || { exact: {}, patterns: [] };
   var KEY = 'pegao-lang';
-  var ATTRS = ['placeholder', 'title', 'aria-label', 'alt'];
+  var ATTRS = ['placeholder', 'title', 'aria-label', 'alt', 'label']; // label: the heading of an option group
   var SKIP_ATTR = 'script,style,video,canvas,[contenteditable],[data-i18n="off"]'; // a placeholder is UI copy, so inputs stay in
   var SKIP = 'input,textarea,' + SKIP_ATTR;
   var nodes = new WeakMap(); // text node -> { orig, shown }
