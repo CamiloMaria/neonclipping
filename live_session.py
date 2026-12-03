@@ -182,16 +182,16 @@ class LiveSession:
 
     def _note_chat(self, author, text, kind='text', amount=''):
         bucket = int(time.time() // BUCKET)
-        who = hashlib.sha256(self.chat_salt + author.encode()).hexdigest()[:16] if author else ''
+        who = hashlib.sha256(self.chat_salt + author.encode('utf-8', 'surrogatepass')).hexdigest()[:16] if author else ''
         with self.lock:
             self.chatlog.append({'t': round(self.now(), 2), 'a': who, 'k': kind, 'x': text[:500], 'm': amount})
             self.counts[bucket] += 1
             authors = self.authors[bucket]
             if author and len(authors) < 4096:
                 authors.add(author)
-            for kind in ('funny', 'hype', 'scare', 'fail'):
-                if KINDS[kind].search(text):
-                    self.reactions[bucket][kind] += 1
+            for reaction in ('funny', 'hype', 'scare', 'fail'):
+                if KINDS[reaction].search(text):
+                    self.reactions[bucket][reaction] += 1
 
     def _flush_chatlog(self):
         if not self.t0:
@@ -204,10 +204,12 @@ class LiveSession:
         try:
             path.parent.mkdir(parents=True, exist_ok=True)
             with open(path, 'a', encoding='utf-8') as f:
-                f.write(''.join(json.dumps(r, ensure_ascii=False) + '\n' for r in batch))
+                f.write(''.join(json.dumps(r) + '\n' for r in batch))
             self.chatlog_file = path
+            if self.state.get('chatlog_error'):
+                self._set(chatlog_error=None)
         except OSError as e:
-            self._set(chatlog_error=type(e).__name__ + ': ' + str(e)[:120])
+            self._set(chatlog_error=type(e).__name__ + ': ' + (e.strerror or 'write failed'))   # no path: the phone sees this state
 
     # ---- chat readers
     def _twitch_chat(self):

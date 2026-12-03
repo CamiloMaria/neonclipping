@@ -224,6 +224,18 @@ class ChatLog(unittest.TestCase):
         s._note_chat('UCa', 'hola')
         s._flush_chatlog()
         self.assertTrue(s.state['chatlog_error'])
+        self.assertNotIn(str(self.tmp), s.state['chatlog_error'])
+
+    def test_odd_unicode_in_chat_is_logged_line_by_line(self):
+        s = self.sess
+        s.t0 = time.time()
+        s._note_chat('UCa\ud83d', 'broken \ud83d emoji')
+        s._note_chat('UCb', 'one\u2028two\u0085three')
+        s._flush_chatlog()
+        rows = self.lines()
+        self.assertEqual(len(rows), 3)
+        self.assertIn('two', rows[2]['x'])
+        self.assertIsNone(s.state['chatlog_error'])
 
 
 if __name__ == '__main__':
