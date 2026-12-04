@@ -45,7 +45,12 @@ class Alerts:
 
 class Transcriber:
     def __init__(self, words=0):
-        self.words, self.asked = words, []
+        self.words, self.asked, self.fresh = words, [], None      # fresh: what status() returns
+
+    def status(self):
+        if isinstance(self.fresh, Exception):
+            raise self.fresh
+        return self.fresh
 
     def word_count(self, a, b):
         self.asked.append((a, b))
@@ -74,6 +79,8 @@ class Session:
                       'moments': {'producer': 'whole', 'next_pass': clock.t + 300, 'fallback': False, 'fallback_reason': None, 'queued': 1,
                                   'running': 0, 'dropped': {'cap': 2}, 'alive_at': clock.t}}
         self.state.update(state)
+        if self.transcriber is not None:
+            self.transcriber.fresh = self.state['transcript']
 
     def now(self):
         return self.clock.t - self.t0
@@ -153,6 +160,8 @@ class Problems(Base):
         self.sessions = [Session(self.clock, rec_for=7200, chat_ago=1, words=999, transcribing=False)]
         s = self.health.status()
         self.assertEqual(self.row('Transcripción'), {'name': 'Transcripción', 'value': 'Apagada', 'tone': 'neutral'})
+        del self.sessions[0].state['moments']      # no finder: that row says so, and the Clips row has no queue to show
+        self.assertTrue(self.row('Repaso con IA')['value'].startswith('Apagado · '))
         self.assertFalse({'transcript', 'no_clips'} & set(s['problems']))
 
     def test_ai_limit_clears_after_recovery(self):
@@ -179,6 +188,8 @@ class Problems(Base):
         self.assertEqual(s['problems'], ['fallback', 'whisper'])
         self.assertEqual(s['pill']['tone'], 'warn')
         self.assertFalse([c for c in self.alerts.calls if c[0] == 'raise_'])
+        self.sessions[0].state['moments']['alive_at'] = self.clock.t - 121      # a finder that stopped reporting
+        self.assertEqual((self.row('Clips')['value'], self.row('Clips')['tone']), ('Buscador de clips detenido', 'warn'))
 
     def test_a_failing_check_does_not_stop_the_others(self):
         self.watcher.failing = Mock(side_effect=RuntimeError('boom'))
@@ -202,6 +213,41 @@ class Problems(Base):
         self.alerts.calls.clear()
         self.health.tick()
         self.assertIn(('clear', 'session'), self.alerts.calls)
+        for later in (3631, 7300):      # the same session, still in error: no second alert
+            self.clock.t = T + later
+            self.alerts.calls.clear()
+            self.health.tick()
+            self.assertNotIn('session', [c[1] for c in self.alerts.calls if c[0] == 'raise_'])
+            self.assertNotIn('session', self.health.status()['problems'])
+        self.sessions = [Session(self.clock, status='error')]
+        self.sessions[0].id = 'b' * 32      # a different session failing is new news
+        self.health.tick()
+        self.assertIn(('raise_', 'session', 'Pegao', 'La sesión falló'), self.alerts.calls)
+
+    def test_finished_sessions_do_not_count_as_fallback_or_reconnecting(self):
+        ended = Session(self.clock, status='ended')
+        ended.state['moments'].update(producer='fallback', fallback=True, fallback_reason='x')
+        stopped = Session(self.clock, status='stopped', reconnecting=True)
+        self.sessions = [ended, stopped]
+        s = self.health.status()
+        self.assertEqual((s['problems'], s['pill']), ([], {'tone': 'neutral', 'text': 'Sin directo', 'more': 0}))
+
+    def test_a_check_that_could_not_run_is_not_all_well(self):
+        s = Session(self.clock, chat_ago=1)
+        del s.state['moments']['alive_at']
+        self.sessions = [s]
+        self.assertEqual(self.health.status()['pill'], {'tone': 'neutral', 'text': 'Sin datos', 'more': 0})
+        s.state['moments']['alive_at'] = self.clock.t
+        self.assertEqual(self.health.status()['pill']['text'], 'Todo bien')
+
+    def test_a_hung_chunk_still_raises_the_lag_alert(self):
+        s = Session(self.clock, chat_ago=1)
+        self.sessions = [s]
+        s.transcriber.fresh = {'lag': 400.0, 'paused': False, 'model': 'small', 'reason': None}      # the snapshot still says 5 s
+        self.assertIn('transcript', self.health.status()['problems'])
+        self.assertTrue(self.row('Transcripción')['value'].startswith('Atraso 6 min'))
+        s.transcriber.fresh = RuntimeError('gone')      # the snapshot is the fallback
+        self.assertNotIn('transcript', self.health.status()['problems'])
 
 
 class Usage(unittest.TestCase):

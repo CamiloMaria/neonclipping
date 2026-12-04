@@ -123,11 +123,13 @@ class Alerts:
                     self._last_failure = failure
                 else:
                     self._test = {'state': 'sent', 'error': None, 'sent_at': self._clock()}
+                    self._last_failure = None
         self._start(run)
 
     def received(self):
         with self._lock:
             self._test = {'state': 'confirmed', 'error': None, 'sent_at': self._test['sent_at']}
+            self._last_failure = None
 
     def raise_(self, kind, title, message):
         if self.topic() is None:
@@ -150,6 +152,7 @@ class Alerts:
                 else:
                     self._failed.pop(kind, None)
                     self._delivered.add(kind)
+                    self._last_failure = None
         self._start(run)
         return True
 
@@ -215,18 +218,21 @@ class Health:
         if first:
             report.log_error('live health', name)
 
-    def _try(self, fn, default=None):
+    def _try(self, fn, default=None, bad=None):
         try:
             return fn()
         except Exception as e:      # one failing check must not hide the others
             self._log(e)
+            if bad is not None:
+                bad.append(e)
             return default
 
     # ---- inputs
     def _gather(self):
         now = self.clock()
-        sessions = self._try(lambda: list(self.sessions()), [])
-        rec = [s for s in sessions if self._try(lambda: s.state.get('status') == 'recording', False)]
+        unknown = []
+        sessions = self._try(lambda: list(self.sessions()), [], unknown)
+        rec = [s for s in sessions if self._try(lambda: s.state.get('status') == 'recording', False, unknown)]
         today = time.strftime('%Y-%m-%d', time.localtime(now))
         usage = self._try(lambda: self.store_call('usage', today))
         cap = 0
@@ -237,22 +243,24 @@ class Health:
                 pass      # an unreadable cap means off
             except Exception as e:
                 self._log(e)
-        failed = [getattr(s, 'id', None) or id(s) for s in sessions if self._try(lambda: s.state.get('status') == 'error', False)]
+        failed = [getattr(s, 'id', None) or id(s) for s in sessions if self._try(lambda: s.state.get('status') == 'error', False, unknown)]
         with self._lock:
             for key in failed:
                 self._errored.setdefault(key, now)
-            self._errored = {k: t for k, t in self._errored.items() if now - t < 3600}
+            self._errored = {k: t for k, t in self._errored.items() if k in failed or now - t < 3600}      # a session still in error keeps its stamp, so it alerts once
         gate = self.gate
         if gate is None:
             import captions
             gate = captions.GATE
         return SimpleNamespace(now=now, sessions=sessions, rec=rec, main=rec[0] if rec else None, usage=usage, cap=cap, gate=gate,
-                               kinds=set(), texts={})
+                               kinds=set(), texts={}, unknown=bool(unknown))
 
-    @staticmethod
-    def _transcript(s):
+    def _transcript(self, s):
+        """(transcriber, status). The state snapshot only moves after each chunk, so a hung chunk would freeze its lag: ask the transcriber."""
         tr, ts = getattr(s, 'transcriber', None), s.state.get('transcript')
-        return (tr, ts) if tr is not None and ts is not None else (None, None)
+        if tr is None or ts is None:
+            return None, None
+        return tr, self._try(tr.status, ts)
 
     @staticmethod
     def _clips_hour(s, n):
@@ -271,7 +279,9 @@ class Health:
             return f'Disco casi lleno: quedan {int(free)} GB'
 
     def _p_session(self, c):
-        if any(c.now - t < 3600 for t in self._errored.values()):
+        with self._lock:
+            stamps = list(self._errored.values())
+        if any(c.now - t < 3600 for t in stamps):
             return 'La sesión falló'
 
     def _p_watcher(self, c):
@@ -280,7 +290,7 @@ class Health:
             return 'No se puede revisar YouTube'
 
     def _p_reconnecting(self, c):
-        if any(s.state.get('reconnecting') for s in c.sessions):
+        if any(s.state.get('reconnecting') for s in c.rec):
             return 'Reconectando la grabación'
 
     def _p_chat(self, c):
@@ -305,7 +315,7 @@ class Health:
                 return 'Sin clips en 60 minutos'
 
     def _p_fallback(self, c):
-        if any((s.state.get('moments') or {}).get('fallback') for s in c.sessions):
+        if any((s.state.get('moments') or {}).get('fallback') for s in c.rec):
             return 'Modo respaldo'
 
     def _p_whisper(self, c):
@@ -431,10 +441,13 @@ class Health:
             except Exception as e:
                 self._log(e)
                 value, tone = 'Sin datos', 'neutral'
+                c.unknown = True
             rows.append({'name': name, 'value': value, 'tone': tone})
         if present:
             first = present[0]
             pill = {'tone': 'bad' if first in ALERTING else 'warn', 'text': c.texts[first], 'more': len(present) - 1}
+        elif c.unknown or failed:      # a check that could not run is not a clean bill
+            pill = {'tone': 'neutral', 'text': 'Sin datos', 'more': 0}
         else:
             pill = {'tone': 'ok', 'text': 'Todo bien', 'more': 0} if c.rec else {'tone': 'neutral', 'text': 'Sin directo', 'more': 0}
         return {'pill': pill, 'rows': rows, 'problems': present, 'refreshed': c.now}, c.texts, failed

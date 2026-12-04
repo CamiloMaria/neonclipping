@@ -43,7 +43,6 @@ async def lifespan(application):
   import live_store
   lock_=live_store.acquire_lock(DATA)      # a second copy on this folder must not settle the first copy's clip in progress
   s_=live_store_handle() if lock_ else None
-  if lock_:HEALTH=live_health.Health(DATA,lambda:list(LIVE.values()),live_call,WATCHER,alerts(),ai_limited).start()      # one period passes before its first look
   if not lock_:report.log_error('live store','another copy of NeonClipping is using this data folder; it settles interrupted clips and removes old ones')
   if s_:
    import live_transcript
@@ -54,11 +53,16 @@ async def lifespan(application):
    except Exception as e:report.log_error('live store','start-up: '+str(e))
    try:live_store.start_janitor(s_,DATA,transcripts_prune=lambda now:live_transcript.prune_daily(DATA,now,log=log_transcript))
    except Exception as e:report.log_error('live store','start-up: '+str(e))
+  if lock_:
+   try:HEALTH=live_health.Health(DATA,lambda:list(LIVE.values()),live_call,WATCHER,alerts(),ai_limited).start()      # one period passes before its first look
+   except Exception as e:report.log_error('live health','could not start: '+type(e).__name__)
  except Exception as e:report.log_error('live store','start-up: '+str(e))
  try:yield
  finally:
   llm.METER=None
-  if HEALTH:HEALTH.stop()
+  try:
+   if HEALTH:HEALTH.stop()
+  except Exception as e:report.log_error('live health','could not stop: '+type(e).__name__)
   HEALTH=None
   application.processing_queue.close()
   if lock_:live_store.release_lock(lock_)

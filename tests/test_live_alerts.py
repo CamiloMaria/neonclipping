@@ -150,6 +150,11 @@ class Sending(Base):
         self.assertEqual(post.call_count, 2 * live_health.SEND_TRIES)
         self.assertEqual(state['last_failure'], 'URLError')
         self.assertFalse(leaked(topic, json.dumps(state), log.call_args_list))
+        post.side_effect, post.return_value = None, 200      # the network is back: a delivered send ends the warning
+        a.clear('chat')
+        a.raise_('chat', 't', 'm')
+        a.thread.join(5)
+        self.assertIsNone(a.setup()['last_failure'])
 
     def test_test_send_and_receipt_copy(self):
         post = Mock(return_value=200)
