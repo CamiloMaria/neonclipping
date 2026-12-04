@@ -238,7 +238,7 @@ class LiveRender(Wired):
                 return fail
         with patch.object(self.A, 'STORE', Broken()):
             out = self.A.live_render(self.sess, 0, 21, 'why', 0.5)
-        self.assertEqual(out['title'], 'Live clip')
+        self.assertEqual(out['title'], 'uno')      # no model: the provisional title is the clip's key line (each word is its own sentence here)
         self.assertTrue(out['file'])
         self.assertFalse((self.data / (self.cut_name + '.mp4')).exists())
         self.assertTrue(self.A.report.log_error.called)

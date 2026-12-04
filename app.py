@@ -769,26 +769,53 @@ def prune_live(keep=3):
  done=[k for k,s_ in LIVE.items() if s_.state['status'] in ('stopped','ended','error') and not s_.state.get('pending',0)]
  for k in done[:max(0,len(done)-keep)]:LIVE.pop(k,None)
 
-def live_title(text,language):
- title,hook,llm='Live clip','',None
- try:
-  import smart
-  m=smart._model()
-  if m and len(text.split())>=4:
-   sc,t,h=smart._ask(m,text,language=language);title,hook,llm=t or title,h,sc/10
- except Exception:pass
- return title,hook,llm
+def cut_words(text,n):
+ """text cut to at most n characters, on a whole word when it has a space to cut at."""
+ text=' '.join(str(text).split())
+ if len(text)<=n:return text
+ head=text[:n]
+ return head if text[n]==' ' else (head.rsplit(' ',1)[0] if ' ' in head else head)
+def key_line(words,why='',language=None):
+ """The clip's one-line reason: the given why, else its longest sentence cut to 90 characters."""
+ if str(why).strip():return str(why).strip()
+ if not words:return ''
+ import thought
+ ends=set(thought.sentence_ends(words,language));best,cur=[],[]
+ for w in words:
+  cur.append(str(w['text']).strip())
+  if w['end'] in ends:
+   if len(cur)>len(best):best=cur
+   cur=[]
+ if len(cur)>len(best):best=cur
+ return cut_words(' '.join(best),90)
 
-def live_render(sess,start,dur,why,chat_feature):
+def live_judge(text,language,key,allowed=True):
+ """One Spanish judge call for a live clip; when it cannot run the clip gets a provisional title cut from its key line."""
+ import smart,live_store
+ error=None;out={}
+ if not allowed:error='cap'
+ else:
+  try:
+   m=smart._model()
+   if not m:error='no model'
+   elif len(text.split())<4:error='short'
+   else:out=smart._judge(m,text,language=language,categories=live_store.CATEGORIES)
+  except Exception as e:error=type(e).__name__;report.log_error('live judge',error)
+ title=smart._LINKS.sub('',str(out.get('title') or '')).strip()
+ if not out or not title:title=smart._LINKS.sub('',cut_words(key,60)).strip() or 'Clip en vivo'
+ return {'title':title,'hook':out.get('hook',''),'description':out.get('description',''),'hashtags':out.get('hashtags',[]),'highlight_words':out.get('highlight_words',[]),
+         'category':out.get('category'),'llm':out['score']/10 if out else None,'provisional':not out,'error':error}
+
+def live_render(sess,start,dur,why,chat_feature,meta=None):
  """Record the clip, cut and export it, then delete the intermediate cut. The row exists before the cut does, so a crash leaves it to be settled on the next start."""
  clip_id=uuid.uuid4().hex;name=uuid.uuid4().hex
  try:rec=Path(sess.rec).resolve().relative_to(DATA.resolve()).as_posix()
  except ValueError:rec=None;report.log_error('live store','the recording is outside the data folder; the clip is recorded without its place in it')
- live_call('reserve_clip',clip_id,sess.id,sess.opts.get('creator'),rec,start,start+dur,name)
+ live_call('reserve_clip',clip_id,sess.id,sess.opts.get('creator'),rec,start,start+dur,name,None,(meta or {}).get('origin'))
  try:
-  made=live_clip(sess,start,dur,why,chat_feature,clip_id,name)
+  made=live_clip(sess,start,dur,why,chat_feature,clip_id,name,meta)
   live_call('finish_clip',clip_id,True)
-  return made
+  return {**made,'clip_id':clip_id}
  except Exception:
   live_call('finish_clip',clip_id,False)
   for f in storage.clip_files(DATA,clip_id):live_remove(clip_id,f,'failed')
@@ -796,7 +823,7 @@ def live_render(sess,start,dur,why,chat_feature):
  finally:
   for f in [DATA/(name+'.mp4'),*DATA.glob(name+'-*.words.json')]:live_remove(clip_id,f,'cut')
 
-def live_clip(sess,start,dur,why,chat_feature,clip_id,name):
+def live_clip(sess,start,dur,why,chat_feature,clip_id,name,meta=None):
  """Cut the backdated window out of the growing recording, caption it, write a hook, export with the user's layout."""
  import learn,excite
  from translit import to_hinglish
@@ -820,7 +847,10 @@ def live_clip(sess,start,dur,why,chat_feature,clip_id,name):
     words=[dict(w,text=to_hinglish(w['text'])) for w in words]
  else:words=[]
  text=' '.join(w['text'] for w in words);lap('captions')
- title,hook,llm=live_title(text,lang)
+ meta=meta or {};key=key_line(words,meta.get('why',''),lang)
+ judged=live_judge(text,lang,key);title,hook,llm=judged['title'],judged['hook'],judged['llm']
+ category=meta.get('category') or judged['category']
+ live_call('set_clip_text',clip_id,category,key,judged['provisional'],judged['error'] or None)
  loud=None
  try:
   import numpy as np
@@ -835,7 +865,7 @@ def live_clip(sess,start,dur,why,chat_feature,clip_id,name):
  feats={'chat':chat_feature,'words':excite.window_score(words,real),'llm':llm,'loud':loud}
  W=learn.load_weights(DATA);viral=min(99,round(100*learn.score(feats,W)))
  body={'id':name,'start':0,'end':real,'layout':o.get('layout','blur'),'captions':want_caps,'caption_style':o.get('caption_style',captions.DEFAULT_STYLE),'language':lang,'hook':hook,
-       'aspect':o.get('aspect','vertical'),'resolution':o.get('resolution',1080),'fps':o.get('fps',0),'title':title,'post_caption':title,'cam':o['cam'],'game':o['game'],'top':o.get('top',.32),'words':words,'features':feats,'weights_used':W,'creator':o.get('creator')}
+       'aspect':o.get('aspect','vertical'),'resolution':o.get('resolution',1080),'fps':o.get('fps',0),'title':title,'post_caption':post_text({'title':title,'description':judged['description'],'hashtags':judged['hashtags']}),'description':judged['description'],'hashtags':judged['hashtags'],'punch_words':judged['highlight_words'],'cam':o['cam'],'game':o['game'],'top':o.get('top',.32),'words':words,'features':feats,'weights_used':W,'creator':o.get('creator')}
  for k in styling.KEYS+brands.KEYS+hooks.KEYS:
   if o.get(k) not in (None,''):body[k]=o[k]
  lap('score')
@@ -845,7 +875,7 @@ def live_clip(sess,start,dur,why,chat_feature,clip_id,name):
  r=state[ej]
  if r.get('error'):raise RuntimeError(r['error'])
  lap('render')
- return {'secs':T,'file':ej,'title':title,'hook':hook,'why':why,'viral':viral,'axes':axes(feats),'at':int(sess.now()),'reason':why,'start':round(start),'end':round(start+real)}
+ return {'secs':T,'file':ej,'title':title,'hook':hook,'why':why,'viral':viral,'axes':axes(feats),'at':int(sess.now()),'reason':why,'start':round(start),'end':round(start+real),'category':category,'key_line':key,'provisional':judged['provisional'],'origin':meta.get('origin')}
 
 def live_window(opts):
  import live_session

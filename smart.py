@@ -99,11 +99,12 @@ def _both(text):
     from translit import roman_text
     return text+' '+roman_text(text)
 
-def _judge(model,text,brief='',game=None,language=None):
+def _judge(model,text,brief='',game=None,language=None,categories=None):
     focus=('\nTRANSCRIPT FOCUS: '+brief+'\nAlso return focus_match from 0 to 1 for relevance to this focus. Judge what is actually stated, not visual events you cannot see.') if brief else ''
     import games,languages
     lang=('\nLANGUAGE: write title, hook, description and hashtags in '+languages.english_name(language)+', whatever language the transcript seems to be in.') if language else ''
-    payload=_payload(model,PROMPT.format(t=text[:3500])+games.rules(game)+focus+lang,420)
+    cat=('\nCATEGORY: also return "category" as one of: '+'|'.join(categories)+'.') if categories else ''
+    payload=_payload(model,PROMPT.format(t=text[:3500])+games.rules(game)+focus+lang+cat,420)
     out=llm.parse_json(llm.complete(model,payload))
     score=float(out.get('score',5));score=max(1,min(10,score)) if np.isfinite(score) else 5
     hook=str(out.get('hook','')).strip()[:80];evidence=str(out.get('evidence','')).strip()
@@ -119,7 +120,9 @@ def _judge(model,text,brief='',game=None,language=None):
     if relevance is not None:
         try:relevance=float(relevance);relevance=max(0,min(1,relevance)) if np.isfinite(relevance) else 0
         except (ValueError,TypeError):relevance=curation.focus_match(brief,clip_text)
-    return {**post_extras(out,clip_text),'parts':_parts(out.get('parts')),'score':score,'title':str(out.get('title',''))[:70],'hook':hook,'kind':out.get('kind') if out.get('kind') in curation.KINDS else 'other','evidence':evidence if supported else '', 'focus_match':relevance}
+    result={**post_extras(out,clip_text),'parts':_parts(out.get('parts')),'score':score,'title':str(out.get('title',''))[:70],'hook':hook,'kind':out.get('kind') if out.get('kind') in curation.KINDS else 'other','evidence':evidence if supported else '', 'focus_match':relevance}
+    if categories:result['category']=out.get('category') if out.get('category') in categories else categories[-1]
+    return result
 
 def _ask(model,text,language=None):
     judged=_judge(model,text,language=language)
