@@ -728,6 +728,7 @@ def start_make(b, previous=None):
  threading.Thread(target=work,daemon=True).start();return {'job':job}
 LIVE={}
 LIVE_LOCK=threading.Lock()
+MOMENTS_BOARD=None      # one board for every session, made on the first live start (never at import)
 STORE=None;STORE_TRIED=False;STORE_LOCK=threading.Lock()
 def live_store_handle():
  """The live clip database, opened on first use (never at import). None, with the error logged once, when it cannot be opened."""
@@ -761,12 +762,12 @@ def live_remove(clip_id,path,reason):
  except OSError as e:report.log_error('live store','could not delete '+path.name+': '+str(e))
 def live_busy():
  """A session that records, or a stopped one still cutting clips (live_render has no VOD row until export starts)."""
- return any(s_.state['status'] in ('starting','recording') or s_.state.get('pending',0)>0 for s_ in list(LIVE.values()))
+ return any(s_.state['status'] in ('starting','recording') or s_.state.get('pending',0)>0 or s_.state.get('held',0)>0 for s_ in list(LIVE.values()))
 def busy():
  return any(row.get('status') in ('running','queued','starting','recording') for row in list(state.values())) or live_busy()
 def prune_live(keep=3):
  """Drop finished sessions beyond the newest `keep`; in place, because creators.attach holds this same dict."""
- done=[k for k,s_ in LIVE.items() if s_.state['status'] in ('stopped','ended','error') and not s_.state.get('pending',0)]
+ done=[k for k,s_ in LIVE.items() if s_.state['status'] in ('stopped','ended','error') and not s_.state.get('pending',0) and not s_.state.get('held',0)]
  for k in done[:max(0,len(done)-keep)]:LIVE.pop(k,None)
 
 def cut_words(text,n):
@@ -883,7 +884,8 @@ def live_window(opts):
 
 def start_live(target,opts,creator=None,before=24,after=14):
  """Start one live-clipping session (used by the Live panel and by the creator watcher). Only one runs at a time."""
- import live_session
+ import live_session,live_moments,llm,smart
+ global MOMENTS_BOARD
  with LIVE_LOCK:
   if any(s_.state['status'] in ('starting','recording') for s_ in LIVE.values()):raise RuntimeError('A live session is already running. Stop it first.')
   clip_every=live_session.clip_interval(opts.get('clip_every',0))
@@ -898,10 +900,21 @@ def start_live(target,opts,creator=None,before=24,after=14):
   for k in styling.KEYS+brands.KEYS+hooks.KEYS:
    if opts.get(k) not in (None,''):sess.opts[k]=opts[k]
   live_call('session_started',sess.id,sess.dir.name,bool(creator));sess.on_end=lambda s_:live_call('session_ended',s_.id)
+  def stored(key,kind,default):
+   try:v=json.loads(live_call('get_setting',key) or 'null')
+   except (ValueError,TypeError):v=None
+   return v if isinstance(v,kind) else default
+  detectors=stored('live_detectors',dict,{})
+  if MOMENTS_BOARD is None:MOMENTS_BOARD=live_moments.Board()
+  sess.moments=live_moments.Moments(sess,{'wholepass':live_call('get_setting','live_wholepass')!='off','language':language,'clip_every':clip_every if clip_every>0 else 0,
+   'detectors':{k:bool(detectors.get(k,d)) for k,d in live_moments.DEFAULT_DETECTORS.items()},
+   'keywords':[str(k) for k in stored('live_keywords',list,live_moments.DEFAULT_KEYWORDS)],'supersede':lambda cid:live_call('mark_superseded',cid)},
+   MOMENTS_BOARD,model=lambda:llm.model_name() or smart._model(False))
   prune_live();sess.state['transcript']=None;LIVE[sess.id]=sess;sess.start()      # the key is there before a poll can see the session
   if live_store_handle() and live_call('get_setting','live_transcript')!='off':
    import live_transcript
    sess.transcriber=live_transcript.Transcriber(sess,DATA,language,live_call('get_setting','live_model') or None).start()
+  sess.moments.start()      # outside the check above: Clip now and the timer go through the finder even without a transcript
   return sess.id
 
 @app.post('/live/start')
