@@ -28,3 +28,7 @@ test('cutting at 40 never leaves a trailing dash', () => {
 test('a leading symbol does not eat a character of the 40', () => {
   assert.equal(fileName('¿' + 'a'.repeat(80), 'id', 'mp4'), 'pegao-' + 'a'.repeat(40) + '-id.mp4');
 });
+
+// The server builds subtitle names with the same rule; tests/test_download_names.py reads the same cases.
+const cases = require('../fixtures/download-names.json');
+for (const c of cases) test('shared case: ' + c.name, () => assert.equal(fileName(c.title, c.id, c.ext, c.suffix), c.expected));

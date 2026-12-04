@@ -116,7 +116,10 @@ def text_file(id:str,kind:str):
  if not id.isalnum() or kind not in ('srt','ass','vtt'):raise HTTPException(404)
  p=DATA/(id+'.'+kind)
  if not p.exists():raise HTTPException(404)
- return FileResponse(p,filename='pegao-'+id+'.'+kind)
+ try:title=json.loads((DATA/(id+'.json')).read_text(encoding='utf-8')).get('settings',{}).get('title')
+ except (OSError,ValueError,AttributeError):title=None      # a file with no readable record still downloads, named by its id
+ from downloads import download_name
+ return FileResponse(p,filename=download_name(title,id,kind))
 @app.get('/library')
 def library():
  records=[]

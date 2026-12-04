@@ -88,6 +88,8 @@ __pycache__/
 !livechart.js
 !tests/js/
 !tests/js/*.js
+!tests/fixtures/
+!tests/fixtures/*.json
 !i18n.js
 !i18n-es.js
 !todos/

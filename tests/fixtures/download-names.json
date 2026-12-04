@@ -1,0 +1,87 @@
+[
+ {
+  "name": "accents and punctuation",
+  "title": "¿Tirarle un pacho a tu ex?",
+  "id": "a1b2",
+  "ext": "mp4",
+  "expected": "pegao-tirarle-un-pacho-a-tu-ex-a1b2.mp4"
+ },
+ {
+  "name": "n with tilde and emoji",
+  "title": "Ñoño 😂 #1",
+  "id": "x9",
+  "ext": "srt",
+  "expected": "pegao-nono-1-x9.srt"
+ },
+ {
+  "name": "only symbols",
+  "title": "!!!",
+  "id": "x9",
+  "ext": "srt",
+  "expected": "pegao-x9.srt"
+ },
+ {
+  "name": "empty title",
+  "title": "",
+  "id": "x9",
+  "ext": "vtt",
+  "expected": "pegao-x9.vtt"
+ },
+ {
+  "name": "long title cut at 40",
+  "title": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "id": "id",
+  "ext": "srt",
+  "expected": "pegao-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-id.srt"
+ },
+ {
+  "name": "cut never leaves a trailing dash",
+  "title": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa b",
+  "id": "id",
+  "ext": "srt",
+  "expected": "pegao-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-id.srt"
+ },
+ {
+  "name": "leading symbol is not counted",
+  "title": "¿aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "id": "id",
+  "ext": "vtt",
+  "expected": "pegao-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-id.vtt"
+ },
+ {
+  "name": "spanish sentence",
+  "title": "Guardaespaldas para famosos: la historia completa de una noche",
+  "id": "f00d",
+  "ext": "srt",
+  "expected": "pegao-guardaespaldas-para-famosos-la-historia-f00d.srt"
+ },
+ {
+  "name": "upper case and digits",
+  "title": "TOP 10 Jugadas — Año 2026",
+  "id": "c0ffee",
+  "ext": "vtt",
+  "expected": "pegao-top-10-jugadas-ano-2026-c0ffee.vtt"
+ },
+ {
+  "name": "mixed scripts",
+  "title": "Привет мир こんにちは",
+  "id": "ab12",
+  "ext": "srt",
+  "expected": "pegao-ab12.srt"
+ },
+ {
+  "name": "cover suffix",
+  "title": "Pleito en la casa",
+  "id": "e1",
+  "ext": "jpg",
+  "suffix": "portada",
+  "expected": "pegao-pleito-en-la-casa-e1-portada.jpg"
+ },
+ {
+  "name": "decomposed accent",
+  "title": "Café con léche",
+  "id": "e2",
+  "ext": "srt",
+  "expected": "pegao-cafe-con-leche-e2.srt"
+ }
+]

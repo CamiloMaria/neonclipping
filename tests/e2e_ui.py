@@ -2000,8 +2000,16 @@ def check_library(args):
             by = {i["text"]: i for i in a["items"]} if a else {}
             if by.get("Portada", {}).get("download") != f"pegao-guardaespaldas-para-famosos-{'a' * 32}-portada.jpg" or by.get("Portada", {}).get("href") != f"/cover/{'a' * 32}":
                 failures.append({"step": "cover link", "observed": by.get("Portada")})
-            if by.get("Subtítulos SRT", {}).get("download") != f"pegao-guardaespaldas-para-famosos-{'a' * 32}.srt":
-                failures.append({"step": "subtitles link", "observed": by.get("Subtítulos SRT")})
+            # the file the browser saves, not the attribute: a server that names the file overrides the attribute
+            try:
+                with page.expect_download(timeout=4000) as saved:
+                    card_a.locator(".menu a", has_text="Subtítulos SRT").click()
+                if saved.value.suggested_filename != f"pegao-guardaespaldas-para-famosos-{'a' * 32}.srt":
+                    failures.append({"step": "subtitles link", "saved_as": saved.value.suggested_filename})
+            except PlaywrightTimeout:
+                failures.append({"step": "subtitles link", "problem": "clicking the link saved no file"})
+            if page.evaluate(JS_CARD, title_a)["menuHidden"]:
+                card_a.locator(".menu-trigger").click()
             page.keyboard.press("Escape")
             a = page.evaluate(JS_CARD, title_a)
             expect("Escape closes the menu and returns to its button", a, expanded="false", menuHidden=True, focusOnTrigger=True)
