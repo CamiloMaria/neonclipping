@@ -434,6 +434,9 @@ class LiveSession:
         return False
 
     def stop(self):
+        nxt = self.next_session
+        if nxt is not None and nxt.state['status'] == 'starting':      # a hand-over in progress: Stop means stop, not only this session
+            nxt.stop()
         self.stop_ev.set()
         self._terminate()
         self._set(status='stopped', stage='Stopped. Clips already made stay in My clips.')

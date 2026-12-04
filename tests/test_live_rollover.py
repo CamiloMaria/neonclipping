@@ -6,6 +6,7 @@ import os
 import sys
 import tempfile
 import textwrap
+import threading
 import time
 import unittest
 from pathlib import Path
@@ -114,11 +115,18 @@ class Rollover(unittest.TestCase):
         self.log_error = report.log_error
         A.live_call('set_setting', 'live_transcript', 'off')
         A.live_call('set_setting', 'live_wholepass', 'off')
-        store = Path(self.tmp.name) / 'creators.store'
-        store.write_text(json.dumps([{'id': 'c1', 'platform': 'youtube', 'ref': '@sample', 'name': 'sample', 'auto': False, 'added': 1,
-                                      'opts': {}, 'url': 'https://www.youtube.com/@sample'}]), encoding='utf-8')
-        self.addCleanup(store.unlink, missing_ok=True)
+        self.store = Path(self.tmp.name) / 'creators.store'
+        self.write_row()
+        self.addCleanup(self.store.unlink, missing_ok=True)
+        probe = patch.object(creators, 'live_target', return_value=None)      # the real watcher thread must not probe the network
+        probe.start()
+        self.addCleanup(probe.stop)
         self.addCleanup(self.stop_all)
+
+    def write_row(self, auto=True, opts=None, present=True):
+        rows = [{'id': 'c1', 'platform': 'youtube', 'ref': '@sample', 'name': 'sample', 'auto': auto, 'added': 1,
+                 'opts': opts or {}, 'url': 'https://www.youtube.com/@sample'}] if present else []
+        self.store.write_text(json.dumps(rows), encoding='utf-8')
 
     def stop_all(self):
         for s in list(self.A.LIVE.values()):
@@ -179,6 +187,38 @@ class Rollover(unittest.TestCase):
         old.skew = LIMIT + live_session.ROLLOVER_GRACE + 1
         self.assertTrue(until(lambda: old.state['status'] == 'ended'), old.state)
         self.assertEqual(new.state['status'], 'starting')
+        self.stop_all()
+        # a manual Stop during the hand-over also stops the successor that has not recorded yet, but never one that records
+        old = self.begin('run,hang')
+        new = self.roll(old)
+        old.stop()
+        self.assertEqual(new.state['status'], 'stopped')
+        self.stop_all()
+        old = self.begin('run,run')
+        new = self.roll(old)
+        self.assertTrue(until(lambda: new.state['status'] == 'recording'), new.state)
+        old.stop()
+        self.assertEqual(new.state['status'], 'recording')
+
+    def test_rollover_honours_the_creator_row_as_it_is_now(self):
+        old = self.begin('run,run')
+        self.write_row(opts={'layout': 'split'})      # changed after the session started
+        new = self.roll(old)
+        self.assertEqual((old.opts['layout'], new.opts['layout']), ('blur', 'split'))
+        for name, row in (('auto turned off', dict(auto=False)), ('creator removed', dict(present=False))):
+            self.stop_all()
+            old = self.begin('run,run')
+            done, real = threading.Event(), old.on_rollover
+            old.on_rollover = lambda s: (real(s), done.set())
+            self.write_row(**row)
+            old.skew = LIMIT - live_session.ROLLOVER_LEAD
+            self.assertTrue(done.wait(10), name)
+            self.assertIsNone(old.next_session, name)
+            self.assertEqual(len(self.A.LIVE), 1, name)
+            old.skew = LIMIT + 1
+            began = time.time()
+            self.assertTrue(until(lambda: old.state['status'] == 'ended', 10), (name, old.state))      # at its limit, no grace wait
+            self.assertLess(time.time() - began, 10)
 
     def test_rollover_is_refused_for_manual_sessions(self):
         calls = {}
@@ -288,7 +328,7 @@ class Rollover(unittest.TestCase):
         self.assertEqual(self.pc.post(f'/live/{new.id}/stop').status_code, 200)
         with patch.object(A, 'start_live', Mock(return_value='x')) as start, patch.object(creators, 'live_target', return_value=TARGET):
             self.pc.post('/creators/c1/check')
-        start.assert_not_called()
+        start.assert_not_called()      # the creator is auto and live, and only the cooldown holds the restart back
         self.assertAlmostEqual(row()['paused_until'], time.time() + creators.MANUAL_STOP_COOLDOWN, delta=60)
 
     def test_failed_rollover_leaves_the_old_session_ending_normally(self):

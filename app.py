@@ -919,8 +919,13 @@ def start_live(target,opts,creator=None,before=24,after=14,rollover_of=None):
   sess=live_session.LiveSession(target,DATA,live_render,before,after)
   sess.creator=creator;sess.auto=bool(creator);sess.max_seconds=LIVE_AUTO_HOURS*3600 if creator else None
   sess.clip_every=clip_every;sess.transcriber=None
-  def roll(old):      # a failed hand-over leaves the old session to end at its limit as before
-   try:start_live((old.kind,old.ref,old.url),opts,creator,before,after,rollover_of=old.id)
+  def roll(old):      # the creator row as it is now decides, like the watcher; a failed hand-over leaves the old session to end at its limit
+   try:
+    import creators
+    row=next((r_ for r_ in creators.read_store(DATA) if r_.get('id')==creator),None)
+    if not row or not row.get('auto'):return
+    o=row.get('opts') or {}
+    start_live((old.kind,old.ref,old.url),o,creator,*live_window(o),rollover_of=old.id)
    except Exception as e:report.log_error('live rollover',type(e).__name__)
   if creator:sess.on_rollover=roll
   sess.opts={'layout':opts.get('layout','blur'),'caption_style':opts.get('caption_style',captions.DEFAULT_STYLE),'language':language,
