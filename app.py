@@ -1279,7 +1279,7 @@ import vision
 vision.attach(app,DATA,state,probe)
 
 import creators
-creators.attach(app,DATA,LIVE,lambda target,opts,cid:start_live(target,opts,cid,*live_window(opts)))
+WATCHER=creators.attach(app,DATA,LIVE,lambda target,opts,cid:start_live(target,opts,cid,*live_window(opts)))
 
 import timeline
 timeline.attach(app,DATA,state,probe)

@@ -6,6 +6,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+import time
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
@@ -61,10 +62,14 @@ class CreatorsLive(unittest.TestCase):
         store = Path(self.tmp.name) / 'creators.store'
         self.addCleanup(lambda: store.unlink(missing_ok=True))
         store.unlink(missing_ok=True)
+        # Whatever the test machine's disk holds, a start is not blocked unless the test says so.
+        free = patch.object(creators.shutil, 'disk_usage', return_value=SimpleNamespace(free=500 * 1024 ** 3))
+        free.start()
+        self.addCleanup(free.stop)
 
-    def seed(self, platform='youtube', auto=True, opts=None):
+    def seed(self, platform='youtube', auto=True, opts=None, cid='c1'):
         ref = '@sample' if platform == 'youtube' else 'sample'
-        row = {'id': 'c1', 'platform': platform, 'ref': ref, 'name': 'sample', 'auto': auto, 'added': 1, 'opts': opts or {},
+        row = {'id': cid, 'platform': platform, 'ref': ref, 'name': 'sample', 'auto': auto, 'added': 1, 'opts': opts or {},
                'url': ('https://www.youtube.com/' if platform == 'youtube' else 'https://twitch.tv/') + ref}
         (Path(self.tmp.name) / 'creators.store').write_text(json.dumps([row]), encoding='utf-8')
         return row
@@ -183,6 +188,60 @@ class CreatorsLive(unittest.TestCase):
             live.clear()
             watch_once(rows)
             probe.assert_called_once()
+
+    def test_failed_checks_report_since_when(self):
+        self.seed(cid='f1')
+        self.assertEqual(self.A.WATCHER.failing(), [])
+        with youtube_raises('HTTP Error 503'):
+            self.pc.post('/creators/f1/check')
+            first = self.A.WATCHER.failing()
+            self.pc.post('/creators/f1/check')
+        self.assertEqual([(f['name'], f['error'][-3:]) for f in first], [('sample', '503')])
+        self.assertAlmostEqual(first[0]['since'], time.time(), delta=60)
+        self.assertEqual(self.A.WATCHER.failing(), first)
+        with patch.object(creators, 'live_target', return_value=None):
+            self.pc.post('/creators/f1/check')
+        self.assertEqual(self.A.WATCHER.failing(), [])
+
+    def test_no_start_while_disk_is_below_the_floor(self):
+        import live_session
+        self.seed(cid='d1')
+        start = Mock(return_value='sid')
+
+        def check_with(free_gb):
+            free = SimpleNamespace(free=free_gb * 1024 ** 3)
+            with patch.object(self.A, 'start_live', start), patch.object(creators, 'live_target', return_value=TARGET), \
+                    patch.object(creators.shutil, 'disk_usage', return_value=free):
+                self.pc.post('/creators/d1/check')
+
+        self.assertEqual(live_session.MIN_FREE_GB, 8)
+        check_with(7)
+        start.assert_not_called()
+        self.assertEqual(self.row()['start_error'], 'disco lleno de clips guardados')
+        self.assertTrue(self.A.WATCHER.disk_blocked())
+        with patch.object(live_session, 'MIN_FREE_GB', 5):
+            check_with(7)
+        start.assert_called_once()
+        self.assertFalse(self.A.WATCHER.disk_blocked())
+        self.A.LIVE.clear()
+        self.pc.post('/creators/d1/remove')
+        self.seed(cid='d1')
+        start.reset_mock()
+        check_with(9)
+        start.assert_called_once()
+        self.assertIsNone(self.row()['start_error'])
+
+    def test_followed_session_gets_the_manual_stop_cooldown(self):
+        self.seed(cid='w1')
+        start = Mock(return_value='other')
+        self.A.WATCHER.follow('w1', 'new')
+        self.A.LIVE['new'] = SimpleNamespace(id='new', creator='w1', state={'status': 'recording'})
+        self.assertEqual(self.row()['session'], 'new')
+        self.A.LIVE['new'].state['status'] = 'stopped'
+        with patch.object(self.A, 'start_live', start), patch.object(creators, 'live_target', return_value=TARGET):
+            self.pc.post('/creators/w1/check')
+        start.assert_not_called()
+        self.assertAlmostEqual(self.row()['paused_until'], time.time() + creators.MANUAL_STOP_COOLDOWN, delta=60)
 
 
 class LiveWindow(unittest.TestCase):

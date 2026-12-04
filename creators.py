@@ -8,6 +8,7 @@ Nothing is uploaded; chat is read anonymously, exactly like the Live panel.
 """
 import json
 import re
+import shutil
 import subprocess
 import sys
 import threading
@@ -20,6 +21,7 @@ from fastapi import HTTPException
 CHECK_EVERY = 60            # seconds between live checks
 MANUAL_STOP_COOLDOWN = 1800  # after you press Stop, do not restart this creator for 30 minutes
 ERROR_COOLDOWN = 300         # after a failed start, wait 5 minutes
+DISK_FULL = 'disco lleno de clips guardados'   # why a start was skipped for lack of disk space
 from styling import KEYS as STYLE_KEYS
 from brands import KEYS as BRAND_KEYS
 from hooks import KEYS as HOOK_KEYS
@@ -198,13 +200,19 @@ def attach(app, data, live, start_live):
             rt['checked'] = time.time()
             if failed is not None:
                 rt['check_error'] = failed    # rt['live'] stays as it was: a failed check says nothing about the stream
+                rt.setdefault('failing_since', time.time())
                 return False
             rt.pop('check_error', None)
+            rt.pop('failing_since', None)
             rt['live'] = bool(target)
             if target:
                 rt['last_live'] = time.time()
             if target and start and current.get('auto') and not session_of(cid) \
                     and time.time() >= rt.get('wait_until', 0) and not anything_running():
+                import live_session
+                if shutil.disk_usage(data).free < live_session.MIN_FREE_GB * 1024 ** 3:
+                    rt['error'] = DISK_FULL    # no wait_until: the next check starts it as soon as space returns
+                    return True
                 try:
                     rt['session'] = start_live(target, current.get('opts') or {}, cid)
                     rt.pop('error', None)
@@ -219,6 +227,21 @@ def attach(app, data, live, start_live):
             if c.get('auto') and not session_of(c['id']):
                 check(c)
             time.sleep(1)
+
+    def failing():
+        with lock:
+            names = {c['id']: c.get('name') for c in load()}
+            return [{'name': names[cid], 'since': rt['failing_since'], 'error': rt.get('check_error')}
+                    for cid, rt in runtime.items() if rt.get('failing_since') and cid in names]
+
+    def disk_blocked():
+        with lock:
+            return any(rt.get('error') == DISK_FULL for rt in runtime.values())
+
+    def follow(cid, sid):
+        """Track a session the watcher did not start, so its stop gets the same cooldown."""
+        with lock:
+            runtime.setdefault(cid, {})['session'] = sid
 
     def watcher():
         time.sleep(20)       # let the app finish starting
@@ -299,4 +322,5 @@ def attach(app, data, live, start_live):
             save([r for r in rows if r['id'] != cid])
             runtime.pop(cid, None)
         return {'ok': True}
+    watch_once.failing, watch_once.disk_blocked, watch_once.follow = failing, disk_blocked, follow
     return watch_once
