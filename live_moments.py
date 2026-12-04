@@ -236,13 +236,14 @@ class Board:
             return next((dict(e) for e in self._entries if e['token'] == token), None)
 
     def mark_replaced(self, token, by):
-        """Copy of an entry as it was, and a queued or running one is marked as replaced by clip `by` in the same step, so a
-        render that ends at this very moment either sees the mark or is seen finished."""
+        """Copy of an entry as it was, and a live or finished one that nobody replaced yet is marked as replaced by clip `by` in
+        the same step: a render that ends at this very moment either sees the mark or is seen finished, and two clips that
+        overlap one victim cannot both claim it (the copy shows the earlier claim in `superseded_by`)."""
         with self._lock:
             for e in self._entries:
                 if e['token'] == token:
                     before = dict(e)
-                    if e['state'] in ('queued', 'running'):
+                    if e['state'] in ('queued', 'running', 'done') and not e.get('superseded_by'):
                         e['superseded_by'] = by
                     return before
         return None
@@ -307,11 +308,13 @@ class Moments:
         self._tick_lock = threading.Lock()
         self._pass_lock = threading.Lock()
         self._log_lock = threading.Lock()
+        self._pub_lock = threading.Lock()
         self._stop = threading.Event()
         self._wake = threading.Event()
         self._thread = None
         self._pass_thread = None
         self._pending = []
+        self._ended = deque(maxlen=1000)    # tokens whose render already reported back
         self._open = set()                  # tokens of this finder's board entries that are queued or running
         self._recs = {}                     # token -> what sess.launch needs
         self._tokens = deque(maxlen=500)    # every token this finder made, for made()
@@ -343,14 +346,18 @@ class Moments:
 
     def stop(self):
         """Ends the loop and takes this session's still-queued clips back out of the shared cap; renders already running finish."""
+        self._shut()
+        self._cancel_queued()
+        with self._lock:
+            self._pending.clear()
+        self._guard(self._publish)
+
+    def _shut(self):
         self._stop.set()
         self._wake.set()
         t = self._thread
         if t is not None and t is not threading.current_thread():
             t.join(5)
-        self._cancel_queued()
-        with self._lock:
-            self._pending.clear()
 
     def drain(self, timeout=900.0):
         """End of the session: no new automatic clips, one last pass over the unread stretch, then wait for everything the finder holds."""
@@ -373,10 +380,12 @@ class Moments:
                 self._wake.wait(self.tick)
                 self._wake.clear()
         finally:
+            with self._lock:
+                self._closed = True
+            self._shut()
             self._cancel_queued()
             with self._lock:
                 self._pending.clear()
-                self._closed = True
             self._guard(self._publish)
 
     # ---- inputs from the session
@@ -449,6 +458,10 @@ class Moments:
                     self._recs.pop(token, None)
 
     def _publish(self):
+        with self._pub_lock:
+            self._publish_state()
+
+    def _publish_state(self):
         queued = running = 0
         with self._lock:
             tokens = list(self._open)
@@ -570,6 +583,10 @@ class Moments:
 
     def _done(self, token, capped, result):
         """A render ended. Only clips that took a cap slot give it back; a manual one never held one."""
+        with self._lock:
+            if token in self._ended:
+                return
+            self._ended.append(token)
         if capped:
             self.board.cap.done()
         try:
@@ -592,7 +609,7 @@ class Moments:
     def _replace(self, token, by):
         """The clip `by` rendered: the earlier clip it replaces goes now, or when its own render ends, or never reaches the cap."""
         victim = self.board.mark_replaced(token, by)
-        if victim is None:
+        if victim is None or victim.get('superseded_by'):
             return
         if victim['state'] == 'done':
             self._supersede(victim)
@@ -604,8 +621,10 @@ class Moments:
         fn = self.settings.get('supersede')
         if entry.get('review', 'new') != 'new' or not entry.get('clip_id') or not callable(fn):
             return
-        fn(entry['clip_id'])
+        if not fn(entry['clip_id']):
+            return
         self._count(self._n, 'superseded')
+        # Only this session's list is flagged; the store row is the truth for a clip another session made.
         with self.sess.lock:
             for clip in self.sess.state['clips']:
                 if entry.get('file') and clip.get('file') == entry['file']:
@@ -630,7 +649,7 @@ class Moments:
         if tr is None:
             return
         covered = tr.covered_until
-        if self._draining or not self._detectors().get('keywords'):
+        if self._closed or not self._detectors().get('keywords'):
             self._scan = covered
             return
         keywords = tuple(self.settings.get('keywords') or ())
@@ -696,6 +715,7 @@ class Moments:
         self._pass_covered = covered
 
     def _read_span(self, tr, model, prompt, a, b):
+        a = max(a, tr.floor)      # a long pass may outlive the words kept for its later spans
         def log(status, words=0, info=None, lo=a, hi=b):
             self._window(lo, hi, words, status, info)
         if b - a < PASS_MIN_SPAN:
@@ -764,9 +784,11 @@ class Moments:
             self._fallback, self._reason, self._fb_next = False, '', None
 
     def _fallback_timer(self):
-        if not self._fallback or self._draining or not self.settings.get('wholepass'):
+        if self._draining or not self.settings.get('wholepass'):
             return
         now = self.sess.now()
-        if now >= self._fb_next:
+        with self._lock:
+            if not self._fallback or self._fb_next is None or now < self._fb_next:
+                return
             self._fb_next = now + FALLBACK_EVERY
-            self.offer('fallback', now - 34, 30, 'Modo respaldo')
+        self.offer('fallback', now - 34, 30, 'Modo respaldo')

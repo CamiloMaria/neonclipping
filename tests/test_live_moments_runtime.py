@@ -103,7 +103,7 @@ class Rig:
         self.superseded = []
         self.settings = {'wholepass': wholepass, 'detectors': dict(live_moments.DEFAULT_DETECTORS, **(detectors or {})),
                          'keywords': live_moments.DEFAULT_KEYWORDS if keywords is None else keywords, 'language': 'es',
-                         'clip_every': 0, 'supersede': self.superseded.append}
+                         'clip_every': 0, 'supersede': lambda clip_id: self.superseded.append(clip_id) or True}
         self.cap = Cap(clock=self.clock)
         self.board = Board(self.cap, clock=lambda: T0 + self.clock.now)
         self.m = Moments(self.sess, self.settings, self.board, model=model, clock=moments_clock or self.clock,
@@ -152,8 +152,15 @@ class MomentsTests(unittest.TestCase):
         r = self.rig(words=speech(0, 600), covered=600, wholepass=True, model=lambda: 'cloud:x', every=600.0)
         r.clock.now = 600.0
         answer = clips_answer((100.0, 140.0, 'uno', 'gracioso'), (300.0, 340.0, 'dos', 'morbo'))
-        with mock.patch.object(llm, 'complete', return_value=answer) as complete:
+        held = []
+
+        def reply(model, payload):
+            r.m._publish()
+            held.append(r.sess.state['held'])      # nothing is pending or queued: only the running pass holds the finder
+            return answer
+        with mock.patch.object(llm, 'complete', side_effect=reply) as complete:
             r.m._pass()
+        self.assertEqual(held, [1])
         self.assertIn('in Spanish', complete.call_args[0][1]['prompt'])
         r.m._tick()
         self.assertEqual(len(r.sess.launches), 2)
@@ -170,16 +177,34 @@ class MomentsTests(unittest.TestCase):
     def test_window_is_split_at_a_hole(self):
         r = self.rig(words=speech(0, 200) + speech(260, 600), covered=600, holes=[(200, 260)], wholepass=True, model=lambda: 'cloud:x')
         r.clock.now = 600.0
+        r.tr.loud = {s: 0.2 for s in range(260, 600)}
+        r.tr.loud[300] = 0.9
+        for k in range(60):
+            r.m.note_bucket(k * 10.0, 40 if k == 40 else 10, 5, 0)
         answers = [clips_answer((50.0, 90.0, 'uno', 'gracioso')), clips_answer((140.0, 180.0, 'dos', 'acción'))]
         with mock.patch.object(wholepass, 'proposals', wraps=wholepass.proposals) as spy, \
                 mock.patch.object(llm, 'complete', side_effect=answers):
             r.m._pass()
         self.assertEqual([c.args[2] for c in spy.call_args_list], [200, 340])
+        loud, chat = spy.call_args_list[1].kwargs['loud'], spy.call_args_list[1].kwargs['chat']      # shifted to the span's start at 260
+        self.assertEqual((len(loud), loud[39], loud[40], loud[41]), (340, 0.0, 1.0, 0.0))
+        self.assertEqual((chat[139], chat[140:150], chat[150]), (0.0, [1.0] * 10, 0.0))
         r.m._tick()
         self.assertEqual(len(r.sess.launches), 2)
         for h in r.sess.launches:
             self.assertTrue(h.start + h.dur <= 200 or h.start >= 260, (h.start, h.dur))
         self.assertEqual(r.state['windows']['ok'], 2)
+
+        # the transcriber forgets the start of the second stretch while the first is being read
+        r = self.rig(words=speech(0, 200) + speech(260, 600), covered=600, holes=[(200, 260)], wholepass=True, model=lambda: 'cloud:x')
+        r.clock.now = 600.0
+
+        def forget(model, payload):
+            r.tr.floor = 400.0
+            return '{"clips": []}'
+        with mock.patch.object(wholepass, 'proposals', wraps=wholepass.proposals) as spy, mock.patch.object(llm, 'complete', side_effect=forget):
+            r.m._pass()
+        self.assertEqual([c.args[2] for c in spy.call_args_list], [200, 200])
 
     def test_two_failed_passes_turn_on_fallback_and_a_good_one_turns_it_off(self):
         r = self.rig(words=speech(0, 600), covered=600, wholepass=True, model=lambda: 'cloud:x')
@@ -207,6 +232,7 @@ class MomentsTests(unittest.TestCase):
     def test_quiet_windows_never_start_the_fallback(self):
         words = speech(0, 560) + [{'s': s, 'e': s + 0.4, 'w': 'hola'} for s in (700.0, 1000.0, 1500.0)] + speech(1800, 2360)
         r = self.rig(words=words, wholepass=True, model=lambda: 'cloud:x')
+        r.sess.dir = Path(self.folder.name) / 'missing'
         with mock.patch.object(llm, 'complete', return_value='{"clips": []}') as complete:
             for covered in (600, 1200, 1800, 2400, 3000):
                 r.clock.now = float(covered)
@@ -217,6 +243,7 @@ class MomentsTests(unittest.TestCase):
                 self.assertEqual(r.state['failed_streak'], 0)
         self.assertEqual(complete.call_count, 2)
         self.assertEqual(r.state['windows'], {'ok': 0, 'empty': 5, 'failed': 0, 'skipped': 0})
+        self.assertEqual(r.state['log_failed'], 5)
 
     def test_no_provider_runs_the_fallback(self):
         r = self.rig(words=speech(0, 600), covered=600, wholepass=True, model=lambda: None)
@@ -250,8 +277,11 @@ class MomentsTests(unittest.TestCase):
             r.m._tick()
         self.assertEqual(len(r.sess.launches), 2)
         self.assertEqual((r.state['running'], r.state['queued'], r.cap.queued), (2, 58, 58))
-        for h in r.sess.launches:
-            h.finish({'clip_id': 'x'})
+        first, second = r.sess.launches
+        first.finish({'clip_id': 'x'})
+        first.done({'clip_id': 'x'})      # a render that reports twice gives its slot back once
+        self.assertEqual(r.cap.running, 1)
+        second.finish({'clip_id': 'y'})
         self.assertEqual(r.cap.running, 0)
         r.clock.now = 600.0 + 901
         r.m._tick()
@@ -262,7 +292,7 @@ class MomentsTests(unittest.TestCase):
         r.m._tick()
         self.assertEqual((len(r.sess.launches), r.cap.queued), (4, 1))
         r.m.stop()
-        self.assertEqual(r.cap.queued, 0)
+        self.assertEqual((r.cap.queued, r.state['queued']), (0, 0))
         self.assertEqual([e['state'] for e in r.m.made()][-1], 'dropped')
 
     def test_whole_pass_supersedes_new_timer_clip_after_its_own_render(self):
@@ -279,6 +309,36 @@ class MomentsTests(unittest.TestCase):
         self.assertEqual([c.get('superseded') for c in r.sess.state['clips']], [True, None])
         r.m._tick()
         self.assertEqual(r.state['superseded'], 1)
+
+        # two clips that overlap one timer clip replace it once
+        r = self.rig()
+        r.m.offer('timer', 100, 30, 'timer')
+        r.m._tick()
+        r.sess.launches[0].finish({'clip_id': 'T', 'file': 'T.mp4'})
+        r.m.offer('whole', 90, 30, 'one', meta={'category': 'otro', 'why': 'one'})
+        r.m.offer('whole', 112, 30, 'two', meta={'category': 'otro', 'why': 'two'})
+        r.m._tick()
+        self.assertEqual(len(r.sess.launches), 3)
+        r.sess.launches[1].finish({'clip_id': 'W1', 'file': 'W1.mp4'})
+        r.sess.launches[2].finish({'clip_id': 'W2', 'file': 'W2.mp4'})
+        self.assertEqual(r.superseded, ['T'])
+
+        # a timer clip still waiting in the cap is taken out of it when the whole clip lands
+        r = self.rig()
+        r.m.offer('keyword', 1000, 8, 'a')
+        r.m.offer('keyword', 2000, 8, 'b')
+        r.m._tick()
+        r.m.offer('timer', 100, 30, 'timer')
+        r.m.offer('whole', 106, 30, 'cut', meta={'category': 'otro', 'why': 'cut'})
+        r.m._tick()
+        self.assertEqual(r.cap.queued, 2)
+        r.sess.launches[0].finish({'clip_id': 'f'})
+        r.m._tick()
+        self.assertEqual((r.sess.launches[-1].meta['origin'], r.cap.queued), ('whole', 1))
+        r.sess.launches[-1].finish({'clip_id': 'W', 'file': 'W.mp4'})
+        r.m._tick()
+        self.assertEqual((r.cap.queued, r.superseded, r.state['dropped']['dedupe']), (0, [], 1))
+        self.assertEqual([e['state'] for e in r.m.made() if e['origin'] == 'timer'], ['dropped'])
 
     def test_supersede_never_happens_without_the_replacement(self):
         # the cap drops the whole clip after the wait
@@ -360,30 +420,44 @@ class MomentsTests(unittest.TestCase):
         self.assertEqual(r.state['dropped']['detector_off'], 1)
 
     def test_drain_reads_the_last_stretch(self):
-        r = self.rig(words=speech(0, 600), covered=400, wholepass=True, model=lambda: 'cloud:x', auto=True)
+        r = self.rig(words=speech(0, 600, {380.0: 'gala'}), covered=100, wholepass=True, model=lambda: 'cloud:x', auto=True,
+                     moments_clock=StepClock(1.0))
         r.clock.now = 400.0
         seen = {}
-        r.tr.join = lambda timeout=None: seen.setdefault('join', r.sess.state['held'])
+
+        def joined(timeout=None):
+            seen.setdefault('join', r.sess.state['held'])
+            r.tr.covered_until = 400.0      # the last chunk lands while the drain waits for the transcriber
+        r.tr.join = joined
 
         def answer(model, payload):
+            r.m._publish()
             seen['pass'] = r.sess.state['held']
             return clips_answer((100.0, 140.0, 'uno', 'gracioso'))
-        with mock.patch.object(llm, 'complete', side_effect=answer):
+        r.m.offer('timer', 395, 30, 'late')      # its edge is never covered: the drain does not wait for it
+        with mock.patch.object(llm, 'complete', side_effect=answer), mock.patch.object(r.m, 'offer', wraps=r.m.offer) as offers:
             r.m.drain(timeout=60.0)
         self.assertGreaterEqual(seen['join'], 1)
         self.assertGreaterEqual(seen['pass'], 1)
         self.assertEqual(r.state['windows']['ok'], 1)
-        self.assertEqual(len(r.sess.launches), 1)
+        self.assertIn('keyword', [c.args[0] for c in offers.call_args_list])      # a keyword said in the last stretch is still found
+        self.assertEqual(sorted(h.meta['origin'] for h in r.sess.launches), ['keyword', 'timer', 'whole'])
+        self.assertEqual([h.start for h in r.sess.launches if h.meta['origin'] == 'timer'], [395.0])
+        self.assertEqual(r.state['unsnapped'], 1)
         self.assertEqual(r.sess.state['held'], 0)
 
-        # renders that never end hold the drain until its timeout, then nothing stays in the cap
+        # renders that never end hold the drain until its timeout, then nothing stays in the cap and the thread is gone
         r = self.rig(moments_clock=StepClock(100.0))
+        r.m.start()
         for i in range(3):
             r.m.offer('keyword', 1000.0 * i, 8, 'a')
         r.clock.now = 10.0
         r.m.drain(timeout=300.0)
+        self.assertFalse(r.m._thread.is_alive())
         self.assertEqual((len(r.sess.launches), r.cap.queued, r.sess.state['held']), (2, 0, 0))
         self.assertEqual(sorted(e['state'] for e in r.m.made()), ['dropped', 'running', 'running'])
+        r.m._tick()
+        self.assertEqual(r.sess.state['held'], 0)
 
     def test_a_hole_in_the_words_launches_unsnapped(self):
         r = self.rig(words=speech(0, 200) + speech(260, 600), covered=600, holes=[(200, 260)], auto=True)
