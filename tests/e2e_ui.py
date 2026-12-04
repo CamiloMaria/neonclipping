@@ -888,6 +888,7 @@ def i18n_page(browser, args, lang, width=1440):
     ctx = browser.new_context(viewport={"width": width, "height": 900})
     ctx.add_init_script(f"localStorage.setItem('nc_auto_update','0'); localStorage.setItem('pegao-lang','{lang}');")
     page = ctx.new_page()
+    watch(page)
     page.goto(f"{args.base}/?theme=dark")
     settle(page)
     page.evaluate(JS_LIB)
@@ -1104,6 +1105,7 @@ def check_appearance(args):
         ctx = browser.new_context(viewport={"width": 1440, "height": 900})
         ctx.add_init_script("localStorage.setItem('nc_auto_update','0');")
         page = ctx.new_page()
+        watch(page)
         # ?theme= is one load only: opening the pane must not store it
         page.goto(f"{args.base}/?theme=light")
         settle(page)
@@ -1158,6 +1160,7 @@ def editor_page(browser, args, width=1440, readiness=None, theme="dark"):
     ctx = browser.new_context(viewport={"width": width, "height": 900 if width > 600 else 844})
     ctx.add_init_script("localStorage.setItem('nc_auto_update','0');")
     page = ctx.new_page()
+    watch(page)
     page.set_default_timeout(8000)
     if readiness is not None:
         page.route(re.compile(r"/readiness$"), lambda r: r.fulfill(json=readiness))
@@ -1333,6 +1336,7 @@ def check_sys_pill(args):
         ctx = browser.new_context(viewport={"width": 1440, "height": 900})
         ctx.add_init_script("localStorage.setItem('nc_auto_update','0');")
         page = ctx.new_page()
+        watch(page)
         page.set_default_timeout(8000)
         state = {"up": False, "calls": 0}
 
@@ -1855,6 +1859,7 @@ def check_library(args):
             ctx = browser.new_context(viewport={"width": 1440, "height": 900}, permissions=["clipboard-read", "clipboard-write"])
             ctx.add_init_script("localStorage.setItem('nc_auto_update','0');")
             page = ctx.new_page()
+            watch(page)
             page.set_default_timeout(6000)
             posts, dialogs = [], []
             page.on("request", lambda r: posts.append(r.post_data_json) if r.method == "POST" and r.url.endswith("/library/delete") else None)
@@ -1884,6 +1889,7 @@ def check_library(args):
             phone = browser.new_context(viewport={"width": 390, "height": 844})
             phone.add_init_script("localStorage.setItem('nc_auto_update','0');")
             small_page = phone.new_page()
+            watch(small_page)
             small_page.set_default_timeout(6000)
             small_page.goto(f"{base}/?theme=dark")
             settle(small_page)
@@ -2060,6 +2066,7 @@ def check_library(args):
             ctx = browser.new_context(viewport={"width": 1440, "height": 900})
             ctx.add_init_script("localStorage.setItem('nc_auto_update','0');")
             page = ctx.new_page()
+            watch(page)
             page.set_default_timeout(6000)
             page.goto(f"{base2}/?theme=dark")
             settle(page)
@@ -2125,6 +2132,7 @@ def check_keyboard(args):
         ctx = browser.new_context(viewport={"width": 390, "height": 844})
         ctx.add_init_script("localStorage.setItem('nc_auto_update','0');")
         page = ctx.new_page()
+        watch(page)
         page.set_default_timeout(8000)
         page.goto(f"{args.base}/?theme=dark")
         settle(page)
