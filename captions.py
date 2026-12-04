@@ -1,7 +1,7 @@
 """Independent word-timed ASR, editable transcript and styled ASS/SRT."""
 from pathlib import Path
 from translit import to_hinglish
-import json,os,re,threading,subprocess,time
+import contextlib,json,os,re,threading,subprocess,time
 MODELS={}
 FALLBACK={}   # set while the speech model is the small fallback, so the UI can say so
 ROMAN_PROMPT='Aaj hum GTA 6 ke baare mein baat karenge, yeh bahut mast hai. Kya haal hai bhai, chalo shuru karte hain. Matlab ekdum sahi hai, nahi yaar, bilkul.'
@@ -24,6 +24,7 @@ def _best_hindi():
 def _load(WhisperModel,spec,data):
     """GPU first (int8_float16, ~10x faster than CPU), CPU int8 as fallback. Never crashes on a missing CUDA runtime."""
     import sys
+    root=str(data/'models') if data else None   # None: faster-whisper's own default cache
     site=Path(sys.prefix)/'Lib'/'site-packages'/'nvidia'
     for sub in ('cublas','cudnn'):
         b=site/sub/'bin'
@@ -42,11 +43,11 @@ def _load(WhisperModel,spec,data):
     except Exception:has_cuda=True   # cannot tell: keep the old behaviour (try the GPU, fall back to CPU)
     if os.environ.get('NEONCLIPPING_CPU')!='1' and not big and has_cuda:
         try:
-            m=WhisperModel(spec,device='cuda',compute_type='int8_float16',download_root=str(data/'models'))
+            m=WhisperModel(spec,device='cuda',compute_type='int8_float16',download_root=root)
             list(m.transcribe(__import__('numpy').zeros(16000,dtype='float32'))[0])   # prove cuDNN/cuBLAS really load
             return m
         except Exception:pass
-    return WhisperModel(spec,device='cpu',compute_type='int8',cpu_threads=max(1,(os.cpu_count() or 4)-2),download_root=str(data/'models'))
+    return WhisperModel(spec,device='cpu',compute_type='int8',cpu_threads=max(1,(os.cpu_count() or 4)-2),download_root=root)
 def ascii_fold(text):
     """Hinglish is written in plain English letters: fold accents (nosga, funcao) and drop stray non-Latin symbols Whisper hallucinates."""
     import unicodedata
@@ -97,7 +98,38 @@ def _turbo_spec():
         else:FALLBACK.update(model='small',reason=reason[:200],at=time.time())
     return str(ok[0]) if ok else 'small'
 
-LOCK=threading.Lock()
+class WhisperGate:
+    """One holder at a time. A clip's captions go before any waiting chunk, so a clip waits at most for the chunk already running."""
+    def __init__(self):
+        self.cond=threading.Condition()
+        self.holder=None
+        self.waiting_clips=0
+        self.blocked=0   # everyone currently waiting, clip or chunk
+    def _wait(self,must_wait):
+        self.blocked+=1
+        try:self.cond.wait_for(lambda:not must_wait())
+        finally:self.blocked-=1
+    @contextlib.contextmanager
+    def clip(self,label='video'):
+        with self.cond:
+            self.waiting_clips+=1
+            try:self._wait(lambda:self.holder is not None)
+            finally:self.waiting_clips-=1
+            self.holder=label
+        try:yield
+        finally:self._release()
+    @contextlib.contextmanager
+    def chunk(self):
+        with self.cond:
+            self._wait(lambda:self.holder is not None or self.waiting_clips>0)
+            self.holder='chunk'
+        try:yield
+        finally:self._release()
+    def _release(self):
+        with self.cond:
+            self.holder=None;self.cond.notify_all()
+
+GATE=WhisperGate()
 
 def _load_audio(path):
     """16 kHz mono WAV written by ffmpeg -> float32 numbers, so faster-whisper never has to open the file with PyAV."""
@@ -106,13 +138,45 @@ def _load_audio(path):
         frames = w.readframes(w.getnframes())
     return np.frombuffer(frames, dtype=np.int16).astype(np.float32) / 32768.0
 
-
-def transcribe(source,start,end,data,report=lambda message:None,language=None,model=None):
-    report('Loading local speech model (first use may download it)')
-    from faster_whisper import WhisperModel
+def _spec(language,model):
     spec=model or os.environ.get('FACECAM_ASR_MODEL','') or (_best_hindi() if language in ('hi','hinglish') else '')
-    if not spec:
-        spec=_turbo_spec()
+    return spec or _turbo_spec()
+
+WARM_LOCK=threading.Lock()
+
+def warm(spec,data=None):
+    """Load the speech model into MODELS when it is not there yet (it may download), so a caller can do that before it
+    takes the gate or starts a timer."""
+    if spec in MODELS:return      # no lock: a clip holding the gate must not wait behind another thread's download
+    with WARM_LOCK:
+        if spec not in MODELS:
+            from faster_whisper import WhisperModel
+            MODELS[spec]=_load(WhisperModel,spec,data)
+
+def run_whisper(audio_wav,language=None,model=None,data=None,duration=None,report=lambda message:None):
+    """Speech-to-words for a prepared 16 kHz WAV, no cache. The caller holds the gate."""
+    spec=_spec(language,model)
+    warm(spec,data)
+    MODEL=MODELS[spec]
+    audio=_load_audio(audio_wav)
+    if duration is None:duration=len(audio)/16000
+    report('Transcribing selected clip locally')
+    # 'hinglish' = Hindi speech written in Roman letters (a Roman-script prompt steers Whisper to it)
+    prompt=DEVA_PROMPT if language in ('hi','hinglish') else None
+    segments,info=MODEL.transcribe(audio,beam_size=5,language=('hi' if language=='hinglish' else language) or None,initial_prompt=prompt,word_timestamps=True,vad_filter=True,condition_on_previous_text=False)
+    words=[]
+    for segment in segments:
+        report(f'speech {int(segment.end)}/{int(duration)} s')
+        for w in segment.words or []:
+            text=w.word.strip()
+            if language=='hinglish':text=ascii_fold(to_hinglish(text)).strip()
+            s=round(max(0,w.start),3);e=round(min(duration,w.end),3)
+            if text and e>s:words.append({'start':s,'end':e,'text':text})
+    return {'words':collapse_repeats(words),'language':info.language,'duration':duration,'model':Path(spec).name[:14]}
+
+def transcribe(source,start,end,data,report=lambda message:None,language=None,model=None,label='video'):
+    report('Loading local speech model (first use may download it)')
+    spec=_spec(language,model)
     model_tag=Path(spec).name[:14]
     live=source.parent.name if source.name=='recording.ts' and source.parent.name.startswith('live_') else ''   # every live session records to its own recording.ts
     key=f'{live+"-" if live else ""}{source.stem}-{start:.2f}-{end:.2f}-{language or "auto"}-{model_tag}-v3'
@@ -121,27 +185,11 @@ def transcribe(source,start,end,data,report=lambda message:None,language=None,mo
         result=json.loads(cached.read_text(encoding='utf-8'))
         result['words']=[w for w in result.get('words',[]) if w['end']>w['start']]   # caches written before the tail-word clamp fix
         return result
-    with LOCK:
-        MODEL=MODELS.get(spec)
-        if MODEL is None:
-            MODEL=MODELS[spec]=_load(WhisperModel,spec,data)
+    with GATE.clip(label):
         audio=data/(key+'.wav')
-        subprocess.run(['ffmpeg','-y','-v','error','-ss',str(start),'-t',str(end-start),'-i',str(source),'-vn','-ac','1','-ar','16000',str(audio)],capture_output=True,check=True,timeout=300)
         try:
-            report('Transcribing selected clip locally')
-            # 'hinglish' = Hindi speech written in Roman letters (a Roman-script prompt steers Whisper to it)
-            prompt=DEVA_PROMPT if language in ('hi','hinglish') else None
-            segments,info=MODEL.transcribe(_load_audio(audio),beam_size=5,language=('hi' if language=='hinglish' else language) or None,initial_prompt=prompt,word_timestamps=True,vad_filter=True,condition_on_previous_text=False)
-            words=[]
-            for segment in segments:
-                report(f'speech {int(segment.end)}/{int(end-start)} s')
-                for w in segment.words or []:
-                    text=w.word.strip()
-                    if language=='hinglish':text=ascii_fold(to_hinglish(text)).strip()
-                    s=round(max(0,w.start),3);e=round(min(end-start,w.end),3)
-                    if text and e>s:words.append({'start':s,'end':e,'text':text})
-            words=collapse_repeats(words)
-            result={'words':words,'language':info.language,'duration':end-start,'model':model_tag}
+            subprocess.run(['ffmpeg','-y','-v','error','-ss',str(start),'-t',str(end-start),'-i',str(source),'-vn','-ac','1','-ar','16000',str(audio)],capture_output=True,check=True,timeout=300)
+            result=run_whisper(audio,language,spec,data,end-start,report)
             cached.write_text(json.dumps(result,ensure_ascii=False),encoding='utf-8');return result
         finally:audio.unlink(missing_ok=True)
 

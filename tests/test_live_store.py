@@ -1,0 +1,189 @@
+"""The live clip store: a clip's state, its place in the recording, review transitions and the deletion log."""
+import sys
+import tempfile
+import threading
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+import live_store
+
+CLIP = 'a' * 32
+REC = 'live_' + 'b' * 32 + '/recording.ts'
+
+
+class LiveStore(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.data = Path(self.tmp.name)
+        self.store = live_store.open_store(self.data)
+
+    def tearDown(self):
+        self.store.close()
+        self.tmp.cleanup()
+
+    def reserve(self, clip_id=CLIP):
+        self.store.reserve_clip(clip_id, 's1', 'creator', REC, 12.5, 47.25, 'clip.mp4', now=1000.0)
+
+    def test_reserve_then_finish_round_trips_the_recording_interval(self):
+        self.reserve()
+        row = self.store.clip(CLIP)
+        self.assertEqual((row['status'], row['recording'], row['rec_start'], row['rec_end']), ('rendering', REC, 12.5, 47.25))
+        self.store.update_clip_end(CLIP, 50.0)
+        self.store.finish_clip(CLIP, True)
+        row = self.store.clip(CLIP)
+        self.assertEqual((row['status'], row['rec_end'], row['review']), ('done', 50.0, 'new'))
+        self.assertEqual([r['id'] for r in self.store.clips('done')], [CLIP])
+        self.assertEqual(self.store.clips('failed'), [])
+
+    def test_review_transitions(self):
+        self.reserve()
+        s = self.store
+        self.assertEqual(s.set_review(CLIP, 'kept', now=100)['review'], 'kept')
+        self.assertEqual(s.set_review(CLIP, 'new', now=100)['review'], 'new')
+        row = s.set_review(CLIP, 'discarded', now=200)
+        self.assertEqual((row['review'], row['discarded_at']), ('discarded', 200))
+        row = s.set_review(CLIP, 'new', now=200 + 599)
+        self.assertEqual((row['review'], row['discarded_at']), ('new', None))
+        s.set_review(CLIP, 'discarded', now=1000)
+        with self.assertRaises(ValueError):
+            s.set_review(CLIP, 'new', now=1000 + 600)
+        with self.assertRaises(ValueError):
+            s.set_review(CLIP, 'new', now=1000 + 601)
+        s.set_review(CLIP, 'new', now=1000 + 599)
+        s.set_review(CLIP, 'kept', now=2000)
+        with self.assertRaises(ValueError):
+            s.set_review(CLIP, 'discarded', now=2000)
+        with self.assertRaises(ValueError):
+            s.set_review(CLIP, 'bogus')
+
+    def test_double_tap_is_idempotent(self):
+        self.reserve()
+        first = self.store.set_review(CLIP, 'kept', now=100)
+        self.assertEqual(self.store.set_review(CLIP, 'kept', now=200), first)
+
+    def test_supersede_only_while_new(self):
+        self.reserve()
+        self.reserve('c' * 32)
+        s = self.store
+        self.assertTrue(s.mark_superseded(CLIP))
+        self.assertEqual(s.clip(CLIP)['superseded'], 1)
+        s.set_review('c' * 32, 'kept')
+        self.assertFalse(s.mark_superseded('c' * 32))
+        self.assertEqual(s.clip('c' * 32)['superseded'], 0)
+        row = s.set_review(CLIP, 'kept')
+        self.assertEqual((row['review'], row['superseded']), ('kept', 0))
+
+    def test_keep_during_supersede_waits_for_the_lock(self):
+        self.reserve()
+        store = self.store
+        real = live_store.Store._read_review
+        read_done, go, b_started, b_done = (threading.Event() for _ in range(4))
+        superseder = []
+
+        class YieldingLock:
+            """Whenever the superseding thread lets go of the lock, a waiting keep runs to the end before it goes on."""
+
+            def __init__(self, lock):
+                self.lock = lock
+
+            def __enter__(self):
+                self.lock.acquire()
+
+            def __exit__(self, *exc):
+                self.lock.release()
+                if superseder and threading.current_thread() is superseder[0] and b_started.is_set():
+                    b_done.wait(1)
+
+        store._lock = YieldingLock(store._lock)
+
+        def paused(s, clip_id):
+            value = real(s, clip_id)
+            read_done.set()
+            go.wait(5)
+            return value
+
+        def keep():
+            b_started.set()
+            store.set_review(CLIP, 'kept')
+            b_done.set()
+
+        self.addCleanup(go.set)
+        with patch.object(live_store.Store, '_read_review', paused):
+            a = threading.Thread(target=store.mark_superseded, args=(CLIP,), daemon=True)
+            superseder.append(a)
+            a.start()
+            self.assertTrue(read_done.wait(5))
+            b = threading.Thread(target=keep, daemon=True)
+            b.start()
+            self.assertFalse(b_done.wait(0.3))
+            go.set()
+            a.join(5)
+            b.join(5)
+        row = store.clip(CLIP)
+        self.assertEqual((row['review'], row['superseded']), ('kept', 0))
+
+    def test_store_survives_reopen(self):
+        self.reserve()
+        self.store.session_started('s1', 'live_' + 'b' * 32, 1, now=5.0)
+        self.store.set_setting('speed_test', 'on')
+        self.store.log_deletion(CLIP, self.data / 'x.mp4', 'deleted', now=9.0)
+        self.store.close()
+        self.store = live_store.open_store(self.data)
+        self.assertEqual(self.store.clip(CLIP)['recording'], REC)
+        self.assertEqual(self.store.sessions()[0]['id'], 's1')
+        self.assertEqual(self.store.get_setting('speed_test'), 'on')
+        self.assertIsNone(self.store.get_setting('missing'))
+        self.assertEqual(len(self.store.deletions()), 1)
+        self.assertEqual(self.store._db.execute('PRAGMA user_version').fetchone()[0], 1)
+
+    def test_deletion_paths_are_stored_relative(self):
+        self.store.log_deletion('a' * 32, self.data / 'sub' / 'x.mp4', 'deleted')
+        self.assertEqual(self.store.deletions()[0]['path'], 'sub/x.mp4')
+
+    def test_deletion_outside_the_data_folder_is_refused(self):
+        with tempfile.TemporaryDirectory() as other:
+            for path in (Path(other) / 'y.mp4', self.data / '..' / 'y.mp4', '../y.mp4'):
+                with self.assertRaises(ValueError):
+                    self.store.log_deletion(CLIP, path, 'deleted')
+        self.assertEqual(self.store.deletions(), [])
+        self.store.log_deletion(CLIP, self.data / '..' / self.data.name / 'z.mp4', 'deleted')
+        self.assertEqual(self.store.deletions()[0]['path'], 'z.mp4')
+
+
+class OpenFailure(unittest.TestCase):
+    """A live.db that cannot be used must not stay open: on Windows an open handle keeps the file from being deleted or replaced."""
+
+    def opened(self, data):
+        seen = []
+        real = live_store.sqlite3.connect
+        def connect(*a, **k):
+            seen.append(real(*a, **k))
+            return seen[-1]
+        with patch.object(live_store.sqlite3, 'connect', connect):
+            with self.assertRaises(Exception):
+                live_store.open_store(data)
+        self.assertEqual(len(seen), 1)
+        return seen[0]
+
+    def assert_closed(self, db):
+        with self.assertRaises(live_store.sqlite3.ProgrammingError):
+            db.execute('SELECT 1')
+
+    def test_a_garbage_file_is_closed_after_the_failure(self):
+        with tempfile.TemporaryDirectory() as folder:
+            (Path(folder) / 'live.db').write_bytes(bytes(range(256)) * 16)
+            self.assert_closed(self.opened(folder))
+
+    def test_a_database_from_another_version_is_closed_after_the_failure(self):
+        with tempfile.TemporaryDirectory() as folder:
+            db = live_store.sqlite3.connect(Path(folder) / 'live.db')
+            db.execute('PRAGMA user_version=%d' % (live_store.VERSION + 1))
+            db.close()
+            self.assert_closed(self.opened(folder))
+
+
+if __name__ == '__main__':
+    unittest.main()

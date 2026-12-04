@@ -1,6 +1,7 @@
 """Storage panel: what can be cleaned, what is protected, choosing another folder."""
 import json, os, sys, tempfile, time, unittest
 from pathlib import Path
+from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import storage
 
@@ -162,3 +163,74 @@ class DeleteClipTests(unittest.TestCase):
         r = storage.delete_clips(self.d, ['../x', 'f' * 32, 5, None, self.src])
         self.assertEqual(r['deleted'], 0)
         self.assertTrue((self.d / (self.src + '.mp4')).exists())
+
+
+class DeleteRetryTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.d = Path(self.tmp.name)
+        self.clip = '4' * 32
+        self.older = '5' * 32
+        for c in (self.clip, self.older):
+            put(self.d / (c + '.mp4'), 4000)
+            put(self.d / (c + '.srt'), 10)
+            (self.d / (c + '.json')).write_text(json.dumps({'source': '6' * 32, 'settings': {}, 'result': {'status': 'done'}}), encoding='utf-8')
+        record = json.loads((self.d / (self.older + '.json')).read_text(encoding='utf-8'))
+        record['superseded_by'] = self.clip
+        (self.d / (self.older + '.json')).write_text(json.dumps(record), encoding='utf-8')
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def locked(self, path):
+        real = Path.unlink
+
+        def unlink(p, *a, **k):
+            if p == path:
+                raise PermissionError('in use')
+            return real(p, *a, **k)
+        return mock.patch.object(Path, 'unlink', unlink)
+
+    def test_failed_unlink_keeps_the_record_and_reports_the_clip_pending(self):
+        with self.locked(self.d / (self.clip + '.mp4')):
+            r = storage.delete_clips(self.d, [self.clip], allow=lambda i: i == self.clip)
+        self.assertTrue((self.d / (self.clip + '.json')).exists())
+        self.assertIn(self.clip, r['pending'])
+        self.assertEqual(r['deleted'], 0)
+        r = storage.delete_clips(self.d, [self.clip], allow=lambda i: i == self.clip)
+        self.assertFalse((self.d / (self.clip + '.json')).exists())
+        self.assertFalse((self.d / (self.clip + '.mp4')).exists())
+        self.assertEqual((r['deleted'], r['pending']), (1, []))
+
+    def test_record_is_removed_last_only_when_every_other_file_is_gone(self):
+        put(self.d / (self.clip + '.ass'), 10)
+        with self.locked(self.d / (self.clip + '.srt')):
+            r = storage.delete_clips(self.d, [self.clip], allow=lambda i: i == self.clip)
+        self.assertTrue((self.d / (self.clip + '.json')).exists())
+        self.assertTrue((self.d / (self.clip + '.mp4')).exists(), 'the Library lists a clip by its video')
+        self.assertFalse((self.d / (self.clip + '.ass')).exists())
+        self.assertEqual(r['pending'], [self.clip])
+        self.assertIn(self.clip, storage.clip_records(self.d))
+        r = storage.delete_clips(self.d, [self.clip], allow=lambda i: i == self.clip)
+        self.assertEqual((r['deleted'], r['pending']), (1, []))
+        self.assertEqual(len(storage.clip_files(self.d, self.clip)), 0)
+
+    def test_allow_filter_protects_an_ancestor(self):
+        r = storage.delete_clips(self.d, [self.clip], allow=lambda i: i != self.older)
+        self.assertEqual(r['deleted'], 1)
+        for ext in ('.mp4', '.srt', '.json'):
+            self.assertFalse((self.d / (self.clip + ext)).exists())
+            self.assertTrue((self.d / (self.older + ext)).exists())
+
+    def test_log_receives_each_removed_file(self):
+        put(self.d / (self.clip + '.ass'), 10)
+        calls = []
+        with self.locked(self.d / (self.clip + '.srt')):
+            storage.delete_clips(self.d, [self.clip], allow=lambda i: i == self.clip, log=lambda *a: calls.append(a))
+        self.assertEqual(calls, [(self.clip, self.d / (self.clip + '.ass'), 'deleted')])
+
+    def test_log_hears_the_record_too_on_a_clean_delete(self):
+        calls = []
+        storage.delete_clips(self.d, [self.clip], allow=lambda i: i == self.clip, log=lambda *a: calls.append(a))
+        self.assertEqual({c[1].name for c in calls}, {self.clip + e for e in ('.mp4', '.srt', '.json')})
+        self.assertEqual({c[2] for c in calls}, {'deleted'})

@@ -163,7 +163,8 @@ class LiveSession:
         self.rec = self.dir / 'recording.ts'
         self.render, self.before, self.after = render, before, after
         self.creator = None          # set when the creator watcher started this session
-        self.auto = False            # unattended: capped length, disk guard, recording deleted at the end
+        self.auto = False            # unattended: capped length, disk guard
+        self.on_end = None           # called once with the session when it stops for any reason
         self.max_seconds = None
         self.clip_every = 0
         self.counts = collections.Counter()
@@ -497,16 +498,8 @@ class LiveSession:
             self.stop_ev.set()
             self._terminate()
             self._flush_chatlog()
-            if self.auto:
-                threading.Thread(target=self._cleanup_recording, daemon=True).start()
-
-    def _cleanup_recording(self):
-        """Unattended sessions delete their big recording once the last clip is cut (the clips stay in My clips)."""
-        end = time.time() + 600
-        while self.state['pending'] and time.time() < end:
-            time.sleep(2)
-        time.sleep(5)
-        try:
-            shutil.rmtree(self.dir, ignore_errors=True)
-        except OSError:
-            pass
+            if self.on_end:
+                try:
+                    self.on_end(self)
+                except Exception:        # a failing hook never changes how the session ended
+                    pass

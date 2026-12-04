@@ -153,9 +153,11 @@ def apply(data, action, days=30):
     return {'freed': freed, 'deleted': deleted, 'failed': failed}
 
 
-def delete_clips(data, ids, with_sources=False):
+def delete_clips(data, ids, with_sources=False, allow=None, log=None):
     """Permanently delete finished clips (video, captions, cover, record) and the older versions they replaced.
-    With with_sources, also the source video of those clips when no remaining clip uses it. Unknown ids are ignored."""
+    With with_sources, also the source video of those clips when no remaining clip uses it. Unknown ids are ignored.
+    allow(clip_id) can protect a clip (chosen or older version); log(clip_id, path, 'deleted') hears each file removed.
+    The video goes after its sidecars and the record last, so a clip with a file that would not go keeps its video, stays listed and is reported in 'pending' for a retry."""
     data = Path(data)
     clips = clip_records(data)
     chosen = [i for i in dict.fromkeys(ids or []) if isinstance(i, str) and HEX.match(i) and i in clips]
@@ -166,22 +168,38 @@ def delete_clips(data, ids, with_sources=False):
             victims.update(a for a in ancestors(data, i) if HEX.match(a))
     except Exception:       # noqa: BLE001 - older versions are a bonus, never a reason to fail
         pass
-    freed = removed = 0
+    freed = 0
     sources = set()
+    pending = []
+    gone = set()
     for v in victims:
+        if allow and not allow(v):
+            continue
         record = clips.get(v) or {}
         if record.get('source'):
             sources.add(str(record['source']))
         if (record.get('settings') or {}).get('origin_id'):
             sources.add(str(record['settings']['origin_id']))
-        for f in clip_files(data, v):
+        files = clip_files(data, v)
+        video, record_file = data / (v + '.mp4'), data / (v + '.json')
+        # sidecars first, then the video, the record last: a clip that is still listed in the Library must keep its video
+        left = False
+        for f in [f for f in files if f not in (video, record_file)] + [video, record_file]:
+            if f not in files or (left and f in (video, record_file)):
+                continue
             size = _size(f)
             try:
                 f.unlink()
-                freed += size
             except OSError:
-                pass
-        removed += 1
+                left = True
+            else:
+                freed += size
+                if log:
+                    log(v, f, 'deleted')
+        if left:
+            pending.append(v)
+        else:
+            gone.add(v)
     source_count = 0
     if with_sources:
         used = _used_sources(clip_records(data).values())
@@ -195,7 +213,7 @@ def delete_clips(data, ids, with_sources=False):
                     source_count += 1
                 except OSError:
                     pass
-    return {'deleted': len(chosen), 'removed_files_for': removed, 'sources': source_count, 'freed': freed}
+    return {'deleted': sum(1 for i in chosen if i in gone), 'removed_files_for': len(gone), 'sources': source_count, 'freed': freed, 'pending': pending}
 
 
 def summary(data):

@@ -1,5 +1,5 @@
 from pathlib import Path
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, contextmanager, ExitStack
 import asyncio, json, subprocess, uuid, threading, shutil
 import re
 import sys
@@ -37,8 +37,26 @@ def quiet_resets(loop,context):
 @asynccontextmanager
 async def lifespan(application):
  asyncio.get_running_loop().set_exception_handler(quiet_resets)
+ lock_=None
+ try:       # settle clips a crash left half-made; a broken live database must never stop the app
+  import live_store
+  lock_=live_store.acquire_lock(DATA)      # a second copy on this folder must not settle the first copy's clip in progress
+  s_=live_store_handle() if lock_ else None
+  if not lock_:report.log_error('live store','another copy of NeonClipping is using this data folder; it settles interrupted clips and removes old ones')
+  if s_:
+   import live_transcript
+   def log_transcript(clip_id,path,reason):
+    try:s_.log_deletion(clip_id,path,reason)
+    except Exception as e:report.log_error('live store','could not log a transcript deletion: '+str(e))
+   try:live_store.reconcile(s_,DATA,list(LIVE),report=lambda m:report.log_error('live store',m))
+   except Exception as e:report.log_error('live store','start-up: '+str(e))
+   try:live_store.start_janitor(s_,DATA,transcripts_prune=lambda now:live_transcript.prune_daily(DATA,now,log=log_transcript))
+   except Exception as e:report.log_error('live store','start-up: '+str(e))
+ except Exception as e:report.log_error('live store','start-up: '+str(e))
  try:yield
- finally:application.processing_queue.close()
+ finally:
+  application.processing_queue.close()
+  if lock_:live_store.release_lock(lock_)
 
 app=FastAPI(lifespan=lifespan)
 state={}
@@ -716,6 +734,37 @@ def start_make(b, previous=None):
  threading.Thread(target=work,daemon=True).start();return {'job':job}
 LIVE={}
 LIVE_LOCK=threading.Lock()
+STORE=None;STORE_TRIED=False;STORE_LOCK=threading.Lock()
+def live_store_handle():
+ """The live clip database, opened on first use (never at import). None, with the error logged once, when it cannot be opened."""
+ global STORE,STORE_TRIED
+ with STORE_LOCK:
+  if STORE is None and not STORE_TRIED:
+   STORE_TRIED=True
+   try:
+    import live_store;STORE=live_store.open_store(DATA)
+   except Exception as e:report.log_error('live store','could not open live.db: '+str(e))
+  return STORE
+def live_call(method,*a):
+ """One live-store call; a store failure is logged and never stops a clip or a session."""
+ try:
+  s_=live_store_handle()
+  return getattr(s_,method)(*a) if s_ else None
+ except Exception as e:report.log_error('live store',method+': '+str(e))
+@contextmanager
+def live_using(path):
+ """Marks the recording as read while a clip is cut from it, so the janitor leaves its folder alone; a store failure or degraded mode just skips the mark."""
+ stack=ExitStack()
+ try:
+  s_=live_store_handle()
+  if s_:stack.enter_context(s_.using(path))
+ except Exception as e:report.log_error('live store','using: '+str(e))
+ with stack:yield
+def live_remove(clip_id,path,reason):
+ """Delete one leftover file of a clip and log it; never raises."""
+ try:
+  if path.exists() and storage._inside(DATA,path):path.unlink();live_call('log_deletion',clip_id,path,reason)
+ except OSError as e:report.log_error('live store','could not delete '+path.name+': '+str(e))
 def live_busy():
  """A session that records, or a stopped one still cutting clips (live_render has no VOD row until export starts)."""
  return any(s_.state['status'] in ('starting','recording') or s_.state.get('pending',0)>0 for s_ in list(LIVE.values()))
@@ -737,23 +786,44 @@ def live_title(text,language):
  return title,hook,llm
 
 def live_render(sess,start,dur,why,chat_feature):
+ """Record the clip, cut and export it, then delete the intermediate cut. The row exists before the cut does, so a crash leaves it to be settled on the next start."""
+ clip_id=uuid.uuid4().hex;name=uuid.uuid4().hex
+ try:rec=Path(sess.rec).resolve().relative_to(DATA.resolve()).as_posix()
+ except ValueError:rec=None;report.log_error('live store','the recording is outside the data folder; the clip is recorded without its place in it')
+ live_call('reserve_clip',clip_id,sess.id,sess.opts.get('creator'),rec,start,start+dur,name)
+ try:
+  made=live_clip(sess,start,dur,why,chat_feature,clip_id,name)
+  live_call('finish_clip',clip_id,True)
+  return made
+ except Exception:
+  live_call('finish_clip',clip_id,False)
+  for f in storage.clip_files(DATA,clip_id):live_remove(clip_id,f,'failed')
+  raise
+ finally:
+  for f in [DATA/(name+'.mp4'),*DATA.glob(name+'-*.words.json')]:live_remove(clip_id,f,'cut')
+
+def live_clip(sess,start,dur,why,chat_feature,clip_id,name):
  """Cut the backdated window out of the growing recording, caption it, write a hook, export with the user's layout."""
  import learn,excite
  from translit import to_hinglish
- o=sess.opts;name=uuid.uuid4().hex;out=DATA/(name+'.mp4');T={};_t=time.time()
+ o=sess.opts;out=DATA/(name+'.mp4');T={};_t=time.time()
  def lap(k):
   nonlocal _t;T[k]=round(time.time()-_t,1);_t=time.time()
- for enc in encoders.h264(cq=21,x264_preset='veryfast',nv_preset='p4'):
-  r=subprocess.run(['ffmpeg','-y','-v','error','-ss',f'{start:.2f}','-i',str(sess.rec),'-t',f'{dur:.2f}',*enc,'-c:a','aac','-b:a','160k',str(out)],capture_output=True,text=True)
-  if r.returncode==0 and out.exists() and out.stat().st_size>10000:break
- else:raise RuntimeError('Could not cut the clip from the recording: '+r.stderr[-150:])
- real=_dur(out);lap('cut')
+ with live_using(sess.rec):
+  for enc in encoders.h264(cq=21,x264_preset='veryfast',nv_preset='p4'):
+   r=subprocess.run(['ffmpeg','-y','-v','error','-ss',f'{start:.2f}','-i',str(sess.rec),'-t',f'{dur:.2f}',*enc,'-c:a','aac','-b:a','160k',str(out)],capture_output=True,text=True)
+   if r.returncode==0 and out.exists() and out.stat().st_size>10000:break
+  else:raise RuntimeError('Could not cut the clip from the recording: '+r.stderr[-150:])
+ real=_dur(out);lap('cut');live_call('update_clip_end',clip_id,start+real)
  lang=o['language'];want_caps=o.get('captions',True) is not False
  if want_caps:
-  res=transcribe(out,0,real,DATA,lambda m:None,('hinglish' if lang=='hinglish' else lang))   # app default (large-v3-turbo): 'base' garbled Dominican Spanish
-  words=res['words']
-  if res.get('language')=='hi' and lang in (None,'hinglish'):
-   words=[dict(w,text=to_hinglish(w['text'])) for w in words]
+  rolling=getattr(sess,'transcriber',None)
+  words=rolling.words(start,start+real) if rolling and lang!='hinglish' and real>=dur-1.0 else None      # the rolling transcript already covers this stretch; a cut that lost time (a gap over 10 s) no longer lines up with it
+  if not isinstance(words,list):
+   res=transcribe(out,0,real,DATA,lambda m:None,('hinglish' if lang=='hinglish' else lang),label='live clip')   # app default (large-v3-turbo): 'base' garbled Dominican Spanish
+   words=res['words']
+   if res.get('language')=='hi' and lang in (None,'hinglish'):
+    words=[dict(w,text=to_hinglish(w['text'])) for w in words]
  else:words=[]
  text=' '.join(w['text'] for w in words);lap('captions')
  title,hook,llm=live_title(text,lang)
@@ -775,8 +845,9 @@ def live_render(sess,start,dur,why,chat_feature):
  for k in styling.KEYS+brands.KEYS+hooks.KEYS:
   if o.get(k) not in (None,''):body[k]=o[k]
  lap('score')
- ej=export(body)['job']
- while state.get(ej,{}).get('status')=='running':time.sleep(.3)
+ with live_using(sess.rec):
+  ej=start_export(body,job=clip_id)['job']
+  while state.get(ej,{}).get('status')=='running':time.sleep(.3)
  r=state[ej]
  if r.get('error'):raise RuntimeError(r['error'])
  lap('render')
@@ -795,14 +866,19 @@ def start_live(target,opts,creator=None,before=24,after=14):
   language=live_session.live_language(opts.get('live_language') if creator is not None else opts.get('language'))
   sess=live_session.LiveSession(target,DATA,live_render,before,after)
   sess.creator=creator;sess.auto=bool(creator);sess.max_seconds=LIVE_AUTO_HOURS*3600 if creator else None
-  sess.clip_every=clip_every
+  sess.clip_every=clip_every;sess.transcriber=None
   sess.opts={'layout':opts.get('layout','blur'),'caption_style':opts.get('caption_style',captions.DEFAULT_STYLE),'language':language,
              'cam':opts.get('cam') or {'x':0,'y':0,'w':.25,'h':.3},'game':opts.get('game') or {'x':.25,'y':0,'w':.75,'h':1},
              'aspect':opts.get('aspect','vertical'),'resolution':opts.get('resolution',1080),'fps':opts.get('fps',0),'top':opts.get('top') if isinstance(opts.get('top'),(int,float)) else .32,'creator':creator,
              'captions':opts.get('captions',True) is not False,'hook_mode':opts.get('hook_mode') if opts.get('hook_mode') in ('ai','title','custom') else 'ai','hook_text':str(opts.get('hook_text') or '')[:70]}
   for k in styling.KEYS+brands.KEYS+hooks.KEYS:
    if opts.get(k) not in (None,''):sess.opts[k]=opts[k]
-  prune_live();LIVE[sess.id]=sess;sess.start();return sess.id
+  live_call('session_started',sess.id,sess.dir.name,bool(creator));sess.on_end=lambda s_:live_call('session_ended',s_.id)
+  prune_live();sess.state['transcript']=None;LIVE[sess.id]=sess;sess.start()      # the key is there before a poll can see the session
+  if live_store_handle() and live_call('get_setting','live_transcript')!='off':
+   import live_transcript
+   sess.transcriber=live_transcript.Transcriber(sess,DATA,language,live_call('get_setting','live_model') or None).start()
+  return sess.id
 
 @app.post('/live/start')
 def live_start(b:dict):
@@ -819,6 +895,49 @@ def live_active():
  for s_ in LIVE.values():
   if s_.state['status'] in ('starting','recording'):return {'live':s_.id}
  return {'live':None}
+
+SPEED={'running':False,'last':None,'error':None}
+SPEED_MODELS=('tiny','base','small','medium','large-v3','large-v3-turbo','default')
+SPEED_LOCK=threading.Lock()
+def speed_source(min_s=120):
+ """The newest live recording with at least min_s of footage, or None."""
+ found=[]
+ for p in DATA.glob('live_*/recording.ts'):
+  try:found.append((p.stat().st_mtime,p))
+  except OSError:pass
+ for _,p in sorted(found,reverse=True):
+  try:
+   if _dur(p)>=min_s:return p
+  except (OSError,ValueError,subprocess.CalledProcessError):pass
+def speed_run(src,model):
+ import live_transcript
+ try:
+  res=live_transcript.speed_test(src,DATA,None if model=='default' else model,store=live_store_handle())
+  void=busy()      # a session or an export that ran meanwhile shared the machine: the numbers are kept but prove nothing
+  if void:res=dict(res,void=True)
+  live_call('set_setting','speed_test:'+model,json.dumps(res))
+  if not res['ok'] and not void and (live_call('get_setting','live_model') or 'default')==model:live_call('set_setting','live_transcript','off')    # rolling transcription would fall behind on this PC
+  SPEED['last']=res
+ except Exception as e:
+  SPEED['error']=f'The speed test failed ({type(e).__name__}).';report.log_error('speed test',str(e))     # the type only: the message can carry paths
+ finally:SPEED['running']=False
+
+@app.post('/live/speed-test')
+def live_speed_start(b:dict=None):
+ model=(b or {}).get('model','default')
+ if model not in SPEED_MODELS:raise HTTPException(400,'Unknown model.')
+ if live_busy():raise HTTPException(409,'A live session is running. Try again when it ends.')
+ if busy():raise HTTPException(409,'Clips are being made. Try again when they finish.')
+ src=speed_source()      # ffprobe runs before the lock, so a slow one cannot block the next request
+ if not src:raise HTTPException(400,'Record a live session of at least 2 minutes first.')
+ with SPEED_LOCK:
+  if SPEED['running']:raise HTTPException(409,'A speed test is already running.')
+  SPEED.update(running=True,error=None)
+ threading.Thread(target=speed_run,args=(src,model),daemon=True).start();return {'started':True}
+
+@app.get('/live/speed-test')
+def live_speed_state():
+ return dict(SPEED)
 
 @app.get('/live/{lid}')
 def live_state(lid:str):

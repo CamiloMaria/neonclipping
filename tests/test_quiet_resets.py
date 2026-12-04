@@ -2,6 +2,7 @@
 import asyncio
 import types
 import unittest
+from unittest.mock import patch
 
 import app
 
@@ -34,7 +35,8 @@ class QuietResets(unittest.TestCase):
         async def run():
             async with app.lifespan(fake):
                 return asyncio.get_running_loop().get_exception_handler()
-        self.assertIs(asyncio.run(run()), app.quiet_resets)
+        with patch.object(app, 'live_store_handle', return_value=None):     # start-up must not open the repository's own data folder
+            self.assertIs(asyncio.run(run()), app.quiet_resets)
 
 
 if __name__ == '__main__':

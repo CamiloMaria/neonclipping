@@ -37,7 +37,7 @@
  },
  {
   "found": "An unattended (auto) live recording could grow without limit.",
-  "fix": "3-hour cap per session, stop below 8 GB free disk, recording deleted after the last clip is cut."
+  "fix": "3-hour cap per session, stop below 8 GB free disk, watcher recordings kept 6 hours after the session ends, then deleted (manual sessions are never auto-deleted)."
  },
  {
   "found": "install.ps1 printed the Desktop-shortcut message even with -NoShortcut.",
