@@ -230,29 +230,40 @@ TRACE = {}
 
 def watch(page):
     """Remember what a wait that later times out needs to explain itself: the /library requests since the last load and the last console lines."""
-    t = TRACE[page] = {"library": [], "console": []}
-    page.on("framenavigated", lambda f: t["library"].clear() if f == page.main_frame else None)
+    t = TRACE[page] = {"library": [], "console": [], "failed": []}
+    page.on("framenavigated", lambda f: (t["library"].clear(), t["failed"].clear()) if f == page.main_frame else None)
+    page.on("requestfailed", lambda r: t["failed"].append(f"{time.strftime('%T')} {r.method} {r.url} {r.failure}"))
     page.on("request", lambda r: t["library"].append(f"{r.method} {r.url}") if re.search(r"/library(\?|$)", r.url) else None)
     page.on("console", lambda m: t["console"].append(f"{m.type}: {m.text[:160]}"))
 
 
 def located(page, wait, *args, held=None, **kw):
-    """page.<wait>(...); on a timeout raise with the library markup, the held routes, the /library requests and the console, so a slow run names itself."""
+    """page.<wait>(...); on a timeout raise with the library markup, the held routes, the /library requests, the failed requests and the console, so a slow run names itself."""
     try:
         return getattr(page, wait)(*args, **kw)
     except PlaywrightTimeout as e:
-        t = TRACE.get(page, {"library": [], "console": []})
+        t = TRACE.get(page, {"library": [], "console": [], "failed": []})
         try:
             html = page.evaluate("() => (document.querySelector('#library') || {}).innerHTML || null")
         except PlaywrightError as err:
             html = f"unreadable: {err}"
         raise RuntimeError(json.dumps({"wait": [wait, *map(str, args)], "library_html": (html or "")[:600], "held_routes": None if held is None else len(held),
-                                       "library_requests": t["library"], "console": t["console"][-8:]}, ensure_ascii=False)) from e
+                                       "library_requests": t["library"], "failed_requests": t["failed"][-20:], "console": t["console"][-8:]}, ensure_ascii=False)) from e
+
+
+NET_RETRIES = 2  # reloads allowed per load when the host's network changed under it
 
 
 def settle(page):
-    page.wait_for_load_state("load")
-    page.wait_for_timeout(400)
+    """Wait for a load to finish. When the host changed a network interface meanwhile (Docker starting or stopping a container is enough), Chromium cancels what
+    was loading with ERR_NETWORK_CHANGED and the page never gets its scripts: that load is not a state of the app, so reload it, as a person would."""
+    for attempt in range(NET_RETRIES + 1):
+        page.wait_for_load_state("load")
+        page.wait_for_timeout(400)
+        if attempt == NET_RETRIES or not any("ERR_NETWORK_CHANGED" in f for f in TRACE.get(page, {}).get("failed", [])):
+            return
+        print(f"network changed while the page loaded: reloading ({attempt + 1}/{NET_RETRIES})", file=sys.stderr, flush=True)
+        page.reload()
 
 
 def drawer_open(page):
