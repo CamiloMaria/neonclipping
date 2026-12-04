@@ -634,6 +634,7 @@ class LiveMock:
         self.net = "ok"  # "down": requests fail like a lost connection, "gone": the session is unknown (404)
         self.hold_id, self.held = None, []  # a reply to hold back: (route, body)
         self.hold_start, self.start_held = False, []  # the answer of /live/start, held back
+        self.start_fail = None  # a message: /live/start is refused with it
         self.down_at = []  # when each request failed, to see the pauses between retries
 
     @property
@@ -675,6 +676,8 @@ class LiveMock:
         if path == "/live-active":
             return route.fulfill(json={"live": self.current})
         if path == "/live/start":
+            if self.start_fail:
+                return route.fulfill(status=400, json={"detail": self.start_fail})
             if self.hold_start:
                 self.start_held.append(route)
                 return None
@@ -1668,6 +1671,24 @@ def check_live_card(args):
                 LIVE_MOCK.current = "lb"
                 route.fulfill(json={"live": "lb"})
             wait_until(page, "document.getElementById('live-title').textContent === 'Session B'")
+            ctx.close()
+            # a start that fails must not stop the page from following the next session another device or a creator starts
+            ctx, page = live_ctx(browser)
+            page.route(re.compile(r"/creators$"), lambda r: r.abort())  # the creators poll also attaches a running session; only the follow may do it here
+            LIVE_MOCK.use(LIVE_CARD_STATES["stopped"][1])
+            page.goto(f"{args.base}/?theme=dark")
+            settle(page)
+            wait_until(page, "document.getElementById('live-card').dataset.phase === 'stopped'")
+            LIVE_MOCK.current = None
+            LIVE_MOCK.start_fail = "That link is not a live stream."
+            page.fill("#live-url", "https://www.youtube.com/watch?v=AAAAAAAAAAA")
+            page.click("#live-start")
+            wait_until(page, "document.querySelectorAll('#live-error .error-box').length === 1")
+            LIVE_MOCK.start_fail = None
+            LIVE_MOCK.sessions["lb"] = dict(LIVE_BASE, id="lb", title="Session B", clips=[], elapsed=40)
+            LIVE_MOCK.current = "lb"
+            if not wait_until(page, "document.getElementById('live-title').textContent === 'Session B'", timeout=14000):
+                failures.append({"step": "failed start", "problem": "the page did not attach the session that started after the failed start"})
             ctx.close()
             # a failed poll keeps the session and retries with growing pauses; a 404 ends it
             ctx, page = live_ctx(browser)

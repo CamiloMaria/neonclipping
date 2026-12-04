@@ -511,7 +511,8 @@ $('live-start').onclick=async()=>{const url=$('live-url').value.trim();
  try{const r=await request('/live/start',{url,layout:makeLayout(),aspect:$('aspect').value,resolution:Number($('resolution').value),fps:Number($('fps').value),cam:rect.cam,game:rect.game,top:Number($('top').value)/100,caption_style:style});
   liveId=r.live;refreshLiveDot();startLivePolling();}
  catch(e){liveFail(e);$('live-start').disabled=false;liveState=null;renderLive(null);updatePrimary();
-  if(/already running/.test(e.message)){try{const r=await request('/live-active');if(r.live&&!liveId)attachLive(r.live,false);}catch(_){}}}};
+  if(/already running/.test(e.message)){try{const r=await request('/live-active');if(r.live&&!liveId)attachLive(r.live,false);}catch(_){}}
+  if(!liveId)liveFollow();}};   // the start stopped the follow of a finished session; a failed start gives it back
 $('live-now').onclick=async()=>{const id=liveId;if(!id)return;try{await request('/live/'+id+'/clip-now',{});}catch(e){if(id===liveId){liveFail(e);liveErrorKey='';}}};
 $('live-stop').onclick=async()=>{const id=liveId;if(!id)return;try{await request('/live/'+id+'/stop',{});}catch(e){}if(id===liveId)await livePoll();refreshLiveDot();};
 
