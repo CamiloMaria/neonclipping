@@ -32,3 +32,4 @@ Hacerlo ya. La hora de Alofoke debe hacerse en un día con directo activo.
 ## Alternativas y compromisos
 
 - El trigger `push` del workflow `tests` no se disparó en el fork, que nunca había tenido ningún run. El run se lanzó con `gh workflow run test.yml -R CamiloMaria/neonclipping --ref main`. Antes de pedirle al amigo que actualice en el futuro, repetir esa comprobación.
+- En ese mismo run, el job `install.sh (ubuntu-latest)` quedó más de 20 minutos en el paso `ffmpeg (Linux)` (instalar ffmpeg en el runner), antes de ejecutar nada del proyecto; al cerrar la sesión seguía en curso. Revisar su resultado en https://github.com/CamiloMaria/neonclipping/actions/runs/47263297638 y, si falló por el runner, relanzarlo; `install.sh (macos-latest)` pasó.
