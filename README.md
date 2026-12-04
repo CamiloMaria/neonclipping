@@ -183,12 +183,14 @@ Paste a Twitch channel link or a YouTube Live link into the **Live clipping** pa
 
 There is also a command-line version in `live/live_clip.py`.
 
+During a live session NeonClipping also transcribes the stream in small chunks as it records, so a clip reuses those words instead of transcribing again. This is on by default and uses the CPU or GPU while the session runs. It pauses itself when it falls more than 5 minutes behind the recording, and a failed speed test turns it off on that PC. The transcript is also saved in daily files, `transcripts_live/*.jsonl` in the data folder, which are kept for 3 days.
+
 ## Creators (clip a streamer automatically)
 
 Add a Twitch name or a Twitch / YouTube channel link in the **Creators** panel. NeonClipping checks every minute; when that creator goes live it records the stream and clips the chat spikes, using the layout, facecam boxes and caption style you had selected when you added them (“Use my current layout” updates it). Clips appear under the creator and in My clips.
 
 - One stream at a time (recording and rendering are heavy); other creators wait their turn.
-- NeonClipping must stay open. Unattended recordings stop after 3 hours (a new one starts if the creator is still live), stop when less than 8 GB of disk is free. Recordings of watcher sessions are kept 6 hours after the session ends, then deleted; recordings of sessions started by hand stay until you delete them.
+- NeonClipping must stay open. Unattended recordings stop after 3 hours (a new one starts if the creator is still live), and stop when less than 8 GB of disk is free. Recordings of watcher sessions are kept 6 hours after the session ends, then deleted; recordings of sessions started by hand stay until you delete them.
 - Pressing **Stop** pauses that creator for 30 minutes; switching Auto off and on resumes at once.
 - Tested on Twitch (recording, chat spikes, clip, feed). YouTube channels are detected through yt-dlp; an auto-clipped YouTube stream was not run end to end.
 

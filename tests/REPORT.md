@@ -1,6 +1,6 @@
 # NeonClipping test report
 
-Generated 2026-11-20 09:47 by tests/make_report.py from tests/report.json.
+Generated 2026-12-04 02:54 by tests/make_report.py from tests/report.json.
 
 **292 of 292 checks pass.**
 
