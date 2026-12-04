@@ -65,7 +65,7 @@ class PegaoAssets(unittest.TestCase):
         import app as A
         importlib.reload(A)
         from fastapi.testclient import TestClient
-        cls.pc = TestClient(A.app, client=('127.0.0.1', 40001))      # the PC itself; other hosts are gated by phone.py
+        cls.pc = TestClient(A.app, client=('127.0.0.1', 40001), base_url='http://127.0.0.1:8770')      # the PC itself; other hosts are gated by phone.py
 
     @classmethod
     def tearDownClass(cls):

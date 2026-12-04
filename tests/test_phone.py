@@ -154,7 +154,7 @@ class PhoneGate(unittest.TestCase):
     def test_translator_files_load_before_the_pin_and_nothing_else_in_assets_does(self):
         self.assertEqual(self.phone.get('/assets/i18n.js').status_code, 200)
         self.assertEqual(self.phone.get('/assets/i18n-es.js').status_code, 200)
-        self.assertEqual(self.phone.get('/assets/app.js').status_code, 401)
+        self.assertEqual(self.phone.get('/assets/app.js').status_code, 403)
 
     def test_status_lists_wifi_addresses_for_the_pc(self):
         s = self.pc.get('/phone/status').json()
