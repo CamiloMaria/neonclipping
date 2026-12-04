@@ -148,8 +148,16 @@ def _scrub(text, key):
 
 
 def _tokens(tin, tout):
-    """Remember what this call cost; unless both counts are integers they stay unknown, never 0."""
-    _use.tokens = (tin, tout) if isinstance(tin, int) and isinstance(tout, int) else (None, None)
+    """Add what one attempt cost to this call; an attempt whose counts are not both integers adds nothing, so unknown never becomes 0."""
+    if isinstance(tin, int) and isinstance(tout, int):
+        a, b = _use.tokens if _use.tokens != (None, None) else (0, 0)
+        _use.tokens = (a + tin, b + tout)
+
+
+def _tokens_from(d, key_in, key_out):
+    """Read the counts out of part of a reply of any shape without raising: the caller is about to return or raise its own result."""
+    d = d if isinstance(d, dict) else {}
+    _tokens(d.get(key_in), d.get(key_out))
 
 
 def _claude(cfg, prompt, budget, timeout):
@@ -158,10 +166,10 @@ def _claude(cfg, prompt, budget, timeout):
     # Thinking off so the whole budget is the JSON answer; no temperature, Claude Haiku 5.5 rejects non-default sampling.
     r = client.messages.create(model=cfg['model'], max_tokens=int(budget), thinking={'type': 'disabled'},
                                messages=[{'role': 'user', 'content': prompt}])
+    u = getattr(r, 'usage', None)      # a refused reply was still paid for
+    _tokens(getattr(u, 'input_tokens', None), getattr(u, 'output_tokens', None))
     if r.stop_reason == 'refusal':
         raise RuntimeError('Claude declined this clip.')
-    u = getattr(r, 'usage', None)
-    _tokens(getattr(u, 'input_tokens', None), getattr(u, 'output_tokens', None))
     return ''.join(b.text for b in r.content if b.type == 'text')
 
 
@@ -177,9 +185,10 @@ def _chat(cfg, prompt, budget, temperature, json_mode, timeout=60):
     req = urllib.request.Request(cfg['base_url'] + '/chat/completions', json.dumps(body).encode(), headers)
     with urllib.request.urlopen(req, timeout=timeout) as r:
         data = json.loads(r.read(4_000_000).decode('utf-8', 'replace'))
-    u = data.get('usage') if isinstance(data.get('usage'), dict) else {}
-    _tokens(u.get('prompt_tokens'), u.get('completion_tokens'))
-    return str(data['choices'][0]['message']['content'] or '')
+    try:
+        return str(data['choices'][0]['message']['content'] or '')
+    finally:
+        _tokens_from(data.get('usage') if isinstance(data, dict) else None, 'prompt_tokens', 'completion_tokens')
 
 
 def cloud_complete(prompt, budget=250, temperature=.25, json_mode=True):
@@ -224,7 +233,7 @@ def complete(model, payload):
         ok = True
         return text
     finally:
-        if METER is not None:
+        if METER is not None and _use.attempts:      # a call that sent no request is not an AI call
             try:
                 METER(_use.attempts, *_use.tokens, _use.limited, ok)
             except Exception:      # noqa: BLE001 - counting a call never breaks it
@@ -238,8 +247,10 @@ def _complete(model, payload):
     req = urllib.request.Request(OLLAMA + '/api/generate', json.dumps(payload).encode(), {'Content-Type': 'application/json'})
     _use.attempts = 1
     data = json.load(urllib.request.urlopen(req, timeout=90))
-    _tokens(data.get('prompt_eval_count'), data.get('eval_count'))
-    return data['response']
+    try:
+        return data['response']
+    finally:
+        _tokens_from(data, 'prompt_eval_count', 'eval_count')
 
 
 def parse_json(text):

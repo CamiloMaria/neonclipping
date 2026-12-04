@@ -16,6 +16,7 @@ sys.path.insert(0, str(ROOT))
 
 import live_session
 import live_store
+import llm
 from fastapi import HTTPException
 from fastapi.testclient import TestClient
 
@@ -285,7 +286,8 @@ class StartUp(Wired):
         A = self.A
         (self.data / 'live.db').write_bytes(os.urandom(4096))
         with TestClient(A.app):
-            pass
+            self.assertIs(llm.METER, A.live_meter)      # the meter lives exactly as long as the app
+        self.assertIsNone(llm.METER)
         self.assertTrue(A.report.log_error.called)
         self.assertIsNone(A.STORE)
         (self.data / 'live.db').unlink()
