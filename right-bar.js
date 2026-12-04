@@ -96,9 +96,9 @@
   function init() {
     if ($('right-bar')) return;
     const bar = document.createElement('aside');
-    bar.id = 'right-bar'; bar.className = 'right-bar';
+    bar.id = 'right-bar'; bar.className = 'right-bar'; bar.setAttribute('aria-labelledby', 'rb-title');
     bar.innerHTML = '<button type="button" id="rb-toggle" class="rb-toggle" aria-label="Open or close the live preview">▶</button>' +
-      '<div class="rb-inner"><div class="rb-head"><b>Live Preview (9:16)</b><span class="rb-badge">● Real-time style preview</span></div>' +
+      '<div class="rb-inner"><div class="rb-head"><b id="rb-title">Live Preview (9:16)</b><span class="rb-badge">● Real-time style preview</span></div>' +
       '<div class="rb-stage"><canvas id="rb-canvas" width="360" height="640"></canvas><div class="rb-empty-note" id="rb-empty">Paste a link and press Get preview to see your clip here.</div></div>' +
       '<button type="button" class="rb-make secondary" id="rb-make">⚡ Make clips</button><div id="rb-live"></div>' +
       '<div class="rb-tabs" id="rb-tabs">' + [['caption', 'Aa Caption'], ['layout', '▦ Layout'], ['heading', '✦ Hook'], ['output', '⚙ Output']].map(([k, n]) => '<button type="button" data-tab="' + k + '">' + n + '</button>').join('') + '</div>' +
@@ -124,6 +124,17 @@
     });
     bar.addEventListener('change', e => { const cb = e.target.closest('[data-cb]'); if (cb) { setField(cb.dataset.cb, cb.checked); } });
     bar.addEventListener('input', e => { if (e.target.id === 'rb-hook') setField('hook', e.target.value); });
+    // at 760 px or less the same node sits in the Create clips flow, between the state and the settings; wider, a comment marks where it goes back
+    const narrow = window.matchMedia('(max-width: 760px)'), spot = document.createComment('right-bar');
+    const place = () => {
+      const view = $('editor-view');
+      if (narrow.matches && view) {
+        if (!spot.parentNode) bar.before(spot);
+        const settings = $('adv');
+        if (settings) settings.before(bar); else view.append(bar);
+      } else if (spot.parentNode) spot.replaceWith(bar);
+    };
+    narrow.addEventListener('change', place); place();
     drawPane(); mirror(); refresh(); setInterval(refresh, 2000);
     setInterval(() => { const e = $('rb-empty'); if (e) { try { e.style.display = (typeof sourceW !== 'undefined' && sourceW) ? 'none' : ''; } catch (x) { /* ignore */ } } }, 700);
   }

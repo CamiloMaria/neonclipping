@@ -15,7 +15,7 @@
     btn.setAttribute('aria-expanded', 'true');
     held = [...document.body.children].filter(e => e !== side && e !== back && !/^(SCRIPT|STYLE|LINK)$/.test(e.tagName) && !e.inert);
     held.forEach(e => { e.inert = true; });
-    (stops()[0] || side).focus();
+    (side.querySelector('.nav') || stops()[0] || side).focus();
   }
   function close(refocus) {
     if (!isOpen()) return;
@@ -41,7 +41,12 @@
       (e.shiftKey ? last : first).focus();
     }
   });
-  narrow.addEventListener('change', e => { if (!e.matches) close(false); });
+  // a resize across 760px: the drawer closes by itself; focus stays where it is when that control is still on screen, else it goes to the page
+  narrow.addEventListener('change', e => {
+    const at = document.activeElement, shown = el => !!el && el !== document.body && el.checkVisibility({ checkVisibilityCSS: true });
+    if (!e.matches) { close(false); if (!shown(document.activeElement)) (document.getElementById('main') || document.body).focus(); }
+    else if (side.contains(at)) btn.focus();
+  });
 })();
 
 (function () {

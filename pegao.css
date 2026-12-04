@@ -114,7 +114,7 @@ main{margin:var(--inset) var(--inset) var(--inset) var(--side-w);padding:28px 32
 main:focus{outline:none}
 .skip-link{position:fixed;top:8px;left:8px;z-index:100;display:inline-flex;align-items:center;min-height:44px;padding:0 16px;border:2px solid var(--brand);border-radius:10px;background:var(--panel-bg);color:var(--text);font:600 14px/1.2 var(--font-sans);text-decoration:none;box-shadow:var(--shadow-pop);transform:translateY(calc(-100% - 16px))}
 .skip-link:focus{transform:none}
-.topbar,.drawer-backdrop{display:none}
+.topbar,.drawer-backdrop,.drawer-close{display:none}
 .topbar-live{flex:none;width:8px;height:8px;border-radius:50%;background:var(--hue-2)}
 @media(max-width:760px){
   .topbar{position:sticky;top:0;z-index:30;display:flex;align-items:center;gap:10px;min-height:56px;padding:6px 12px;background:var(--shell)}
@@ -126,6 +126,9 @@ main:focus{outline:none}
   .sidebar{width:min(300px,86vw);z-index:50;padding:16px 12px 14px;border-right:1px solid var(--hairline);box-shadow:var(--shadow-pop);transform:translateX(-100%);visibility:hidden;transition:transform var(--dur) var(--ease),visibility 0s linear var(--dur)}
   .sidebar.open{transform:none;visibility:visible;transition-delay:0s}
   .sidebar .brand{display:none}
+  .drawer-close{display:grid;place-items:center;align-self:flex-end;width:44px;height:44px;margin:0 0 4px;padding:0;border:1px solid var(--hairline);border-radius:10px;background:var(--panel-bg);color:var(--text)}
+  .drawer-close svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.75;stroke-linecap:round}
+  main{scroll-margin-top:68px}
   .nav{min-height:44px}
   .side-report{min-height:44px;display:inline-flex;align-items:center}
   body.drawer-open{overflow:hidden}
@@ -201,15 +204,6 @@ main:focus{outline:none}
 #editor-view .create-head~.import-panel{border-top:0;padding-top:0}
 @media(max-width:760px){
   .create-title h2{font-size:26px}#sys-pill{min-height:44px}
-  /* one column, in the order a person works: input mode, state and action, preview, settings */
-  #editor-view{display:flex;flex-direction:column}
-  #editor-view>.create-head{order:1}
-  #editor-view>:is(#readiness,#composer-note){order:2}
-  #editor-view>:is(#video-input,#live-panel){order:3}
-  #editor-view>#activity{order:4}
-  #editor-view>#adv{order:6}
-  #editor-view>#saved-edit{order:7}
-  #editor-view .workspace>.preview-side{order:-1}
 }
 
 /* My clips card: video on --media, a two-line title, pills, then the two main actions and a menu for the rest */
@@ -237,12 +231,24 @@ main:focus{outline:none}
 
 /* touch targets: every control is at least 44px at phone widths (:root lifts this above the single-class sizes set elsewhere) */
 @media(max-width:760px){
-  :root :is(button,summary,select,[role=button],a.campaign-join,a.rp-a,input:not([type=checkbox],[type=radio],[type=hidden],[type=file])){min-height:44px}
+  :root :is(button,summary,select,[role=button],a.campaign-join,a.rp-a,.mk a,input:not([type=checkbox],[type=radio],[type=hidden],[type=file])){min-height:44px}
   :root :is(button,[role=button]){min-width:44px}
   :root summary{align-content:center}
   :root :is(a.campaign-join,a.rp-a){display:inline-flex;align-items:center}
   :root label:has(>input:is([type=checkbox],[type=radio])){display:flex;align-items:center;gap:8px;min-height:44px}
   :root input[type=range]{margin-inline:0;max-width:100%}
+  :root input[type=color]{min-width:44px}
+  :root .mk a{display:inline-flex;align-items:center}
+  /* the preview rail sits in the Create clips flow (right-bar.js moves it): static, full width, no off-canvas toggle, only the preview and the live activity */
+  body:has(.right-bar){padding-right:0}
+  #editor-view>.right-bar{position:static;transform:none;width:auto;display:block;margin:0;border:0;border-top:1px solid var(--hairline);border-radius:0;background:none;box-shadow:none;transition:none}
+  #editor-view>.right-bar .rb-inner{height:auto;padding:18px 0;overflow:visible}
+  #editor-view>.right-bar :is(.rb-toggle,.rb-make,.rb-tabs,.rb-pane){display:none}
+  /* the clips on the source timeline become a list of full-size rows: a marker of a few pixels cannot be tapped */
+  :root .result-source-map{height:auto;display:flex;flex-direction:column;gap:6px;padding:6px}
+  html body .result-source-map .result-marker{position:static;left:auto!important;width:100%!important;min-height:44px;height:auto;padding:6px 12px!important;border-radius:var(--r-sm)!important;background:var(--raised)!important;border:1px solid var(--hairline)!important;border-left:6px solid var(--hue-3)!important;color:var(--text);font:500 13px/1.3 var(--font-sans);text-align:left}
+  html body .result-source-map .result-marker.ready{background:var(--raised)!important;border-color:var(--hairline)!important;border-left-color:var(--hue-4)!important}
+  .result-marker::after{content:attr(title);overflow-wrap:anywhere}
   /* pickers and stat tiles stack in one column */
   :root :is(.layout-grid,.caption-styles,.rb-styles,.sd-summary){grid-template-columns:minmax(0,1fr)}
   /* tab labels wrap onto the next row instead of being squeezed */

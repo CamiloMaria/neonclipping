@@ -45,10 +45,12 @@ ALLOW_WORDS = ("Pegao", "PEGAO STUDIO", "YouTube", "TikTok", "Twitch", "Kick", "
                "Anthropic", "OpenRouter", "LM Studio", "Ollama", "Gemma4", "Pexels", "GitHub", "Discord", "Zapier", "Whop",
                "Clipster", "Content Rewards", "100x Clipping", "Google", "build.nvidia.com", "Error", "Audio", "Clip", "GTA", "UGC", "Gaming", "Chrome", "Edge", "Firefox", "Brave", "Opera", "Vivaldi",
                # caption styles keep their names; Viral, Editor, Clips and Chat are written the same in Spanish
-               "GTA Neon", "Hormozi", "MrBeast", "Karaoke", "Viral", "Editor", "Clips", "clips", "4K", "fps", "auto", "Chat")
+               "GTA Neon", "Hormozi", "MrBeast", "Karaoke", "Viral", "Editor", "Clips", "clips", "4K", "fps", "auto", "Chat",
+               # the font-size chips and the plain style name read the same in Spanish
+               "Aa", "XL", "Normal")
 # Numbers with a unit, and a token with no space that is a path, address or model id, are not words either.
 UNIT = r"\d+(?:\.\d+)?\s?(?:s|ms|min|h|k|MB|GB|px|%)(?![A-Za-z])"
-CODE_TOKEN = r"^(?:\S*[A-Za-z0-9][./:@_=\\][A-Za-z0-9\\]\S*|@\S+|\S*\d\S*)$"
+CODE_TOKEN = r"^(?:\S*[A-Za-z0-9][./:@_=\\][A-Za-z0-9\\]\S*|@\S+|\S*\d\S*|#[0-9A-Fa-f]{3,8})$"  # the last form is a colour value
 
 # --- in-page helpers (shared by the checks) -------------------------------------------------
 JS_LIB = r"""
@@ -395,15 +397,78 @@ def walker_creators():
                           "session": None, "paused_until": None, "checked": time.time() - 90, "opts": {"clip_every": 0}}]}
 
 
+def walker_clip_edit(file):
+    """What GET /clips/<id>/edit answers (reedit.py): the clip's settings with its words, the source and the batch."""
+    words = [{"start": 5.0 + i * 0.45, "end": 5.4 + i * 0.45, "text": w} for i, w in enumerate("esto se puso pegao de verdad mira lo que paso".split())]
+    return {"file": file, "source": {"id": "f" * 32, "w": 1920, "h": 1080, "duration": 600.0}, "origin": None, "video_clips": 2,
+            "batch_id": "b" * 32, "source_url": "",
+            "settings": {"id": "s1", "layout": "blur", "title": "Guardaespaldas para famosos", "start": 5.0, "end": 31.7, "words": words,
+                         "caption_style": "karaoke", "captions": True, "caption_y": 1450, "aspect": "vertical", "resolution": 1080, "fps": 30,
+                         "hook": "esto se puso pegao", "cam": {"x": 0, "y": 0, "w": 0.3, "h": 0.3}, "game": {"x": 0, "y": 0, "w": 1, "h": 1}}}
+
+
+MAKE_JOB = "j" * 32
+
+
+def walker_make_done():
+    """What GET /make/<job> answers once a batch is done (app.py): clips with their scores, and a skipped frozen moment."""
+    def clip(i, start, end, score, **kw):
+        return {"flags": [], "caption_fixes": 0, "hashtags": ["#pegao"], "description": "", "punch_words": [], "parts": {}, "viral": score,
+                "axes": {"energy": 60, "action": 40, "words": 70, "ai": 50, "chat": None}, "file": f"{i:032x}.mp4", "start": start, "end": end,
+                "title": f"Momento {i}: una noche de pleitos que nadie esperaba", "hook": "esto se puso pegao", "score": score, "reason": "",
+                "review_reason": "", "error": None, "srt": None, "visual_review": None, **kw}
+    return {"id": MAKE_JOB, "status": "done", "stage": "Clips ready", "phase": "complete", "progress": 1, "elapsed_seconds": 31.2, "engine": "local",
+            "meta": {"duration": 600.0}, "source": {"url": "", "id": ""},
+            "clips": [clip(1, 20, 48, 82), clip(2, 200, 231, 64, review_reason="Low energy"), clip(3, 205, 233, 75), clip(4, 520, 547, 91)],
+            "dropped_frozen": [{"start": 300, "end": 330, "title": "Pantalla congelada", "frozen_share": 0.9}]}
+
+
+def walker_queue():
+    """GET /queue with one waiting and one failed job, long enough to need wrapping."""
+    host = "https://www.este-es-un-nombre-de-dominio-extremadamente-largo-sin-espacios.example.com"
+    return {"paused": False, "jobs": [
+        {"id": "q1", "status": "queued", "payload": {"url": host + "/ruta/de/prueba"}, "not_before": 0},
+        {"id": "q2", "status": "error", "payload": {"url": "https://www.youtube.com/watch?v=BBBBBBBBBBB"}, "updated": time.time(),
+         "result": {"error": host + "/ruta/de/prueba/" + "a" * 90}}]}
+
+
 def walker_data(ctx):
     """Serve My clips, the YouTube feed and Creators from the fabricated records above, whatever the server holds."""
     ctx.route(re.compile(r"/library$"), lambda r: r.fulfill(json=walker_clips()))
+    ctx.route(re.compile(r"/clips/[0-9a-f]{32}/edit$"), lambda r: r.fulfill(json=walker_clip_edit(r.request.url.split("/")[-2])))
+    ctx.route(re.compile(r"/make$"), lambda r: r.fulfill(json={"job": MAKE_JOB}) if r.request.method == "POST" else r.fallback())
+    ctx.route(re.compile(rf"/make/{MAKE_JOB}$"), lambda r: r.fulfill(json=walker_make_done()))
     ctx.route(re.compile(r"/youtube-feed$"), lambda r: r.fulfill(json=walker_feed()))
     ctx.route(re.compile(r"/creators$"), lambda r: r.fulfill(json=walker_creators()) if r.request.method == "GET" else r.fallback())
 
 
 # what each view must show once it is open: a missing element fails the run instead of shrinking the states visited
 VIEW_NEEDS = {"library": "#library .clip-card .menu-trigger", "youtube": "#youtube-videos .youtube-card", "creators": "#creator-list .creator-row"}
+
+
+def results_state(page):
+    """A finished batch: the overview with its map of clips over the source, the cards and a skipped moment (all from fabricated answers)."""
+    page.fill("#url", "https://www.youtube.com/watch?v=AAAAAAAAAAA")
+    page.click("#make")
+    page.wait_for_selector("#make-overview .result-marker", timeout=8000)
+    page.wait_for_timeout(300)
+    yield "view:editor/video/results"
+    page.evaluate("""() => { localStorage.removeItem('neon-last-make'); for (const id of ['make-results', 'make-overview']) document.getElementById(id).hidden = true;
+      document.getElementById('make-grid').replaceChildren(); const u = document.getElementById('url'); u.value = ''; u.dispatchEvent(new Event('input', { bubbles: true })); }""")
+
+
+def activity_state(page):
+    """The Activity list with a waiting and a failed job; the routes go away and the page is reloaded after."""
+    page.route(re.compile(r"/runtime$"), lambda r: r.fulfill(json={"active": []}))
+    page.route(re.compile(r"/queue$"), lambda r: r.fulfill(json=walker_queue()) if r.request.method == "GET" else r.fallback())
+    page.evaluate("document.getElementById('activity') && (document.getElementById('activity').hidden = true)")
+    page.wait_for_selector("#activity:not([hidden]) .atext", timeout=8000)
+    page.wait_for_timeout(200)
+    yield "view:editor/activity"
+    page.unroute_all()
+    page.reload()
+    settle(page)
+    page.evaluate(JS_LIB)
 
 
 def states(page):
@@ -438,7 +503,9 @@ def states(page):
                     page.wait_for_timeout(250)
                     yield "view:editor/video/errors"
                     page.evaluate(JS_ERRORS_CLEAR)
+                    yield from results_state(page)
             yield from live_card_states(page)
+            yield from activity_state(page)
         yield from advanced_states(page, f"view:{view}")
     yield from empty_states(page)
     page.wait_for_selector(CLIP_EDITOR_NAV, state="attached", timeout=8000)  # its script adds the button after load; never skip the view when it is late
@@ -502,6 +569,8 @@ LIVE_CARD_STATES = {
     "warmup": ("warmup", dict(LIVE_BASE, elapsed=0, chat_armed=False, chat_ready=0), 2),
     "cuts-without-samples": ("warmup", dict(LIVE_BASE, chat_armed=False, chat_ready=0, chat_bucket=None, clips=[dict(LIVE_CLIP, start=30, end=50)]), 0),
     "recording": ("recording", dict(LIVE_BASE, elapsed=0, clips=[dict(LIVE_CLIP, start=30, end=50)]), 8),
+    "long-title": ("recording", dict(LIVE_BASE, elapsed=0, clips=[dict(LIVE_CLIP, start=30, end=50)],
+                                     title="La Casa de Alofoke: noche de pleitos, invitados, guardaespaldas y el gran final de la temporada completa"), 8),
     "reconnecting": ("reconnecting", dict(LIVE_BASE, reconnecting=True, stage="Connection to the stream dropped. Reconnecting (2/5)", elapsed=0), 7),
     "failed-clip": ("recording", dict(LIVE_BASE, elapsed=0, clips=[dict(LIVE_CLIP, start=30, end=50), LIVE_FAILED]), 8),
     "stopped": ("stopped", dict(LIVE_BASE, status="stopped", stage="Stopped. Clips already made stay in My clips.", clips=[LIVE_CLIP]), 0),
@@ -636,6 +705,7 @@ def run(args, fn, themes, widths=WIDTHS, walk=True):
         for theme in themes:
             for width in widths:
                 ctx = browser.new_context(viewport={"width": width, "height": 900 if width > 600 else 844})
+                ctx.add_init_script("localStorage.setItem('nc_auto_update','0');")
                 LIVE_MOCK.attach(ctx)
                 walker_data(ctx)
                 page = ctx.new_page()
@@ -1045,14 +1115,14 @@ def check_appearance(args):
 LIVE_RECORDING = dict(LIVE_BASE, stage="Recording", clips=[])
 
 
-def editor_page(browser, args, width=1440, readiness=None):
+def editor_page(browser, args, width=1440, readiness=None, theme="dark"):
     ctx = browser.new_context(viewport={"width": width, "height": 900 if width > 600 else 844})
     ctx.add_init_script("localStorage.setItem('nc_auto_update','0');")
     page = ctx.new_page()
     page.set_default_timeout(8000)
     if readiness is not None:
         page.route(re.compile(r"/readiness$"), lambda r: r.fulfill(json=readiness))
-    page.goto(f"{args.base}/?theme=dark")
+    page.goto(f"{args.base}/?theme={theme}")
     settle(page)
     page.evaluate(JS_LIB)
     side_click(page, '[data-view="editor"]')
@@ -2005,7 +2075,7 @@ def check_keyboard(args):
         stops = tab_stops(page, 14)
         kinds = [x["kind"] for x in stops]
         if kinds[:2] != ["skip", "menu"]:
-            fail("the first two Tab stops are the skip link, then the menu button", got=[x["hint"] if "hint" in x else x["kind"] for x in stops[:4]])
+            fail("the first two Tab stops are the skip link, then the menu button", got=[x.get("hint", x["kind"]) for x in stops[:4]])
         rest = kinds[2:]
         want = ["seg", "url", "start"]
         at = -1
@@ -2014,8 +2084,8 @@ def check_keyboard(args):
             if at < 0:
                 fail("Tab reaches the input mode, the live link and Start live clipping in that order", missing=kind, got=kinds)
                 break
-        if stops and stops[0]["kind"] == "skip" and not (0 <= stops[0]["top"] and 0 <= stops[0]["left"]):
-            fail("the skip link is on screen while it has focus", at=[stops[0]["top"], stops[0]["left"]])
+        if stops and stops[0]["kind"] == "skip" and not (0 <= stops[0].get("top", -1) and 0 <= stops[0].get("left", -1)):
+            fail("the skip link is on screen while it has focus", at=[stops[0].get("top"), stops[0].get("left")])
 
         # the skip link lands on main
         page.reload()
@@ -2027,12 +2097,23 @@ def check_keyboard(args):
         landed = page.evaluate("() => ({ hash: location.hash, active: document.activeElement && document.activeElement.id, tag: document.activeElement && document.activeElement.tagName })")
         if landed != {"hash": "#main", "active": "main", "tag": "MAIN"}:
             fail("Enter on the skip link moves focus to main#main", got=landed)
+        covered = page.evaluate("""() => { const h = document.querySelector('main h2'); if (!h) return 'no heading'; const r = h.getBoundingClientRect(),
+          at = document.elementFromPoint(r.left + Math.min(20, r.width / 2), r.top + r.height / 2);
+          return r.top >= 0 && at && h.contains(at) ? null : { top: Math.round(r.top), hit: at ? window.__e2e.hint(at) : null }; }""")
+        if covered:
+            fail("after the skip link the first heading is not under the top bar", got=covered)
 
-        # landmarks
-        marks = page.evaluate("""() => ({ main: document.querySelectorAll('main#main').length, nav: document.querySelectorAll('nav').length,
-          preview: !!document.querySelector('aside.preview-side'), previewLabel: (document.querySelector('aside.preview-side') || {}).ariaLabel || null })""")
-        if marks["main"] != 1 or not marks["nav"] or not marks["preview"] or not marks["previewLabel"]:
-            fail("landmarks: one main#main, a nav, and a labelled aside for the preview", got=marks)
+        # landmarks: main, a nav, and exactly one preview landmark (the rail), labelled and sitting in the Create clips flow at this width
+        page.wait_for_selector("#right-bar", state="attached")
+        marks = page.evaluate("""() => { const name = a => a.getAttribute('aria-label') || (a.getAttribute('aria-labelledby') && (document.getElementById(a.getAttribute('aria-labelledby')) || {}).textContent) || '';
+          const rails = [...document.querySelectorAll('aside')].filter(a => a.querySelector('canvas#rb-canvas'));
+          return { main: document.querySelectorAll('main#main').length, nav: document.querySelectorAll('nav').length, previewAsides: rails.length,
+            railName: rails[0] ? name(rails[0]).trim() : null, railInFlow: !!(rails[0] && rails[0].parentElement && rails[0].parentElement.id === 'editor-view'),
+            stray: document.querySelectorAll('aside.preview-side').length }; }""")
+        if marks["main"] != 1 or not marks["nav"] or marks["previewAsides"] != 1 or not marks["railName"] or marks["stray"]:
+            fail("landmarks: one main#main, a nav, and one labelled aside for the preview", got=marks)
+        if not marks["railInFlow"]:
+            fail("at 390 px the preview rail sits inside the Create clips view", got=marks)
 
         # drawer: open with Enter
         if not page.locator(MENU_BTN).count():
@@ -2048,6 +2129,10 @@ def check_keyboard(args):
             fail("Enter on the menu button opens the drawer, moves focus into it and links aria-controls to it", got=d)
         if not d["mainInert"]:
             fail("the page behind the open drawer is inert", got=d["inert"])
+        closer = page.evaluate("""() => { const b = document.querySelector('#drawer-close'); if (!b || !b.checkVisibility({ checkVisibilityCSS: true })) return null;
+          const r = b.getBoundingClientRect(); return { w: Math.round(r.width), h: Math.round(r.height), label: b.getAttribute('aria-label') }; }""")
+        if not closer or closer["w"] < 44 or closer["h"] < 44 or not closer["label"]:
+            fail("the open drawer has a labelled close button of at least 44 px", got=closer)
 
         # focus trap: forward and backward, more presses than there are controls
         n = page.evaluate(JS_SIDE_FOCUSABLE)
@@ -2055,9 +2140,9 @@ def check_keyboard(args):
         for _ in range(n + 3):
             page.keyboard.press("Tab")
             f = page.evaluate(JS_FOCUS_NOW)
-            seen.append(f["hint"])
-            if not f["inSide"]:
-                outside.append(f["hint"] if "hint" in f else f["kind"])
+            seen.append(f.get("hint", f["kind"]))
+            if not f.get("inSide"):
+                outside.append(f.get("hint", f["kind"]))
         if outside or len(set(seen)) < n:
             fail("Tab cycles through every drawer control and never leaves it", outside=outside, distinct=len(set(seen)), controls=n)
         page.evaluate("() => document.querySelector('aside.sidebar').querySelector('button').focus()")
@@ -2065,7 +2150,7 @@ def check_keyboard(args):
         for _ in range(n + 3):
             page.keyboard.press("Shift+Tab")
             f = page.evaluate(JS_FOCUS_NOW)
-            back.append(f["inSide"])
+            back.append(bool(f.get("inSide")))
         if not all(back):
             fail("Shift+Tab stays inside the drawer", got=back)
 
@@ -2075,6 +2160,15 @@ def check_keyboard(args):
         d = page.evaluate(JS_DRAWER_STATE)
         if not (d["expanded"] == "false" and not d["sideShown"] and d["active"] == "menu" and not d["inert"]):
             fail("Esc closes the drawer, returns focus to the menu button and clears inert", got=d)
+
+        # the close button inside the drawer closes it and gives the focus back to the menu button
+        page.click(MENU_BTN)
+        page.wait_for_timeout(350)
+        page.evaluate("() => { const b = document.querySelector('#drawer-close'); if (b) b.click(); }")
+        page.wait_for_timeout(350)
+        d = page.evaluate(JS_DRAWER_STATE)
+        if not (d["expanded"] == "false" and not d["sideShown"] and d["active"] == "menu" and not d["inert"]):
+            fail("the close button closes the drawer and returns focus to the menu button", got=d)
 
         def tap(selector, step):
             try:
@@ -2115,6 +2209,19 @@ def check_keyboard(args):
         d = page.evaluate(JS_DRAWER_STATE)
         if d["sideShown"] or d["expanded"] != "false":
             fail("back at 390 px the drawer starts closed", got=d)
+        # focus survives a resize round trip, whether it sat on an item that stays visible or on the close button that does not
+        for where in ("aside.sidebar .nav", "#drawer-close"):
+            page.click(MENU_BTN)
+            page.wait_for_timeout(350)
+            page.evaluate("(sel) => { const e = document.querySelector(sel); if (e) e.focus(); }", where)
+            for width in (1000, 390):
+                page.set_viewport_size({"width": width, "height": 844 if width < 600 else 800})
+                page.wait_for_timeout(350)
+                d = page.evaluate(JS_DRAWER_STATE)
+                if d["active"] == "body":
+                    fail(f"focus from {where} is not lost to the page body after resizing to {width} px", got=d)
+            if page.evaluate(JS_DRAWER_STATE)["expanded"] != "false":
+                fail("the drawer is closed after the round trip", got=page.evaluate(JS_DRAWER_STATE))
         ctx.close()
         browser.close()
     return not failures, {"failures": failures}
@@ -2128,11 +2235,21 @@ JS_TOUCH = r"""() => {
   const out = [];
   for (const e of root().querySelectorAll(SEL)) {
     if (!shown(e) || e.type === 'hidden' || e.closest('.sr-only')) continue;
-    if (e.matches('a') && getComputedStyle(e).display === 'inline') continue;   // a link inside a sentence
+    // a link inside running text: the words around it in its parent are longer than a few characters
+    if (e.matches('a') && getComputedStyle(e).display === 'inline') {
+      const around = [...(e.parentElement || document.body).childNodes].filter(n => n.nodeType === 3).map(n => n.nodeValue).join('').replace(/\s+/g, ' ').trim();
+      if (around.length >= 12) continue;
+    }
     if (e.closest('.clip-card h3, .clip-title')) continue;                       // clip titles wrap and clamp
     const box = (e.type === 'checkbox' || e.type === 'radio') && e.closest('label') ? e.closest('label') : e;   // the label is the target of a tick box
-    const r = box.getBoundingClientRect();
-    if (!r.width || !r.height) continue;
+    const full = box.getBoundingClientRect();
+    // only the part on screen counts: a control pushed half off the edge is a small target
+    // (a control inside a strip that scrolls sideways is reached by scrolling, so its whole width counts)
+    let scrolls = false;
+    for (let a = box.parentElement; a && a !== document.body; a = a.parentElement) { const o = getComputedStyle(a).overflowX; if ((o === 'auto' || o === 'scroll') && a.scrollWidth > a.clientWidth) { scrolls = true; break; } }
+    const left = scrolls ? full.left : Math.max(full.left, 0), right = scrolls ? full.right : Math.min(full.right, innerWidth);
+    const r = { width: right - left, height: full.height };
+    if (!full.width || !full.height || r.width <= 0) continue;
     const parentW = (e.parentElement || document.body).clientWidth;
     const textual = e.matches('select') || (e.matches('input') && TEXTY.has(e.type));
     const wide = r.width >= 43.5 || textual || r.width >= 0.9 * parentW;
@@ -2146,7 +2263,7 @@ def check_touch_targets(args):
     def one(page, state, theme, width):
         return tag(state, theme, width, small=page.evaluate(JS_TOUCH))
 
-    res = run(args, one, args.themes or ("dark",), widths=(390,))
+    res = run(args, one, args.themes or ALL_THEMES, widths=(390,))
     bad = [r for r in res if r["small"]]
     if args.save:
         with open(args.save, "w") as f:
@@ -2173,7 +2290,7 @@ JS_ELLIPSIS = r"""() => {
 
 
 def check_labels_wrap(args):
-    res = run(args, lambda pg, s, t, w: tag(s, t, w, cut=pg.evaluate(JS_ELLIPSIS)), args.themes or ("dark",), widths=(390,))
+    res = run(args, lambda pg, s, t, w: tag(s, t, w, cut=pg.evaluate(JS_ELLIPSIS)), args.themes or ALL_THEMES, widths=(390,))
     bad = [r for r in res if r["cut"]]
     return not bad, {"checked": len(res), "states_with_cut_labels": len(bad), "cut": bad[:12]}
 
@@ -2183,30 +2300,40 @@ def check_create_order(args):
     failures = []
     with sync_playwright() as p:
         browser = p.chromium.launch(executable_path=args.chromium or chromium_path(), headless=True)
-        ctx, page = editor_page(browser, args, width=390)
-        for mode, action in (("live", "#live-panel"), ("video", "#video-input")):
-            page.click(f'{INPUT_SEG} [data-mode="{mode}"]')
+        for theme in args.themes or ALL_THEMES:
+            ctx, page = editor_page(browser, args, width=390, theme=theme)
+            page.wait_for_selector("#right-bar .rb-stage", state="attached")
+            for mode, action in (("live", "#live-panel"), ("video", "#video-input")):
+                page.click(f'{INPUT_SEG} [data-mode="{mode}"]')
+                page.wait_for_timeout(250)
+                tops = page.evaluate("""([a]) => { const t = s => document.querySelector(s).getBoundingClientRect().top + scrollY;
+                  return { mode: t('#input-seg'), action: t(a), preview: t('#right-bar .rb-stage'), settings: t('#adv') }; }""", [action])
+                if not tops["mode"] < tops["action"] < tops["preview"] < tops["settings"]:
+                    failures.append({"theme": theme, "step": f"{mode}: input mode, then state and action, then preview, then settings", "tops": tops})
+            rail = page.evaluate("""() => { const r = document.querySelector('#right-bar'), m = document.querySelector('main').getBoundingClientRect(), b = r.getBoundingClientRect(),
+              t = document.querySelector('#rb-toggle'); return { position: getComputedStyle(r).position, wide: b.width >= m.width - 60, inside: b.left >= 0 && b.right <= innerWidth,
+              toggleShown: !!t && t.checkVisibility({ checkVisibilityCSS: true }) }; }""")
+            if rail["position"] != "static" or not rail["wide"] or not rail["inside"] or rail["toggleShown"]:
+                failures.append({"theme": theme, "step": "the preview is a static, full-width block with no off-canvas toggle", "got": rail})
+            page.click(ADV_TOGGLE)
             page.wait_for_timeout(250)
-            top = page.evaluate("""([a]) => { const t = s => document.querySelector(s).getBoundingClientRect().top + scrollY;
-              return { mode: t('#input-seg'), action: t(a), settings: t('#adv') }; }""", [action])
-            if not top["mode"] < top["action"] < top["settings"]:
-                failures.append({"step": f"{mode}: input mode, then state and action, then settings", "tops": top})
-        page.click(ADV_TOGGLE)
-        page.wait_for_timeout(250)
-        page.locator(ADV_TAB_SELECTOR).nth(1).click()  # Frame: the preview and the crop surface it previews
-        page.wait_for_timeout(300)
-        tops = page.evaluate("""() => { const t = s => document.querySelector(s).getBoundingClientRect().top + scrollY;
-          return { action: t('#video-input'), preview: t('.preview-side'), source: t('.source-side'), settings: t('#adv .adv-head') }; }""")
-        if not tops["preview"] < tops["source"]:
-            failures.append({"step": "the preview comes before the frame editor", "tops": tops})
-        cols = []
-        for tab in (0, 2):  # Options holds the layout picker, Captions the style picker
-            page.locator(ADV_TAB_SELECTOR).nth(tab).click()
-            page.wait_for_timeout(300)
-            cols += page.evaluate("""() => [...document.querySelectorAll('#layouts, .caption-styles')].filter(e => e.checkVisibility()).map(e => getComputedStyle(e).gridTemplateColumns.split(' ').length)""")
-        if len(cols) != 2 or any(c != 1 for c in cols):
-            failures.append({"step": "pickers are one column", "columns": cols})
-        ctx.close()
+            cols = []
+            for tab in (0, 2):  # Options (open with the section) holds the layout picker, Captions the style picker; clicking an open tab closes it
+                if tab:
+                    page.locator(ADV_TAB_SELECTOR).nth(tab).click()
+                    page.wait_for_timeout(300)
+                cols += page.evaluate("""() => [...document.querySelectorAll('#layouts, .caption-styles')].filter(e => e.checkVisibility()).map(e => getComputedStyle(e).gridTemplateColumns.split(' ').length)""")
+            if len(cols) != 2 or any(c != 1 for c in cols):
+                failures.append({"theme": theme, "step": "pickers are one column", "columns": cols})
+            if theme == (args.themes or ALL_THEMES)[0]:
+                # wide again: the same node is back where it started, fixed to the side, and the page is not padded for the missing toggle twice
+                page.set_viewport_size({"width": 1440, "height": 900})
+                page.wait_for_timeout(350)
+                back = page.evaluate("""() => { const r = document.querySelector('#right-bar'); return { parent: r.parentElement.tagName, position: getComputedStyle(r).position,
+                  count: document.querySelectorAll('#right-bar').length, toggle: document.querySelector('#rb-toggle').checkVisibility({ checkVisibilityCSS: true }) }; }""")
+                if back != {"parent": "BODY", "position": "fixed", "count": 1, "toggle": True}:
+                    failures.append({"theme": theme, "step": "at 1440 px the one preview rail is back on the body with its toggle", "got": back})
+            ctx.close()
         browser.close()
     return not failures, {"failures": failures}
 
