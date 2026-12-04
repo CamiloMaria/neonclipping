@@ -12,9 +12,16 @@ from urllib.parse import urlparse
 import json, os, re, threading, time, urllib.error, urllib.request
 
 PREFIX = 'cloud:'
-METER = None      # METER(attempts, tokens_in, tokens_out, limited, ok), called once per complete(); the app sets it while it runs
-_use = threading.local()      # what the call in progress on this thread spent: attempts, tokens, rate limit
 OLLAMA = 'http://127.0.0.1:11434'
+METER = None      # METER(attempts, tokens_in, tokens_out, limited, ok), called once per complete(); the app sets it while it runs
+
+
+class _Spent(threading.local):
+    """What the call in progress on this thread spent. The defaults serve a thread where complete() has not run (test() calls cloud_complete directly)."""
+    attempts, tokens, limited = 0, (None, None), False
+
+
+_use = _Spent()
 ROOT = Path(__file__).resolve().parent
 DATA = Path(os.environ.get('NEONCLIPPING_DATA_DIR', str(ROOT / 'data')))
 PRESETS = {

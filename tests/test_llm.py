@@ -243,6 +243,14 @@ class LlmTests(unittest.TestCase):
             self.ask('cloud:claude-haiku-5-5')
         self.assertEqual(calls, [(2, 14, 2, False, False)])
 
+    def test_test_helper_works_on_a_thread_that_never_ran_complete(self):
+        Mock.script = [(200, {'choices': [{'message': {'content': '{"ok": true}'}}], 'usage': {'prompt_tokens': 3, 'completion_tokens': 4}})]
+        out = []
+        t = threading.Thread(target=lambda: out.append(llm.test()))
+        t.start()
+        t.join(10)
+        self.assertEqual([r['ok'] for r in out], [True], out)
+
     def test_env_variables_switch_it_on(self):
         llm.save(False, None, None)
         os.environ['NEONCLIPPING_LLM_BASE_URL'] = f'http://127.0.0.1:{self.port}/v1'
