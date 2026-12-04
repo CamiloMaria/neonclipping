@@ -946,7 +946,7 @@ def start_live(target,opts,creator=None,before=24,after=14,rollover_of=None):
    'keywords':[str(k) for k in stored('live_keywords',list,live_moments.DEFAULT_KEYWORDS)],'supersede':lambda cid:live_call('mark_superseded',cid)},
    MOMENTS_BOARD,model=lambda:llm.model_name() or smart._model(False))
   old=LIVE.get(rollover_of) if rollover_of else None
-  if old is not None:old._set(next=sess.id);old.next_session=sess;sess._set(previous=old.id)
+  if old is not None:old._set(next=sess.id);old.next_session=sess;sess._set(previous=old.id);sess.moments.inherit(getattr(old,'moments',None))
   prune_live();sess.state['transcript']=None;LIVE[sess.id]=sess;sess.start()      # the key is there before a poll can see the session
   if live_store_handle() and live_call('get_setting','live_transcript')!='off':
    import live_transcript

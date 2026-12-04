@@ -268,6 +268,47 @@ class MomentsTests(unittest.TestCase):
         self.assertGreaterEqual(len(r.sess.launches), 1)
         self.assertEqual(r.sess.launches[0].meta['origin'], 'fallback')
 
+    def test_without_a_provider_or_a_transcript_the_fallback_starts_with_the_recording(self):
+        asked = []
+        r = self.rig(words=speech(0, 600), wholepass=True, model=lambda: asked.append(1), every=600.0, auto=True)
+        with mock.patch.object(r.m, 'offer', wraps=r.m.offer) as offers:
+            r.run(0, 121)
+        self.assertEqual(len(asked), 1)      # the provider is asked on the first tick only
+        self.assertEqual((r.state['fallback'], r.state['fallback_reason']), (True, 'sin proveedor'))
+        self.assertEqual([c.args[0] for c in offers.call_args_list], ['fallback'])
+        r = self.rig(wholepass=True, model=lambda: 'cloud:x', every=600.0, auto=True)      # no transcriber, as when the speed test turned it off
+        r.run(0, 121)
+        self.assertEqual((r.state['fallback'], r.state['fallback_reason']), (True, 'sin transcripción'))
+        self.assertEqual([h.meta['origin'] for h in r.sess.launches], ['fallback'])
+        r = self.rig(words=speech(0, 600), wholepass=True, model=lambda: 'cloud:x', every=600.0, auto=True)      # both fine: wait for the first pass
+        r.run(0, 121)
+        self.assertEqual((r.state['fallback'], r.sess.launches), (False, []))
+        r = self.rig(wholepass=False, model=lambda: None, every=600.0, auto=True)      # the finder is switched off
+        r.run(0, 121)
+        self.assertEqual((r.state['fallback'], r.sess.launches), (False, []))
+
+    def test_a_finder_that_takes_over_keeps_the_fallback_until_a_pass_works(self):
+        old = self.rig(words=speech(0, 600), wholepass=True, model=lambda: 'cloud:x')
+        old.m._fallback_on('fallos')
+        old.m._streak = 1
+        r = self.rig(words=speech(0, 1200), wholepass=True, model=lambda: 'cloud:x', every=600.0, auto=True)
+        r.m.inherit(old.m)
+        r.m.inherit(None)      # a session with no earlier finder
+        with mock.patch.object(r.m, 'offer', wraps=r.m.offer) as offers:
+            r.run(0, 121)
+        self.assertEqual((r.state['fallback'], r.state['fallback_reason'], r.state['failed_streak']), (True, 'fallos', 1))
+        self.assertEqual([c.args[0] for c in offers.call_args_list], ['fallback'])
+        r.run(122, 599)
+        r.clock.now = 600.0
+        with mock.patch.object(llm, 'complete', return_value='{"clips": []}'):
+            r.m._pass()
+        r.m._tick()
+        self.assertEqual((r.state['fallback'], r.state['failed_streak']), (False, 0))
+        fresh = self.rig(words=speech(0, 600), wholepass=True, model=lambda: 'cloud:x', every=600.0)
+        fresh.m.inherit(self.rig(wholepass=True).m)      # the earlier finder was not in fallback
+        fresh.run(0, 121)
+        self.assertFalse(fresh.state['fallback'])
+
     def test_keyword_clip_waits_for_the_edge_and_respects_cooldown(self):
         words = speech(0, 600, {300.0: 'gala', 360.0: 'gala', 380.0: 'Nominación'})
         r = self.rig(words=words, auto=True)

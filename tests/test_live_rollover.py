@@ -350,6 +350,21 @@ class Rollover(unittest.TestCase):
         start.assert_not_called()      # the creator is auto and live, and only the cooldown holds the restart back
         self.assertAlmostEqual(row()['paused_until'], time.time() + creators.MANUAL_STOP_COOLDOWN, delta=60)
 
+    def test_the_new_session_continues_the_fallback_of_the_old_one(self):
+        A = self.A
+        with patch.object(live_session.LiveSession, 'start', lambda s: None):
+            old = A.LIVE[A.start_live(TARGET, {}, 'c1')]
+            old.state['status'] = 'recording'
+            new = A.LIVE[A.start_live(TARGET, {}, 'c1', rollover_of=old.id)]
+            self.assertFalse(new.moments._fallback)      # the old finder was not in fallback
+            new.state['status'] = 'ended'
+            old.moments._fallback_on('fallos')
+            old.moments._streak = 2
+            third = A.LIVE[A.start_live(TARGET, {}, 'c1', rollover_of=old.id)]
+        third.moments._publish()
+        got = third.state['moments']
+        self.assertEqual((got['fallback'], got['fallback_reason'], got['failed_streak']), (True, 'fallos', 2))
+
     def test_sessions_made_in_the_same_clock_tick_rank_by_creation_order(self):
         A = self.A
         with patch.object(live_session.LiveSession, 'start', lambda s: None):

@@ -321,6 +321,7 @@ class Moments:
         self._chat = deque()
         self._draining = self._final = self._closed = False
         self._last_pass = 0.0
+        self._looked = False
         self._prev_end = 0.0
         self._pass_covered = None
         self._statuses = []
@@ -678,10 +679,32 @@ class Moments:
             return
         now = self.sess.now()
         if now - self._last_pass < self.every or self._pass_lock.locked():
+            if not self._looked:
+                self._look()
             return
+        self._looked = True
         self._last_pass = now
         self._pass_thread = threading.Thread(target=self._pass, name='live-wholepass-' + self.sess.id[:8], daemon=True)
         self._pass_thread.start()
+
+    def _look(self):
+        """First tick of the recording: with no provider or no transcript the first pass could only start the fallback ten
+        minutes in, so it starts now."""
+        self._looked = True
+        if self.model() is None:
+            self._fallback_on('sin proveedor')
+        elif self._usable() is None:
+            self._fallback_on('sin transcripción')
+
+    def inherit(self, other):
+        """Takes the fallback state of the finder this one replaces; a pass of its own ends it once the AI works."""
+        if other is None:
+            return
+        with other._lock:
+            fallback, reason, streak = other._fallback, other._reason, other._streak
+        if fallback:
+            self._fallback_on(reason)
+        self._streak = streak
 
     def _pass(self, wait=0.0):
         """One pass over what the transcript gained since the last one; a second call while one runs does nothing."""
