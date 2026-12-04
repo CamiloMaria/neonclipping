@@ -269,6 +269,26 @@ class TranscriberTests(unittest.TestCase):
         self.assertTrue(all(v > 0.9 for v in got[11:19]), got)
         self.assertEqual(tr.levels(40, 43), [0.0, 0.0, 0.0])
 
+    def test_levels_stay_aligned_after_the_first_chunk(self):
+        rig = Rig()
+        signal = np.zeros(70 * 16000, '<i2')
+        signal[40 * 16000:50 * 16000] = 32767 * np.sin(2 * np.pi * 440 * np.arange(10 * 16000) / 16000)
+
+        def extract(rec, start, dur, out_wav):
+            rig.extract(rec, start, dur, out_wav)
+            with wave.open(str(out_wav), 'wb') as f:
+                f.setnchannels(1)
+                f.setsampwidth(2)
+                f.setframerate(16000)
+                f.writeframes(signal[round(start * 16000):round((start + dur) * 16000)].tobytes())
+        rig, sess, tr = self.build(rig, extract=extract)
+        wav = Path(self.tmp.name) / 'chunk.wav'
+        tr._chunk(wav, 0.0, 30.0)
+        tr._chunk(wav, 25.0, 60.0)
+        got = dict(enumerate(tr.levels(0, 58)))
+        self.assertTrue(all(got[s] > 0.9 for s in range(41, 49)), got)
+        self.assertTrue(all(got[s] < 0.1 for s in [*range(30, 39), *range(51, 55)]), got)
+
     def test_unreadable_audio_keeps_the_chunk(self):
         rig, sess, tr = self.build()
         tr._chunk(Path(self.tmp.name) / 'chunk.wav', 0.0, 30.0)

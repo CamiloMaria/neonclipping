@@ -146,7 +146,7 @@ def _mid(w):
 
 def wav_levels(wav, begin, a, b):
     """Loudness 0..1 of each recording second inside [a, b) of a WAV that starts at recording second begin.
-    {second: level}; a second cut by an edge holds only the part inside. Empty when the file cannot be read."""
+    {second: level}; the second b falls in holds only the part before it. Empty when the file cannot be read."""
     out = {}
     try:
         with wave.open(str(wav), 'rb') as f:
@@ -162,7 +162,7 @@ def wav_levels(wav, begin, a, b):
                 if not len(x):
                     break
                 db = 20 * math.log10(math.sqrt(float(np.mean(x * x))) / 32768 + 1e-9)
-                out[sec] = max(out.get(sec, 0.0), min(1.0, max(0.0, (db + 60) / 60)))
+                out[sec] = min(1.0, max(0.0, (db + 60) / 60))
                 pos += step
     except (OSError, EOFError, wave.Error, ValueError):
         pass
@@ -250,7 +250,9 @@ class Transcriber:
             return [(x, y) for x, y in out if x < y]
 
     def word_count(self, a, b):
-        """Final words that start in the whole seconds of [int(a), int(b)), counted beyond what buf keeps."""
+        """Final words counted per whole recording second over the half-open range [int(a), int(b)): a word counts when
+        int(its start) is in it, so the second int(b) is excluded and a fractional a or b is truncated. Kept 7200 s,
+        beyond what buf keeps."""
         with self.lock:
             return sum(self.counts.get(s, 0) for s in range(int(a), int(b)))
 
@@ -336,7 +338,7 @@ class Transcriber:
                     t = self.clock()
                     result = self.whisper(wav, self.language, self.spec or self.model, self.data)
                     took = self.clock() - t
-                loud = wav_levels(wav, begin, self.cut, until - OVERLAP / 2)      # before the unlink below
+                loud = wav_levels(wav, begin, max(begin, math.floor(self.cut)), until - OVERLAP / 2)      # before the unlink below; the whole second the seam splits is read again
                 got = result
                 break
             except Exception:      # noqa: BLE001 - the message can carry file paths; only the count is kept
@@ -354,8 +356,7 @@ class Transcriber:
             self.floor = max(self.floor, until - KEEP_WORDS)
             self.buf = [w for w in merged if w['e'] > self.floor]
             self.cut, self.covered_until = seam, until
-            for s, v in loud.items():
-                self.loud[s] = max(self.loud.get(s, 0.0), v)
+            self.loud.update(loud)
             self.loud = {s: v for s, v in self.loud.items() if s >= self.floor}
             self._tally(final)
             self.speeds = (self.speeds + [took / (until - begin)])[-5:]
