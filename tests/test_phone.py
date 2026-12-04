@@ -151,10 +151,35 @@ class PhoneGate(unittest.TestCase):
         self.assertEqual(self.phone.get('/manifest.webmanifest').json()['start_url'], '/m')
         self.assertEqual(self.phone.get('/phone-icon.svg').status_code, 200)
 
-    def test_translator_files_load_before_the_pin_and_nothing_else_in_assets_does(self):
-        self.assertEqual(self.phone.get('/assets/i18n.js').status_code, 200)
-        self.assertEqual(self.phone.get('/assets/i18n-es.js').status_code, 200)
-        self.assertEqual(self.phone.get('/assets/app.js').status_code, 403)
+    def stranger(self):
+        from fastapi.testclient import TestClient
+        return TestClient(self.A.app, client=('192.168.1.50', 50000), base_url=WIFI)       # a phone with no PIN cookie
+
+    def test_phone_static_assets_before_login(self):
+        c = self.stranger()
+        for p in ('/fonts/Inter-Regular.woff2', '/fonts/Inter-Medium.woff2', '/fonts/Inter-SemiBold.woff2',
+                  '/assets/i18n.js', '/assets/i18n-es.js', '/assets/brand.js', '/assets/brand.js?x'):
+            self.assertEqual(c.get(p).status_code, 200, p)
+        self.assertEqual(c.get('/assets/app.js').status_code, 403)
+
+    def test_static_paths_before_login_stay_exact(self):
+        c = self.stranger()
+        for p in ('/fonts/../app.py', '/fonts/..%2Fapp.py', '/fonts/x.ttf', '/fonts/OFL-Inter.txt', '/fonts/a/b.woff2', '/fonts/',
+                  '/assets/brand.jsx', '/assets/brand.js/', '/assets/Brand.js', '/assets/../app.py', '/assets/style.css', '/assets/extras.js'):
+            r = c.get(p)
+            self.assertEqual(r.status_code, 403, p)
+            self.assertNotIn('import ', r.text, p)
+
+    def test_public_get_paths_refuse_other_methods(self):
+        c = self.stranger()
+        for p in ('/fonts/Inter-Regular.woff2', '/assets/brand.js', '/assets/i18n.js', '/assets/i18n-es.js', '/m', '/manifest.webmanifest'):
+            for method in ('post', 'put', 'delete'):
+                self.assertEqual(getattr(c, method)(p).status_code, 403, (method, p))
+
+    def test_phone_page_uses_local_fonts(self):
+        page = self.stranger().get('/m').text
+        self.assertNotIn('googleapis', page)
+        self.assertIn('/fonts/', page)
 
     def test_status_lists_wifi_addresses_for_the_pc(self):
         s = self.pc.get('/phone/status').json()
