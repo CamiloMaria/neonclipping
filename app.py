@@ -885,6 +885,46 @@ def live_active():
   if s_.state['status'] in ('starting','recording'):return {'live':s_.id}
  return {'live':None}
 
+SPEED={'running':False,'last':None,'error':None}
+SPEED_MODELS=('tiny','base','small','medium','large-v3','large-v3-turbo','default')
+SPEED_LOCK=threading.Lock()
+def speed_source(min_s=120):
+ """The newest live recording with at least min_s of footage, or None."""
+ found=[]
+ for p in DATA.glob('live_*/recording.ts'):
+  try:found.append((p.stat().st_mtime,p))
+  except OSError:pass
+ for _,p in sorted(found,reverse=True):
+  try:
+   if _dur(p)>=min_s:return p
+  except (OSError,ValueError,subprocess.CalledProcessError):pass
+def speed_run(src,model):
+ import live_transcript
+ try:
+  res=live_transcript.speed_test(src,DATA,None if model=='default' else model,store=live_store_handle())
+  live_call('set_setting','speed_test:'+model,json.dumps(res))
+  if not res['ok'] and (live_call('get_setting','live_model') or 'default')==model:live_call('set_setting','live_transcript','off')    # rolling transcription would fall behind on this PC
+  SPEED['last']=res
+ except Exception as e:
+  SPEED['error']=f'The speed test failed ({type(e).__name__}).';report.log_error('speed test',str(e))     # the type only: the message can carry paths
+ finally:SPEED['running']=False
+
+@app.post('/live/speed-test')
+def live_speed_start(b:dict=None):
+ model=(b or {}).get('model') or 'default'
+ if model not in SPEED_MODELS:raise HTTPException(400,'Unknown model.')
+ if live_busy():raise HTTPException(409,'A live session is running. Try again when it ends.')
+ with SPEED_LOCK:
+  if SPEED['running']:raise HTTPException(409,'A speed test is already running.')
+  src=speed_source()
+  if not src:raise HTTPException(400,'Record a live session of at least 2 minutes first.')
+  SPEED.update(running=True,error=None)
+ threading.Thread(target=speed_run,args=(src,model),daemon=True).start();return {'started':True}
+
+@app.get('/live/speed-test')
+def live_speed_state():
+ return dict(SPEED)
+
 @app.get('/live/{lid}')
 def live_state(lid:str):
  if lid not in LIVE:raise HTTPException(404,'Live session not found (the app was restarted).')

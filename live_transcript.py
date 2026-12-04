@@ -1,4 +1,5 @@
 """Rolling transcript of a live recording: audio chunks, the merge of their overlap and the daily transcript files."""
+import contextlib
 import json
 import subprocess
 import tempfile
@@ -19,6 +20,7 @@ MAX_LAG = 300.0         # behind the recording by more than this, the rolling tr
 DEFAULT_RTF = 0.5       # real-time factor assumed before one is measured
 MARGIN = 3.0            # seconds the recording needs past a chunk's end before it is read (the muxer is that far behind)
 KEEP_WORDS = 900.0      # seconds of words kept in memory for clips
+MIN_NET = 1.25          # chunks must be transcribed at least this much faster than real time, after the overlap each one re-reads
 
 
 def extract_audio(recording, start, dur, out_wav):
@@ -38,6 +40,60 @@ def extract_audio(recording, start, dur, out_wav):
 def chunk_length(rtf):
     """Seconds of audio one chunk covers, so transcribing it takes about LOCK_BUDGET seconds."""
     return min(MAX_CHUNK, max(MIN_CHUNK, LOCK_BUDGET / (rtf if rtf > 0 else DEFAULT_RTF)))
+
+
+def qualifies(rtf):
+    """Whether rolling transcription keeps up at this real-time factor, with the chunk length it would then use."""
+    chunk = chunk_length(rtf)
+    net = (chunk - OVERLAP) / (chunk * max(rtf, 1e-6))
+    return {'chunk': chunk, 'net': net, 'ok': net >= MIN_NET}
+
+
+def _render(source, seconds, out):
+    """The load of a clip render: the first seconds of the recording encoded the way a live clip is."""
+    import encoders
+    for enc in encoders.h264(cq=21, x264_preset='veryfast', nv_preset='p4'):
+        done = subprocess.run(['ffmpeg', '-y', '-v', 'error', '-ss', '0', '-i', str(source), '-t', f'{seconds:.2f}', *enc,
+                               '-c:a', 'aac', '-b:a', '160k', str(out)], capture_output=True, text=True, timeout=600)
+        if done.returncode == 0:
+            return
+    raise RuntimeError('render failed: ' + done.stderr[-150:])
+
+
+def speed_test(source, data, model=None, language='es', seconds=120, render=None, whisper=None, store=None):
+    """Transcribe the first seconds of a recording while one clip render runs beside it, and say whether rolling
+    transcription would keep up. whisper(wav, language, model, data) and render() are replaceable for tests."""
+    spec = model
+    if whisper is None:
+        spec = captions._spec(language, model)      # may check the network or download: never while holding the gate
+        whisper = captions.run_whisper
+    with (store.using(source) if store else contextlib.nullcontext()), tempfile.TemporaryDirectory(prefix='speed-test-') as folder:
+        wav = Path(folder) / 'audio.wav'
+        extract_audio(source, 0, seconds, wav)
+        render = render or (lambda: _render(source, seconds, Path(folder) / 'render.mp4'))
+        failed = []
+
+        def load():
+            try:
+                render()
+            except Exception as e:
+                failed.append(e)
+        worker = threading.Thread(target=load)
+        try:
+            with captions.GATE.clip('speed test'):
+                worker.start()
+                began = time.perf_counter()
+                whisper(wav, language, spec, data)
+                wall = time.perf_counter() - began
+        finally:
+            if worker.ident is not None:
+                worker.join()
+    if failed:
+        raise failed[0]
+    rtf = wall / seconds
+    q = qualifies(rtf)
+    return {'model': model or 'default', 'audio_s': seconds, 'wall_s': round(wall, 2), 'rtf': round(rtf, 3),
+            'chunk': round(q['chunk'], 1), 'net': round(q['net'], 2), 'ok': q['ok'], 'at': time.time()}
 
 
 def merge_words(kept, new, cut_at):
