@@ -74,6 +74,16 @@ Pruebas que no detectan lo que dicen:
 - `liveKeepFocus(held)` en `attachLive` (`app.js`) no tiene prueba. La expectativa `["a.rp-a"]` no distingue el enlace de GitHub del de descarga.
 - La salida de las pruebas unitarias trae ruido (aviso de OpenCV, `ResourceWarning` de sockets sin cerrar en `test_llm` y `test_report`). `tests/report.json:1754` aún menciona `/donate`.
 
+Revisión de la corrección final (5ab47af..b63ceea), menores:
+
+- `editor.js:430`: las etiquetas del lienzo de encuadre usan `--brand-ink` (#1A1208) sobre una ficha rellena con el tono. En el tema claro da 2,87:1 sobre el tono 5 (#2F55C8) y 2,99:1 sobre el tono 1 (#A14600), para texto de 12 px en peso 600. El tema oscuro está bien (7,4:1 y 7,9:1). Calculado desde el código, sin captura. Ni el control de contraste ni el de apariencia ven los píxeles del lienzo, y DESIGN.md documenta esos tonos solo como texto sobre fondos claros.
+- `tests/test_download_names.py:39-40`: `tearDownClass` no quita `NEONCLIPPING_DATA_DIR`, que queda apuntando a una carpeta temporal ya borrada. Las pruebas vecinas sí lo quitan (por ejemplo, `tests/test_host_origin.py:38`).
+- `ui-state.js:68`: `captionText` compara con un prefijo simple. Un texto escrito a mano "Pleitos en…" bajo el título "Pleito" pierde el título al copiar. Comparación más estricta: `c === t || c.startsWith(t + '\n')`.
+- Un clip sin título recibe dos nombres de archivo distintos. `/library` usa el título de reserva "Pegao clip" (`app.py:138`), así que el MP4 se guarda como `pegao-pegao-clip-<id>.mp4`. El servidor arma el nombre del SRT con el título vacío del registro, así que se guarda como `pegao-<id>.srt`.
+- `tests/e2e_ui.py:311-312` (`click_tabs`) todavía se salta en silencio una pestaña oculta, y `tests/e2e_ui.py:326-327` (`advanced_states`) vuelve sin fallar si falta `#adv-toggle`.
+- El conteo de botones primarios (`JS_PRIMARIES` en `tests/e2e_ui.py`) ya no cuenta casillas, radios, `summary`, `select` ni `label`. En Creadores, cada interruptor Auto marcado va relleno de naranja (`youtube-feed.css:51`) junto al botón primario `#creator-add`. Falta que el dueño decida si un interruptor cuenta como control relleno.
+- `app.js:14` (`failOpening`) depende de `checkVisibility` (Firefox 106 o superior, Safari 17.4 o superior). No se probó en navegadores más viejos.
+
 Preguntas para el dueño que salieron después:
 
 - Valores por defecto de videojuegos: `app.js:63` rellena el texto de la publicación con "#Gaming #Clips" y `wholepass.py:17` le pide a la IA ser "clip scout for short gaming and streaming videos".
