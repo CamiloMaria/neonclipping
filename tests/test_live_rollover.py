@@ -342,7 +342,7 @@ class Rollover(unittest.TestCase):
         for new_status, old_status, active in (('starting', 'recording', old), ('recording', 'recording', new), ('starting', 'ended', new)):
             new.state['status'], old.state['status'] = new_status, old_status
             self.assertEqual(self.pc.get('/live-active').json(), {'live': active.id}, (new_status, old_status))
-            self.assertEqual(row()['session'], new.id)
+            self.assertEqual(row()['session'], active.id, (new_status, old_status))
         new.state['status'] = 'recording'
         self.assertEqual(self.pc.post(f'/live/{new.id}/stop').status_code, 200)
         with patch.object(A, 'start_live', Mock(return_value='x')) as start, patch.object(creators, 'live_target', return_value=TARGET):
