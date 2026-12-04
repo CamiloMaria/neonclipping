@@ -164,10 +164,16 @@ class PhoneGate(unittest.TestCase):
 
     def test_static_paths_before_login_stay_exact(self):
         c = self.stranger()
-        for p in ('/fonts/../app.py', '/fonts/..%2Fapp.py', '/fonts/x.ttf', '/fonts/OFL-Inter.txt', '/fonts/a/b.woff2', '/fonts/',
-                  '/assets/brand.jsx', '/assets/brand.js/', '/assets/Brand.js', '/assets/../app.py', '/assets/style.css', '/assets/extras.js'):
+        # the client collapses plain dot segments before sending, so traversal goes out percent-encoded
+        for p in ('/fonts/%2E%2E%2Fapp.py', '/fonts/..%2Fapp.py', '/fonts/x.ttf', '/fonts/OFL-Inter.txt', '/fonts/a/b.woff2', '/fonts/',
+                  '/assets/brand.jsx', '/assets/brand.js/', '/assets/Brand.js', '/assets/%2E%2E%2Fapp.py', '/assets/style.css', '/assets/extras.js'):
             r = c.get(p)
-            self.assertEqual(r.status_code, 403, p)
+            self.assertEqual(r.status_code, 403, p)             # the gate: the path is not on the list, so no handler runs
+            self.assertNotIn('import ', r.text, p)
+        # the PC passes the gate, so only the font handler's own name rule stands between these paths and the files
+        for p in ('/fonts/%2E%2E%2Fapp.py', '/fonts/..%2Fapp.py', '/fonts/x.ttf', '/fonts/OFL-Inter.txt'):
+            r = self.pc.get(p)
+            self.assertEqual(r.status_code, 404, p)
             self.assertNotIn('import ', r.text, p)
 
     def test_public_get_paths_refuse_other_methods(self):
@@ -180,6 +186,14 @@ class PhoneGate(unittest.TestCase):
         page = self.stranger().get('/m').text
         self.assertNotIn('googleapis', page)
         self.assertIn('/fonts/', page)
+
+    def test_phone_page_source_keeps_the_shared_pieces(self):
+        page = (ROOT / 'mobile.html').read_text(encoding='utf-8')
+        self.assertIn('fileName(', page)                        # the download name comes from the shared helper
+        self.assertNotIn('clipName', page)
+        self.assertIn('I18n.apply', page)                       # the app screen is translated after the PIN
+        self.assertRegex(page, r'#now\{[^}]*min-height:64px')   # Clip now is the large button
+        self.assertRegex(page, r'(?<![.#\w-])button\{[^}]*width:100%')   # and every button spans its card
 
     def test_status_lists_wifi_addresses_for_the_pc(self):
         s = self.pc.get('/phone/status').json()
