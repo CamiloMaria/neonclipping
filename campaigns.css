@@ -73,6 +73,7 @@
 .campaign-money strong {
   color:var(--text);
   font-family:var(--font-title);
+  font-weight:500;
   font-size:clamp(1.55rem, 3vw, 2.25rem);
   line-height:1;
   letter-spacing:-.04em;
