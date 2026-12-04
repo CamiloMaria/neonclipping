@@ -1135,6 +1135,12 @@ def check_i18n(args):
     return not failures, {"failures": failures}
 
 
+# Records what the clip editor draws on its frame canvas (the pixels of a label are not in the page's text).
+JS_RECORD_FRAME = """(() => { window.__drawn = []; const P = CanvasRenderingContext2D.prototype, text = P.fillText, box = P.strokeRect;
+  P.fillText = function (t, ...a) { if (this.canvas.id === 'ed-frame') window.__drawn.push(['text', t]); return text.call(this, t, ...a); };
+  P.strokeRect = function (...a) { if (this.canvas.id === 'ed-frame') window.__drawn.push(['stroke', this.strokeStyle]); return box.apply(this, a); }; })();"""
+
+
 def check_appearance(args):
     """Settings -> Appearance switches theme and language without a reload, keeps keyboard focus, and both survive a reload."""
     failures = []
@@ -1157,6 +1163,7 @@ def check_appearance(args):
         browser = p.chromium.launch(executable_path=args.chromium or chromium_path(), headless=True)
         ctx = browser.new_context(viewport={"width": 1440, "height": 900})
         ctx.add_init_script("localStorage.setItem('nc_auto_update','0');")
+        ctx.add_init_script(JS_RECORD_FRAME)
         page = ctx.new_page()
         watch(page)
         # ?theme= is one load only: opening the pane must not store it
@@ -1200,6 +1207,28 @@ def check_appearance(args):
         page.click("dialog[open] [data-theme-set=dark]")
         page.click("dialog[open] [data-lang-set=es]")
         expect(page, "switched back", {"theme": "dark", "lang": "es", "nav": "Ajustes", "head": "⚙ Ajustes"})
+        close_dialogs(page)
+        # the clip editor's frame boxes are drawn on a canvas: their labels are in the page's language and their colours are the page's tokens
+        page.route(re.compile(r"/library$"), lambda r: r.fulfill(json=walker_clips()))
+        page.route(re.compile(r"/clips/[0-9a-f]{32}/edit$"), lambda r: r.fulfill(json=walker_clip_edit(r.request.url.split("/")[-2])))
+        located(page, "wait_for_selector", CLIP_EDITOR_NAV, state="attached", timeout=8000)
+        side_click(page, CLIP_EDITOR_NAV)
+        page.locator(".ed-clip").first.click()
+        located(page, "wait_for_function", "document.querySelector('#ed-count')?.textContent.trim() === '(2)' && document.querySelectorAll('.ed-swatch').length > 0", timeout=8000)
+        page.locator(".ed-tabs button", has_text="Encuadre").click()
+        located(page, "wait_for_selector", "#ed-frame", state="visible")
+        token = "(n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim().toLowerCase()"
+        for theme, lang, labels in (("dark", "es", ["SET", "CÁMARA"]), ("light", "es", ["SET", "CÁMARA"]), ("light", "en", ["GAME", "CAM"])):
+            page.evaluate("(t) => { window.__drawn = []; document.documentElement.dataset.theme = t[0]; I18n.setLang(t[1]); }", [theme, lang])
+            if not wait_until(page, "window.__drawn.length >= 4", 3000):
+                failures.append({"step": f"frame boxes in {theme}/{lang}", "problem": "the boxes were not drawn again after the change"})
+                continue
+            drawn = page.evaluate("window.__drawn")
+            want = [page.evaluate(token, "--hue-5"), page.evaluate(token, "--hue-1")]
+            texts = [d[1] for d in drawn if d[0] == "text"][:2]
+            strokes = [str(d[1]).lower() for d in drawn if d[0] == "stroke"][:2]
+            if texts != labels or strokes != want:
+                failures.append({"step": f"frame boxes in {theme}/{lang}", "labels": [texts, labels], "colours": [strokes, want]})
         ctx.close()
         browser.close()
     return not failures, {"failures": failures}

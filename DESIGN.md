@@ -165,11 +165,11 @@ served by the app itself; nothing is requested from a third party.
 
   | Hue | Dark | Light | Entity and where it shows |
   |---|---|---|---|
-  | `hue-1` | `#FF8A1F` | `#A14600` | clips: Create clips, My clips and Clip editor nav icons; the orange stop of the chat-speed meter |
+  | `hue-1` | `#FF8A1F` | `#A14600` | clips: Create clips, My clips and Clip editor nav icons; the orange stop of the chat-speed meter; the camera box on the frame canvases |
   | `hue-2` | `#FF5A4E` | `#B42318` | live: Live nav icon, live chip dot, live panel border, the top bar live dot, clip-cut bars |
   | `hue-3` | `#FFC857` | `#7A5700` | YouTube videos: nav icon, source marker on the result map |
   | `hue-4` | `#3DD68C` | `#157347` | creators: nav icon; a ready clip marker; the green stop of the chat-speed meter |
-  | `hue-5` | `#7AA2FF` | `#2F55C8` | campaigns: nav icon; layout previews |
+  | `hue-5` | `#7AA2FF` | `#2F55C8` | campaigns: nav icon; layout previews; the set box on the frame canvases |
   | `hue-6` | `#B48CFF` | `#6B3FD0` | system: Settings nav icon and the storage bar |
 
   Live and danger share red, so live always carries its dot and its word, and an error carries its icon and its text. Colour is never

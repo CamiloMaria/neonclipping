@@ -23,10 +23,10 @@
   const curLayout = () => { try { return typeof layout === 'string' ? layout : 'stack'; } catch (e) { return 'stack'; } };
 
   function layoutSvg(id) {
-    const g = '#4a4a5a', c = '#ff3d6e', r = (x, y, w, h, f) => '<rect x="' + x + '" y="' + y + '" width="' + w + '" height="' + h + '" rx="2" fill="' + f + '"/>';
+    const g = '#4a4a5a', c = 'var(--hue-5)', r = (x, y, w, h, f) => '<rect x="' + x + '" y="' + y + '" width="' + w + '" height="' + h + '" rx="2" style="fill:' + f + '"/>';
     const body = { stack: r(0, 0, 36, 22, c) + r(0, 22, 36, 42, g), bottom: r(0, 0, 36, 42, g) + r(0, 42, 36, 22, c), blur: r(0, 0, 36, 64, '#2a2a38') + r(0, 18, 36, 28, g), fill: r(0, 0, 36, 64, g), game: r(0, 0, 36, 64, g),
       pip_tl: r(0, 0, 36, 64, g) + r(3, 3, 14, 14, c), pip_tr: r(0, 0, 36, 64, g) + r(19, 3, 14, 14, c), pip_bl: r(0, 0, 36, 64, g) + r(3, 47, 14, 14, c), pip_br: r(0, 0, 36, 64, g) + r(19, 47, 14, 14, c),
-      circle: r(0, 0, 36, 64, g) + '<circle cx="18" cy="48" r="9" fill="' + c + '"/>', side: r(0, 0, 18, 64, c) + r(18, 0, 18, 64, g) }[id] || r(0, 0, 36, 64, g);
+      circle: r(0, 0, 36, 64, g) + '<circle cx="18" cy="48" r="9" style="fill:' + c + '"/>', side: r(0, 0, 18, 64, c) + r(18, 0, 18, 64, g) }[id] || r(0, 0, 36, 64, g);
     return '<svg viewBox="0 0 36 64" width="28" height="50">' + body + '</svg>';
   }
   const chip = (attrs, label, on) => '<button type="button" class="rb-chip' + (on ? ' on' : '') + '" ' + attrs + '>' + label + '</button>';

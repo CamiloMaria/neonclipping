@@ -24,12 +24,12 @@
   };
   const LAYOUTS = [['stack', 'Face + gameplay'], ['bottom', 'Gameplay + face'], ['blur', 'Blurred'], ['fill', 'Fill'], ['game', 'Gameplay only'], ['pip_tl', 'Cam ↖'], ['pip_tr', 'Cam ↗'], ['pip_bl', 'Cam ↙'], ['pip_br', 'Cam ↘'], ['circle', 'Circle'], ['side', 'Side by side']];
   function layoutSvg(id) {
-    const g = '#4a4a5a', c = '#ff3d6e';
-    const r = (x, y, w, h, f) => '<rect x="' + x + '" y="' + y + '" width="' + w + '" height="' + h + '" rx="2" fill="' + f + '"/>';
+    const g = '#4a4a5a', c = 'var(--hue-5)';
+    const r = (x, y, w, h, f) => '<rect x="' + x + '" y="' + y + '" width="' + w + '" height="' + h + '" rx="2" style="fill:' + f + '"/>';
     const body = {
       stack: r(0, 0, 36, 22, c) + r(0, 22, 36, 42, g), bottom: r(0, 0, 36, 42, g) + r(0, 42, 36, 22, c), blur: r(0, 0, 36, 64, '#2a2a38') + r(0, 18, 36, 28, g), fill: r(0, 0, 36, 64, g), game: r(0, 0, 36, 64, g) + '<text x="18" y="36" font-size="9" fill="#fff" text-anchor="middle">🎮</text>',
       pip_tl: r(0, 0, 36, 64, g) + r(3, 3, 14, 14, c), pip_tr: r(0, 0, 36, 64, g) + r(19, 3, 14, 14, c), pip_bl: r(0, 0, 36, 64, g) + r(3, 47, 14, 14, c), pip_br: r(0, 0, 36, 64, g) + r(19, 47, 14, 14, c),
-      circle: r(0, 0, 36, 64, g) + '<circle cx="18" cy="48" r="9" fill="' + c + '"/>', side: r(0, 0, 18, 64, c) + r(18, 0, 18, 64, g),
+      circle: r(0, 0, 36, 64, g) + '<circle cx="18" cy="48" r="9" style="fill:' + c + '"/>', side: r(0, 0, 18, 64, c) + r(18, 0, 18, 64, g),
     }[id] || r(0, 0, 36, 64, g);
     return '<svg viewBox="0 0 36 64" width="30" height="53">' + body + '</svg>';
   }
@@ -420,11 +420,19 @@
     const c = $('ed-frame'), v = $('ed-src'); if (!c || !st) return;
     const ar = v.videoWidth ? v.videoWidth / v.videoHeight : 16 / 9, w = (c.parentElement.clientWidth || 280); c.width = Math.round(w); c.height = Math.round(w / ar);
     const x = c.getContext('2d'); if (v.readyState >= 2 && v.videoWidth) x.drawImage(v, 0, 0, c.width, c.height); else { x.fillStyle = '#111'; x.fillRect(0, 0, c.width, c.height); }
-    [['game', '#ff3d9a', 'GAME'], ['cam', '#18e0ff', 'CAM']].forEach(([k, col, name]) => {
-      const r = st[k]; x.lineWidth = 3; x.strokeStyle = col; x.fillStyle = col + '22'; x.fillRect(r.x * c.width, r.y * c.height, r.w * c.width, r.h * c.height); x.strokeRect(r.x * c.width, r.y * c.height, r.w * c.width, r.h * c.height);
-      x.fillStyle = col; x.font = 'bold 12px sans-serif'; x.fillText(name, r.x * c.width + 6, r.y * c.height + 15); x.fillRect((r.x + r.w) * c.width - 12, (r.y + r.h) * c.height - 12, 12, 12);
+    // Colours come from the page's tokens at draw time, so both themes get theirs; the labels are the dictionary's SET and CÁMARA.
+    const token = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+    [['game', '--hue-5', 'GAME'], ['cam', '--hue-1', 'CAM']].forEach(([k, hue, name]) => {
+      const r = st[k], col = token(hue), label = window.I18n ? I18n.t(name) : name;
+      x.lineWidth = 3; x.strokeStyle = col; x.fillStyle = col; x.globalAlpha = .13; x.fillRect(r.x * c.width, r.y * c.height, r.w * c.width, r.h * c.height); x.globalAlpha = 1;
+      x.strokeRect(r.x * c.width, r.y * c.height, r.w * c.width, r.h * c.height);
+      x.font = '600 12px Inter, sans-serif'; const tag = x.measureText(label).width + 12;
+      x.fillRect(r.x * c.width, r.y * c.height, tag, 20); x.fillStyle = token('--brand-ink'); x.fillText(label, r.x * c.width + 6, r.y * c.height + 14);
+      x.fillStyle = col; x.fillRect((r.x + r.w) * c.width - 12, (r.y + r.h) * c.height - 12, 12, 12);
     });
   }
+  // the boxes are drawn with the theme and the language of the moment: draw them again when either changes
+  new MutationObserver(() => drawFrame()).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme', 'lang'] });
   document.addEventListener('pointerdown', e => {
     const c = e.target.closest && e.target.closest('#ed-frame'); if (!c || !st) return; c.setPointerCapture(e.pointerId);
     const b = c.getBoundingClientRect(), px = (e.clientX - b.left) / b.width, py = (e.clientY - b.top) / b.height;
