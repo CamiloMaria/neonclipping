@@ -184,6 +184,7 @@ class RealCut(wiring.LiveRender):
         timer_id = m.made()[0]['clip_id']
         self.assertEqual(self.store.clip(timer_id)['status'], 'done')
         self.assertEqual(self.store.clip(timer_id)['origin'], 'timer')
+        self.assertEqual(self.store.clip(timer_id)['key_line'], self.A.key_line(self.words, '', 'es'))      # from its words, not the timer's label
         s.offer('whole', 12, 20, 'whole clip')
         self.assertTrue(until(lambda: settled(2)))
         self.assertEqual(handed, [timer_id])

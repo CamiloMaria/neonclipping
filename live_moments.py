@@ -572,7 +572,8 @@ class Moments:
                 self.board.cap.done()
             return
         self.board.update(token, state='running')
-        meta = {'origin': rec['origin'], 'category': rec['category'], 'why': rec['why']}
+        # Only the AI's own reason can serve as the clip's key line; a trigger label would hide the clip's words.
+        meta = {'origin': rec['origin'], 'category': rec['category'], 'why': rec['why'] if rec['origin'] == 'whole' else ''}
         try:
             self.sess.launch(rec['start'], rec['dur'], rec['why'], rec['feature'], meta=meta,
                              done=lambda result: self._done(token, capped, result))

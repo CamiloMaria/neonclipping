@@ -495,6 +495,21 @@ class MomentsTests(unittest.TestCase):
         self.assertEqual(r.state['unsnapped'], 1)
         self.assertEqual(r.state['errors'], 0)
 
+    def test_only_a_whole_pass_clip_carries_its_own_reason_to_the_render(self):
+        r = self.rig(words=speech(0, 600), covered=600, auto=True)
+        r.clock.now = 600.0
+        r.m.offer('fallback', 100, 30, 'Modo respaldo')
+        r.m.offer('timer', 200, 30, 'Automatic clip every 5 min')
+        r.m.offer('keyword', 300, 30, 'Palabra clave: gala')
+        r.m.offer('manual', 400, 30, 'You pressed Clip now')
+        r.m.offer('whole', 500, 30, 'Se pelean por una arepa', meta={'category': 'morbo', 'why': 'Se pelean por una arepa'})
+        r.m._tick()
+        r.m._tick()
+        got = {h.meta['origin']: (h.why, h.meta['why']) for h in r.sess.launches}
+        self.assertEqual(got, {'fallback': ('Modo respaldo', ''), 'timer': ('Automatic clip every 5 min', ''),
+                               'keyword': ('Palabra clave: gala', ''), 'manual': ('You pressed Clip now', ''),
+                               'whole': ('Se pelean por una arepa', 'Se pelean por una arepa')})
+
     def test_a_stalled_transcript_still_gives_timer_and_fallback_clips(self):
         r = self.rig(words=speech(0, 600), covered=300, wholepass=True, model=lambda: None)
         r.clock.now = 300.0
