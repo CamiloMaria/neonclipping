@@ -17,7 +17,7 @@ Generated 2026-11-20 09:47 by tests/make_report.py from tests/report.json.
 | 7 | Stop then 'Check now' on a creator restarted recording at once. | Stop settles a 30-minute pause first; Check now no longer cancels it; Auto off/on resumes immediately; the chip shows the pause. |
 | 8 | Hindi Whisper loops ('chal chal chal chal ...') and stray accented / non-Latin junk ('funcao', 'nosga') ended up in Hinglish captions. | Words said more than 3 times in a row are cut back to 3; Hinglish captions are folded to plain ASCII letters. Unit-tested. |
 | 9 | My clips with 100+ clips requested metadata for every video at once. | Videos load only when they scroll near the screen (IntersectionObserver). |
-| 10 | An unattended (auto) live recording could grow without limit. | 3-hour cap per session, stop below 8 GB free disk, recording deleted after the last clip is cut. |
+| 10 | An unattended (auto) live recording could grow without limit. | 3-hour cap per session, stop below 8 GB free disk, watcher recordings kept 6 hours after the session ends, then deleted (manual sessions are never auto-deleted). |
 | 11 | install.ps1 printed the Desktop-shortcut message even with -NoShortcut. | Message follows the option; script is still ASCII-only and parses. |
 | 12 | Browser could keep an old app.js after a fix. | Asset version in index.html bumped on every change. |
 | 13 | Facecam detection by border alone picked GTA's minimap (a static bordered panel) instead of the webcam. | Candidates are verified with a small local face detector (YuNet, MIT, 230 KB): the webcam is the box that holds a face; the minimap never does. |

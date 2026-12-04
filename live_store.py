@@ -1,6 +1,9 @@
 """The live clip store: one small SQLite file in the data folder with each live clip's state, its place in the recording,
 the live sessions and a log of deletions. Standard library and storage only; every call is serialised on one lock."""
+import contextlib
 import json
+import re
+import shutil
 import sqlite3
 import threading
 import time
@@ -11,6 +14,13 @@ import storage
 VERSION = 1
 UNDO_WINDOW = 600   # seconds a discarded clip can still be brought back
 REVIEWS = ('new', 'kept', 'discarded')
+DISCARD_GRACE = 600         # seconds a discarded clip is kept before the janitor deletes it
+SESSION_KEEP = 6 * 3600     # seconds a watcher session's recording is kept after the session ends
+CLIP_DAYS = 3
+DISK_FLOOR = 8 * 1024**3
+JANITOR_EVERY = 600
+CLIP_EXPIRY = False   # age and disk-pressure expiry wait for the review inbox: before it, nothing can mark a clip kept
+SESSION_FOLDER = re.compile(r'live_[0-9a-f]{32}')
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS clips(id TEXT PRIMARY KEY, session TEXT, creator TEXT, created_at REAL, status TEXT,
@@ -30,6 +40,7 @@ class Store:
     def __init__(self, path):
         self.root = Path(path).parent   # the data folder: deletion paths are stored relative to it
         self._lock = threading.Lock()
+        self._in_use = {}
         self._db = sqlite3.connect(path, timeout=10, check_same_thread=False)
         self._db.row_factory = sqlite3.Row
         self._db.execute('PRAGMA journal_mode=WAL')
@@ -64,6 +75,30 @@ class Store:
     def finish_clip(self, clip_id, ok):
         with self._lock, self._db:
             self._db.execute('UPDATE clips SET status=? WHERE id=?', ('done' if ok else 'failed', clip_id))
+
+    def mark_deleted(self, clip_id):
+        with self._lock, self._db:
+            self._db.execute("UPDATE clips SET status='deleted' WHERE id=?", (clip_id,))
+
+    @contextlib.contextmanager
+    def using(self, path):
+        """Marks a file as being read (a clip cut from a recording) so the janitor leaves its folder alone; re-entrant."""
+        key = Path(path).resolve()
+        with self._lock:
+            self._in_use[key] = self._in_use.get(key, 0) + 1
+        try:
+            yield
+        finally:
+            with self._lock:
+                self._in_use[key] -= 1
+                if not self._in_use[key]:
+                    del self._in_use[key]
+
+    def in_use(self, path):
+        """True when the path, or a file inside it, is registered by using()."""
+        key = Path(path).resolve()
+        with self._lock:
+            return any(p == key or key in p.parents for p in self._in_use)
 
     def clip(self, clip_id):
         with self._lock:
@@ -200,3 +235,106 @@ def reconcile(store, data, live_ids=(), now=None, report=None):
             store.session_ended(session['id'], now)
             count['ended'] += 1
     return count
+
+
+def _delete_clip(store, data, clip_id, reason, count, report=None):
+    """Delete one clip's files through the Library's own routine; only a done, not-kept clip the store knows is ever allowed,
+    so legacy records and kept older versions are skipped. A clip with a file that would not go stays done for the next pass."""
+    def eligible(i):
+        row = store.clip(i)
+        return bool(row) and row['status'] == 'done' and row['review'] != 'kept'
+
+    def log(i, path, _):
+        try:
+            store.log_deletion(i, path, reason)
+        except Exception as e:      # noqa: BLE001 - a log failure must not stop a delete half way
+            if report:
+                report(f'could not log the deletion of {Path(path).name}: {e}')
+    result = storage.delete_clips(data, [clip_id], allow=eligible, log=log)
+    if clip_id in result['pending']:
+        count['pending'] += 1
+    elif result['deleted']:
+        store.mark_deleted(clip_id)
+        count['clips'] += 1
+
+
+def _close_vanished(store, data):
+    """A done clip whose files the Library already deleted is closed, with one log row."""
+    for row in store.clips('done'):
+        if storage.HEX.match(row['id']) and not storage.clip_files(data, row['id']):
+            store.log_deletion(row['id'], data / (row['id'] + '.json'), 'gone')
+            store.mark_deleted(row['id'])
+
+
+def _remove_sessions(store, data, now, count, report=None):
+    for s in store.sessions():
+        folder = s['folder']
+        if not (s['auto'] and s['ended_at'] is not None and s['ended_at'] <= now - SESSION_KEEP and s['removed_at'] is None
+                and isinstance(folder, str) and SESSION_FOLDER.fullmatch(folder)):
+            continue
+        path = data / folder
+        if not storage._inside(data, path) or store.in_use(path):
+            continue
+        if path.exists():
+            try:
+                shutil.rmtree(path)
+            except OSError as e:
+                if report:
+                    report(f'could not delete the recording folder {folder}: {e}')
+                continue
+            store.log_deletion('', path, 'session')
+        else:
+            store.log_deletion('', path, 'gone')
+        store.session_removed(s['id'])
+        count['sessions'] += 1
+
+
+def janitor_pass(store, data, now=None, free_bytes=None, transcripts_prune=None, report=None):
+    """One retention pass. Deletes only what the store recorded: discarded clips after their grace, clips replaced by a newer
+    version, and watcher recordings six hours after the session ended (age and disk-pressure expiry only while CLIP_EXPIRY).
+    Anything without a row, and every kept clip, stays. Each deletion is logged with its reason."""
+    data = Path(data).resolve()
+    now = time.time() if now is None else now
+    free_bytes = free_bytes or (lambda: shutil.disk_usage(data).free)
+    count = {'clips': 0, 'sessions': 0, 'pending': 0}
+    _close_vanished(store, data)
+    for row in store.clips('done'):
+        if row['review'] == 'discarded' and row['discarded_at'] is not None and now - row['discarded_at'] >= DISCARD_GRACE:
+            _delete_clip(store, data, row['id'], 'discarded', count, report)
+    for row in store.clips('done'):
+        if row['superseded'] == 1 and row['review'] == 'new':
+            _delete_clip(store, data, row['id'], 'superseded', count, report)
+    if CLIP_EXPIRY:
+        for row in store.clips('done'):
+            if row['review'] == 'new' and row['created_at'] <= now - CLIP_DAYS * 86400:
+                _delete_clip(store, data, row['id'], 'expired', count, report)
+        tried = set()
+        while free_bytes() < DISK_FLOOR:
+            left = [r for r in store.clips('done') if r['review'] == 'new' and r['id'] not in tried]
+            if not left:
+                break
+            tried.add(left[0]['id'])
+            _delete_clip(store, data, left[0]['id'], 'disk', count, report)
+    _remove_sessions(store, data, now, count, report)
+    if transcripts_prune:
+        transcripts_prune(now)
+    return count
+
+
+def start_janitor(store, data, transcripts_prune=None):
+    """Run janitor_pass every JANITOR_EVERY seconds on a daemon thread; a failed pass is logged and the thread carries on.
+    The returned thread has a `halt` event that stops it."""
+    import report
+    halt = threading.Event()
+
+    def run():
+        while not halt.wait(JANITOR_EVERY):
+            try:
+                janitor_pass(store, data, transcripts_prune=transcripts_prune,
+                             report=lambda m: report.log_error('live store', m))
+            except Exception as e:      # noqa: BLE001 - the janitor must never die
+                report.log_error('live store', 'janitor: ' + str(e))
+    thread = threading.Thread(target=run, name='live-janitor', daemon=True)
+    thread.halt = halt
+    thread.start()
+    return thread

@@ -1,5 +1,5 @@
 from pathlib import Path
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, contextmanager, ExitStack
 import asyncio, json, subprocess, uuid, threading, shutil
 import sys
 import time
@@ -39,7 +39,7 @@ async def lifespan(application):
  try:       # settle clips a crash left half-made; a broken live database must never stop the app
   import live_store
   s_=live_store_handle()
-  if s_:live_store.reconcile(s_,DATA,list(LIVE),report=lambda m:report.log_error('live store',m))
+  if s_:live_store.reconcile(s_,DATA,list(LIVE),report=lambda m:report.log_error('live store',m));live_store.start_janitor(s_,DATA)
  except Exception as e:report.log_error('live store','start-up: '+str(e))
  try:yield
  finally:application.processing_queue.close()
@@ -732,6 +732,15 @@ def live_call(method,*a):
   s_=live_store_handle()
   return getattr(s_,method)(*a) if s_ else None
  except Exception as e:report.log_error('live store',method+': '+str(e))
+@contextmanager
+def live_using(path):
+ """Marks the recording as read while a clip is cut from it, so the janitor leaves its folder alone; a store failure or degraded mode just skips the mark."""
+ stack=ExitStack()
+ try:
+  s_=live_store_handle()
+  if s_:stack.enter_context(s_.using(path))
+ except Exception as e:report.log_error('live store','using: '+str(e))
+ with stack:yield
 def live_remove(clip_id,path,reason):
  """Delete one leftover file of a clip and log it; never raises."""
  try:
@@ -781,10 +790,11 @@ def live_clip(sess,start,dur,why,chat_feature,clip_id,name):
  o=sess.opts;out=DATA/(name+'.mp4');T={};_t=time.time()
  def lap(k):
   nonlocal _t;T[k]=round(time.time()-_t,1);_t=time.time()
- for enc in encoders.h264(cq=21,x264_preset='veryfast',nv_preset='p4'):
-  r=subprocess.run(['ffmpeg','-y','-v','error','-ss',f'{start:.2f}','-i',str(sess.rec),'-t',f'{dur:.2f}',*enc,'-c:a','aac','-b:a','160k',str(out)],capture_output=True,text=True)
-  if r.returncode==0 and out.exists() and out.stat().st_size>10000:break
- else:raise RuntimeError('Could not cut the clip from the recording: '+r.stderr[-150:])
+ with live_using(sess.rec):
+  for enc in encoders.h264(cq=21,x264_preset='veryfast',nv_preset='p4'):
+   r=subprocess.run(['ffmpeg','-y','-v','error','-ss',f'{start:.2f}','-i',str(sess.rec),'-t',f'{dur:.2f}',*enc,'-c:a','aac','-b:a','160k',str(out)],capture_output=True,text=True)
+   if r.returncode==0 and out.exists() and out.stat().st_size>10000:break
+  else:raise RuntimeError('Could not cut the clip from the recording: '+r.stderr[-150:])
  real=_dur(out);lap('cut');live_call('update_clip_end',clip_id,start+real)
  lang=o['language'];want_caps=o.get('captions',True) is not False
  if want_caps:
@@ -813,8 +823,9 @@ def live_clip(sess,start,dur,why,chat_feature,clip_id,name):
  for k in styling.KEYS+brands.KEYS+hooks.KEYS:
   if o.get(k) not in (None,''):body[k]=o[k]
  lap('score')
- ej=start_export(body,job=clip_id)['job']
- while state.get(ej,{}).get('status')=='running':time.sleep(.3)
+ with live_using(sess.rec):
+  ej=start_export(body,job=clip_id)['job']
+  while state.get(ej,{}).get('status')=='running':time.sleep(.3)
  r=state[ej]
  if r.get('error'):raise RuntimeError(r['error'])
  lap('render')

@@ -84,7 +84,7 @@ class Wired(unittest.TestCase):
         self.store = live_store.open_store(self.data)
         self.addCleanup(self.store.close)
         for p in (patch.object(A, 'DATA', self.data), patch.object(A, 'STORE', self.store), patch.object(A, 'STORE_TRIED', False),
-                  patch('report.log_error')):
+                  patch('report.log_error'), patch('live_store.start_janitor')):      # the janitor thread has its own tests
             p.start()
             self.addCleanup(p.stop)
         A.LIVE.clear()
