@@ -1,0 +1,125 @@
+"""The live clip store: a clip's state, its place in the recording, review transitions and the deletion log."""
+import sys
+import tempfile
+import threading
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+import live_store
+
+CLIP = 'a' * 32
+REC = 'live_' + 'b' * 32 + '/recording.ts'
+
+
+class LiveStore(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.data = Path(self.tmp.name)
+        self.store = live_store.open_store(self.data)
+
+    def tearDown(self):
+        self.store.close()
+        self.tmp.cleanup()
+
+    def reserve(self, clip_id=CLIP):
+        self.store.reserve_clip(clip_id, 's1', 'creator', REC, 12.5, 47.25, 'clip.mp4', now=1000.0)
+
+    def test_reserve_then_finish_round_trips_the_recording_interval(self):
+        self.reserve()
+        row = self.store.clip(CLIP)
+        self.assertEqual((row['status'], row['recording'], row['rec_start'], row['rec_end']), ('rendering', REC, 12.5, 47.25))
+        self.store.update_clip_end(CLIP, 50.0)
+        self.store.finish_clip(CLIP, True)
+        row = self.store.clip(CLIP)
+        self.assertEqual((row['status'], row['rec_end'], row['review']), ('done', 50.0, 'new'))
+        self.assertEqual([r['id'] for r in self.store.clips('done')], [CLIP])
+        self.assertEqual(self.store.clips('failed'), [])
+
+    def test_review_transitions(self):
+        self.reserve()
+        s = self.store
+        self.assertEqual(s.set_review(CLIP, 'kept', now=100)['review'], 'kept')
+        self.assertEqual(s.set_review(CLIP, 'new', now=100)['review'], 'new')
+        row = s.set_review(CLIP, 'discarded', now=200)
+        self.assertEqual((row['review'], row['discarded_at']), ('discarded', 200))
+        row = s.set_review(CLIP, 'new', now=200 + 599)
+        self.assertEqual((row['review'], row['discarded_at']), ('new', None))
+        s.set_review(CLIP, 'discarded', now=1000)
+        with self.assertRaises(ValueError):
+            s.set_review(CLIP, 'new', now=1000 + 601)
+        s.set_review(CLIP, 'new', now=1000 + 599)
+        s.set_review(CLIP, 'kept', now=2000)
+        with self.assertRaises(ValueError):
+            s.set_review(CLIP, 'discarded', now=2000)
+        with self.assertRaises(ValueError):
+            s.set_review(CLIP, 'bogus')
+
+    def test_double_tap_is_idempotent(self):
+        self.reserve()
+        first = self.store.set_review(CLIP, 'kept', now=100)
+        self.assertEqual(self.store.set_review(CLIP, 'kept', now=200), first)
+
+    def test_supersede_only_while_new(self):
+        self.reserve()
+        self.reserve('c' * 32)
+        s = self.store
+        self.assertTrue(s.mark_superseded(CLIP))
+        self.assertEqual(s.clip(CLIP)['superseded'], 1)
+        s.set_review('c' * 32, 'kept')
+        self.assertFalse(s.mark_superseded('c' * 32))
+        self.assertEqual(s.clip('c' * 32)['superseded'], 0)
+        row = s.set_review(CLIP, 'kept')
+        self.assertEqual((row['review'], row['superseded']), ('kept', 0))
+
+    def test_keep_during_supersede_waits_for_the_lock(self):
+        self.reserve()
+        real = live_store.Store._read_review
+        read_done, go, b_done = threading.Event(), threading.Event(), threading.Event()
+
+        def paused(store, clip_id):
+            value = real(store, clip_id)
+            read_done.set()
+            go.wait(5)
+            return value
+
+        def keep():
+            self.store.set_review(CLIP, 'kept')
+            b_done.set()
+
+        with patch.object(live_store.Store, '_read_review', paused):
+            a = threading.Thread(target=self.store.mark_superseded, args=(CLIP,))
+            a.start()
+            self.assertTrue(read_done.wait(5))
+            b = threading.Thread(target=keep)
+            b.start()
+            self.assertFalse(b_done.wait(0.3))
+            go.set()
+            a.join(5)
+            b.join(5)
+        row = self.store.clip(CLIP)
+        self.assertEqual((row['review'], row['superseded']), ('kept', 0))
+
+    def test_store_survives_reopen(self):
+        self.reserve()
+        self.store.session_started('s1', 'live_' + 'b' * 32, 1, now=5.0)
+        self.store.set_setting('speed_test', 'on')
+        self.store.log_deletion(CLIP, self.data / 'x.mp4', 'deleted', now=9.0)
+        self.store.close()
+        self.store = live_store.open_store(self.data)
+        self.assertEqual(self.store.clip(CLIP)['recording'], REC)
+        self.assertEqual(self.store.sessions()[0]['id'], 's1')
+        self.assertEqual(self.store.get_setting('speed_test'), 'on')
+        self.assertIsNone(self.store.get_setting('missing'))
+        self.assertEqual(len(self.store.deletions()), 1)
+        self.assertEqual(self.store._db.execute('PRAGMA user_version').fetchone()[0], 1)
+
+    def test_deletion_paths_are_stored_relative(self):
+        self.store.log_deletion('a' * 32, self.data / 'sub' / 'x.mp4', 'deleted')
+        self.assertEqual(self.store.deletions()[0]['path'], 'sub/x.mp4')
+
+
+if __name__ == '__main__':
+    unittest.main()
