@@ -1,11 +1,11 @@
 ---
-# Front matter and pegao.css carry the same values: tests/test_design_tokens.py parses both and fails when they drift.
+# Front matter and the stylesheets (pegao.css, style.css, campaigns.css) carry the same values: tests/test_design_tokens.py parses both and fails when they drift.
 # When they differ, the stylesheet wins and this file is corrected.
 # Unprefixed colors are the dark theme (the default); a `light-` key is the light theme's value, and a token with no
 # `light-` key has the same value in both themes.
 name: Pegao
 description: Dark-first, Spanish-first clipping app. Warm graphite shell, inset panel, hairlines, one mango primary per state, a barcode of chat speed.
-style: the family, dark brand
+style: dark brand, one primary action per state
 colors:
   # brand slot: Mango
   primary: "#FF8A1F"
@@ -68,6 +68,8 @@ colors:
   chart-cut: "#FF5A4E"
   light-chart-cut: "#B42318"
 typography:
+  # sans is the body rule, title the page titles, kpi the campaign payout figure (36px is the top of its clamp),
+  # label the mono group label and field-label the form label (it keeps the body's Inter)
   sans:
     fontFamily: Inter
     fontSize: 14px
@@ -86,15 +88,13 @@ typography:
     letterSpacing: -0.04em
     fontFeature: tnum
   label:
-    fontFamily: Inter
-    fontSize: 13px
-    fontWeight: 500
-    lineHeight: 1.2
-  mono:
     fontFamily: Geist Mono
     fontSize: 11px
     fontWeight: 400
+    lineHeight: 1
     letterSpacing: 0.14em
+  field-label:
+    fontSize: 13px
 rounded:
   xs: 6px
   sm: 8px
@@ -107,6 +107,7 @@ spacing:
   sidebar: 232px
   panel-padding: 28px 32px
 components:
+  # height is the min-height of the rule; work-panel is the inset `main`, not the `.panel` card
   button-primary:
     backgroundColor: "{colors.primary}"
     textColor: "{colors.on-primary}"
@@ -119,7 +120,7 @@ components:
     rounded: 10px
     height: 40px
     padding: 0 16px
-  panel:
+  work-panel:
     backgroundColor: "{colors.panel}"
     rounded: "{rounded.xl}"
     padding: 28px 32px
@@ -135,7 +136,6 @@ components:
     backgroundColor: "{colors.panel}"
     textColor: "{colors.text}"
     rounded: "{rounded.sm}"
-    height: 36px
   status-pill:
     textColor: "{colors.success}"
     rounded: "{rounded.xs}"
@@ -160,17 +160,17 @@ served by the app itself; nothing is requested from a third party.
 - **Brand mark.** An inline SVG drawn for Pegao: a mango squircle with a play-notch cut out of it, like a clip (`.brand-mark` in
   `index.html`, `/phone-icon.svg` and the favicon from `shortcut.py`). It is never a library glyph. The product name is "Pegao" in
   every visible place: tab title, manifests, phone page, shortcut names and download names.
-- **Entity hues.** Hues tint entity icons, pills and series, never panels. Each has a darker light-theme value that reads as text on
-  both light surfaces.
+- **Entity hues.** Hues tint entity icons, pills and series, never panels. Each has a darker light-theme value that reaches 4.5:1 as text on
+  the light surfaces (`#FFFFFF`, `#F6F3EF` and `#EDE8E2`).
 
-  | Hue | Dark | Light | Entity |
+  | Hue | Dark | Light | Entity and where it shows |
   |---|---|---|---|
-  | `hue-1` | `#FF8A1F` | `#A14600` | clips (Create clips, My clips) |
-  | `hue-2` | `#FF5A4E` | `#B42318` | live (Live nav dot, live chip, clip-cut bars) |
-  | `hue-3` | `#FFC857` | `#7A5700` | YouTube videos |
-  | `hue-4` | `#3DD68C` | `#157347` | creators, and a ready clip marker |
-  | `hue-5` | `#7AA2FF` | `#2F55C8` | campaigns, and layout previews |
-  | `hue-6` | `#B48CFF` | `#6B3FD0` | system (storage and update bars) |
+  | `hue-1` | `#FF8A1F` | `#A14600` | clips: Create clips, My clips and Clip editor nav icons; the orange stop of the chat-speed meter |
+  | `hue-2` | `#FF5A4E` | `#B42318` | live: Live nav icon, live chip dot, live panel border, the top bar live dot, clip-cut bars |
+  | `hue-3` | `#FFC857` | `#7A5700` | YouTube videos: nav icon, source marker on the result map |
+  | `hue-4` | `#3DD68C` | `#157347` | creators: nav icon; a ready clip marker; the green stop of the chat-speed meter |
+  | `hue-5` | `#7AA2FF` | `#2F55C8` | campaigns: nav icon; layout previews |
+  | `hue-6` | `#B48CFF` | `#6B3FD0` | system: Settings nav icon and the storage bar |
 
   Live and danger share red, so live always carries its dot and its word, and an error carries its icon and its text. Colour is never
   the only signal.
@@ -191,9 +191,9 @@ Text roles `text`, `text-secondary` and `text-muted` reach 4.5:1 on `#FFFFFF` an
 
 | Role | Face | Where |
 |---|---|---|
-| UI | Inter 400, 500, 600 | all interface text; body 14px, reading text never below 13px |
-| Titles and figures | Roboto Serif 500 | page titles, modal titles, the brand name, the campaign payout figure (tabular numbers) |
-| Labels | Geist Mono 400, 500 | sidebar group labels (11px, uppercase, tracked), key hints, the live clock, IDs |
+| UI | Inter 400, 500, 600 | all interface text; body 14px, form labels (`field-label`) 13px, reading text never below 13px |
+| Titles and figures | Roboto Serif 500 | page titles (30px), modal titles, the brand name, the campaign payout figure (`kpi`, tabular numbers) |
+| Labels | Geist Mono 400, 500 | sidebar group labels (`label`: 11px, uppercase, tracked), key hints, the live clock, IDs |
 
 Caption-style tiles keep their own display faces on purpose: they show what the burned subtitles will look like.
 
@@ -232,16 +232,18 @@ failed and how to fix it. User content (titles, captions, transcripts) is never 
 
 ## Deviations, with their reasons
 
-- **Dark ink on the brand fill.** The family puts white on the accent. White on `#FF8A1F` is 2.4:1 and on `#E06A00` 3.37:1, so the
+- **Dark ink on the brand fill.** A product UI usually puts white on its accent. White on `#FF8A1F` is 2.4:1 and on `#E06A00` 3.37:1, so the
   primary button takes `on-primary` `#1A1208`: 7.85:1 in dark and 5.50:1 in light.
 - **`media` is dark in both themes.** Every video well, the preview canvas, caption-style tiles and the clip player sit on `#0E0C0B`
   in the light theme too, because footage and burned captions must be judged on a dark ground. Text on it uses `text-on-media`
-  `#B9B0A5` (8.7:1).
-- **Dark first.** The family opens light; Pegao is a dark brand and opens dark, with the light theme as an option.
+  `#B9B0A5`: 9.12:1 on `#0E0C0B` and 8.74:1 on the dark shell `#141210`.
+- **Dark first.** A product UI usually opens light; Pegao is a dark brand and opens dark, with the light theme as an option.
 - **Brand as fill and as text.** `primary` is for fills only. The light theme's `primary` `#E06A00` is not a text colour, so text uses
   `primary-bright`.
 - **A tool, not a dashboard.** There is no row of KPI cards and no desktop top bar; the work surface is the composer and the live
   card. The serif figure appears for the campaign payout only.
-- **Narrower shell.** The sidebar is 232px and the panel radius 18px, where the family uses 264px and 20px.
+- **Narrower shell.** The sidebar is 232px and the inset panel radius 18px: the work area gets the width.
+- **Radius scale.** `rounded` is a nested scale (6, 8, 12, 16, 18px and a pill) so an inner element is always smaller than its container.
+  Buttons and segmented controls use a literal 10px, between `sm` and `md`; it is not a token.
 - **Mono beyond labels.** Geist Mono also sets the live clock, step numbers and error detail, which are codes in this product.
 - **Caption-style tiles** keep their own display faces (see Type).
