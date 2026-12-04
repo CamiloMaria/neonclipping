@@ -3,7 +3,7 @@ the live sessions and a log of deletions. Standard library only; every call is s
 import sqlite3
 import threading
 import time
-from pathlib import Path, PurePath
+from pathlib import Path
 
 VERSION = 1
 UNDO_WINDOW = 600   # seconds a discarded clip can still be brought back
@@ -126,15 +126,13 @@ class Store:
             return self._all('SELECT * FROM sessions ORDER BY started_at, rowid')
 
     def log_deletion(self, clip_id, path, reason, now=None):
-        path = Path(path)
-        if path.is_absolute():
-            try:
-                path = path.relative_to(self.root)
-            except ValueError:
-                pass
+        try:
+            rel = (self.root / path).resolve().relative_to(self.root.resolve())
+        except ValueError:
+            raise ValueError(f'{path} is not inside the data folder') from None
         with self._lock, self._db:
             self._db.execute('INSERT INTO deletions(at, clip, path, reason) VALUES(?,?,?,?)',
-                             (time.time() if now is None else now, clip_id, PurePath(path).as_posix(), reason))
+                             (time.time() if now is None else now, clip_id, rel.as_posix(), reason))
 
     def deletions(self, limit=100):
         with self._lock:

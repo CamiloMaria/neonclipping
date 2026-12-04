@@ -49,6 +49,8 @@ class LiveStore(unittest.TestCase):
         self.assertEqual((row['review'], row['discarded_at']), ('new', None))
         s.set_review(CLIP, 'discarded', now=1000)
         with self.assertRaises(ValueError):
+            s.set_review(CLIP, 'new', now=1000 + 600)
+        with self.assertRaises(ValueError):
             s.set_review(CLIP, 'new', now=1000 + 601)
         s.set_review(CLIP, 'new', now=1000 + 599)
         s.set_review(CLIP, 'kept', now=2000)
@@ -76,30 +78,51 @@ class LiveStore(unittest.TestCase):
 
     def test_keep_during_supersede_waits_for_the_lock(self):
         self.reserve()
+        store = self.store
         real = live_store.Store._read_review
-        read_done, go, b_done = threading.Event(), threading.Event(), threading.Event()
+        read_done, go, b_started, b_done = (threading.Event() for _ in range(4))
+        superseder = []
 
-        def paused(store, clip_id):
-            value = real(store, clip_id)
+        class YieldingLock:
+            """Whenever the superseding thread lets go of the lock, a waiting keep runs to the end before it goes on."""
+
+            def __init__(self, lock):
+                self.lock = lock
+
+            def __enter__(self):
+                self.lock.acquire()
+
+            def __exit__(self, *exc):
+                self.lock.release()
+                if superseder and threading.current_thread() is superseder[0] and b_started.is_set():
+                    b_done.wait(1)
+
+        store._lock = YieldingLock(store._lock)
+
+        def paused(s, clip_id):
+            value = real(s, clip_id)
             read_done.set()
             go.wait(5)
             return value
 
         def keep():
-            self.store.set_review(CLIP, 'kept')
+            b_started.set()
+            store.set_review(CLIP, 'kept')
             b_done.set()
 
+        self.addCleanup(go.set)
         with patch.object(live_store.Store, '_read_review', paused):
-            a = threading.Thread(target=self.store.mark_superseded, args=(CLIP,))
+            a = threading.Thread(target=store.mark_superseded, args=(CLIP,), daemon=True)
+            superseder.append(a)
             a.start()
             self.assertTrue(read_done.wait(5))
-            b = threading.Thread(target=keep)
+            b = threading.Thread(target=keep, daemon=True)
             b.start()
             self.assertFalse(b_done.wait(0.3))
             go.set()
             a.join(5)
             b.join(5)
-        row = self.store.clip(CLIP)
+        row = store.clip(CLIP)
         self.assertEqual((row['review'], row['superseded']), ('kept', 0))
 
     def test_store_survives_reopen(self):
@@ -119,6 +142,15 @@ class LiveStore(unittest.TestCase):
     def test_deletion_paths_are_stored_relative(self):
         self.store.log_deletion('a' * 32, self.data / 'sub' / 'x.mp4', 'deleted')
         self.assertEqual(self.store.deletions()[0]['path'], 'sub/x.mp4')
+
+    def test_deletion_outside_the_data_folder_is_refused(self):
+        with tempfile.TemporaryDirectory() as other:
+            for path in (Path(other) / 'y.mp4', self.data / '..' / 'y.mp4', '../y.mp4'):
+                with self.assertRaises(ValueError):
+                    self.store.log_deletion(CLIP, path, 'deleted')
+        self.assertEqual(self.store.deletions(), [])
+        self.store.log_deletion(CLIP, self.data / '..' / self.data.name / 'z.mp4', 'deleted')
+        self.assertEqual(self.store.deletions()[0]['path'], 'z.mp4')
 
 
 if __name__ == '__main__':
