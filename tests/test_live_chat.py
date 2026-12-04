@@ -212,10 +212,15 @@ class ChatLog(unittest.TestCase):
         s.auto, s.t0 = True, time.time()
         s._note_chat('UCa', 'hola')
         s._flush_chatlog()
-        with mock.patch('time.sleep'):
-            s._cleanup_recording()
+        s.t0 = None
+        s.stop_ev.set()
+        before = set(threading.enumerate())
+        with mock.patch.object(s, '_spawn'), mock.patch('time.sleep'):
+            s._run()
+            for t in set(threading.enumerate()) - before:
+                t.join(5)
+        self.assertTrue(s.dir.exists())
         self.assertEqual(len(self.lines()), 2)
-        self.assertFalse(s.dir.exists())
 
     def test_unwritable_log_does_not_stop_the_session(self):
         s = self.sess

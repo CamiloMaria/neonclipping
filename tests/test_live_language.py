@@ -112,19 +112,23 @@ class StartLive(unittest.TestCase):
             return Mock(returncode=0, stderr='')
         words = [{'text': t, 'start': i, 'end': i + .5} for i, t in enumerate('uno dos tres cuatro cinco'.split())]
         ask = Mock(return_value=(8, 'T', 'H'))
-        export = Mock(return_value={'job': 'job-es'})
-        sess = Mock(rec='live.mp4', opts={'language': 'es', 'cam': {}, 'game': {}, 'captions': True}, state={'title': ''})
+
+        def fake_export(body, job=None):
+            A.state[job] = {'status': 'done'}
+            self.addCleanup(A.state.pop, job, None)
+            return {'job': job}
+        export = Mock(side_effect=fake_export)
+        sess = Mock(id='e' * 32, rec=A.DATA / 'live.mp4', opts={'language': 'es', 'cam': {}, 'game': {}, 'captions': True}, state={'title': ''}, transcriber=None)
         sess.now.return_value = 100
-        A.state['job-es'] = {'status': 'done'}
-        self.addCleanup(A.state.pop, 'job-es', None)
         with patch('subprocess.run', cut), patch('encoders.h264', return_value=[['-c:v', 'libx264']]), patch.object(A, '_dur', return_value=20.0), \
                 patch.object(A, 'transcribe', return_value={'words': words, 'language': 'es'}), \
                 patch('highlights._audio', side_effect=RuntimeError('no audio')), \
-                patch('smart._model', return_value='m'), patch('smart._ask', ask), patch.object(A, 'export', export):
+                patch('smart._model', return_value='m'), patch('smart._ask', ask), patch.object(A, 'start_export', export):
             out = A.live_render(sess, 0, 20, 'why', 0.5)
-        self.addCleanup(lambda: (A.DATA / (export.call_args[0][0]['id'] + '.mp4')).unlink(missing_ok=True))
+        self.addCleanup(lambda: (A.DATA / (out['file'] + '.mp4')).unlink(missing_ok=True))
         self.assertEqual(ask.call_args.kwargs['language'], 'es')
         self.assertEqual(export.call_args[0][0]['language'], 'es')
+        self.assertEqual(export.call_args.kwargs['job'], out['file'])
         self.assertEqual(out['title'], 'T')
 
 

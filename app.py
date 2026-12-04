@@ -36,6 +36,11 @@ def quiet_resets(loop,context):
 @asynccontextmanager
 async def lifespan(application):
  asyncio.get_running_loop().set_exception_handler(quiet_resets)
+ try:       # settle clips a crash left half-made; a broken live database must never stop the app
+  import live_store
+  s_=live_store_handle()
+  if s_:live_store.reconcile(s_,DATA,list(LIVE))
+ except Exception as e:report.log_error('live store','start-up: '+str(e))
  try:yield
  finally:application.processing_queue.close()
 
@@ -710,6 +715,28 @@ def start_make(b, previous=None):
  threading.Thread(target=work,daemon=True).start();return {'job':job}
 LIVE={}
 LIVE_LOCK=threading.Lock()
+STORE=None;STORE_TRIED=False;STORE_LOCK=threading.Lock()
+def live_store_handle():
+ """The live clip database, opened on first use (never at import). None, with the error logged once, when it cannot be opened."""
+ global STORE,STORE_TRIED
+ with STORE_LOCK:
+  if STORE is None and not STORE_TRIED:
+   STORE_TRIED=True
+   try:
+    import live_store;STORE=live_store.open_store(DATA)
+   except Exception as e:report.log_error('live store','could not open live.db: '+str(e))
+  return STORE
+def live_call(method,*a):
+ """One live-store call; a store failure is logged and never stops a clip or a session."""
+ try:
+  s_=live_store_handle()
+  return getattr(s_,method)(*a) if s_ else None
+ except Exception as e:report.log_error('live store',method+': '+str(e))
+def live_remove(clip_id,path,reason):
+ """Delete one leftover file of a clip and log it; never raises."""
+ try:
+  if path.exists() and storage._inside(DATA,path):path.unlink();live_call('log_deletion',clip_id,path,reason)
+ except OSError:pass
 def live_busy():
  """A session that records, or a stopped one still cutting clips (live_render has no VOD row until export starts)."""
  return any(s_.state['status'] in ('starting','recording') or s_.state.get('pending',0)>0 for s_ in list(LIVE.values()))
@@ -731,17 +758,34 @@ def live_title(text,language):
  return title,hook,llm
 
 def live_render(sess,start,dur,why,chat_feature):
+ """Record the clip, cut and export it, then delete the intermediate cut. The row exists before the cut does, so a crash leaves it to be settled on the next start."""
+ clip_id=uuid.uuid4().hex;name=uuid.uuid4().hex
+ try:rec=Path(sess.rec).resolve().relative_to(DATA).as_posix()
+ except ValueError:rec=Path(sess.rec).as_posix()
+ live_call('reserve_clip',clip_id,sess.id,sess.opts.get('creator'),rec,start,start+dur,name)
+ try:
+  made=live_clip(sess,start,dur,why,chat_feature,clip_id,name)
+  live_call('finish_clip',clip_id,True)
+  return made
+ except Exception:
+  live_call('finish_clip',clip_id,False)
+  for f in storage.clip_files(DATA,clip_id):live_remove(clip_id,f,'failed')
+  raise
+ finally:
+  for f in [DATA/(name+'.mp4'),*DATA.glob(name+'-*.words.json')]:live_remove(clip_id,f,'cut')
+
+def live_clip(sess,start,dur,why,chat_feature,clip_id,name):
  """Cut the backdated window out of the growing recording, caption it, write a hook, export with the user's layout."""
  import learn,excite
  from translit import to_hinglish
- o=sess.opts;name=uuid.uuid4().hex;out=DATA/(name+'.mp4');T={};_t=time.time()
+ o=sess.opts;out=DATA/(name+'.mp4');T={};_t=time.time()
  def lap(k):
   nonlocal _t;T[k]=round(time.time()-_t,1);_t=time.time()
  for enc in encoders.h264(cq=21,x264_preset='veryfast',nv_preset='p4'):
   r=subprocess.run(['ffmpeg','-y','-v','error','-ss',f'{start:.2f}','-i',str(sess.rec),'-t',f'{dur:.2f}',*enc,'-c:a','aac','-b:a','160k',str(out)],capture_output=True,text=True)
   if r.returncode==0 and out.exists() and out.stat().st_size>10000:break
  else:raise RuntimeError('Could not cut the clip from the recording: '+r.stderr[-150:])
- real=_dur(out);lap('cut')
+ real=_dur(out);lap('cut');live_call('update_clip_end',clip_id,start+real)
  lang=o['language'];want_caps=o.get('captions',True) is not False
  if want_caps:
   res=transcribe(out,0,real,DATA,lambda m:None,('hinglish' if lang=='hinglish' else lang))   # app default (large-v3-turbo): 'base' garbled Dominican Spanish
@@ -769,7 +813,7 @@ def live_render(sess,start,dur,why,chat_feature):
  for k in styling.KEYS+brands.KEYS+hooks.KEYS:
   if o.get(k) not in (None,''):body[k]=o[k]
  lap('score')
- ej=export(body)['job']
+ ej=start_export(body,job=clip_id)['job']
  while state.get(ej,{}).get('status')=='running':time.sleep(.3)
  r=state[ej]
  if r.get('error'):raise RuntimeError(r['error'])
@@ -796,6 +840,7 @@ def start_live(target,opts,creator=None,before=24,after=14):
              'captions':opts.get('captions',True) is not False,'hook_mode':opts.get('hook_mode') if opts.get('hook_mode') in ('ai','title','custom') else 'ai','hook_text':str(opts.get('hook_text') or '')[:70]}
   for k in styling.KEYS+brands.KEYS+hooks.KEYS:
    if opts.get(k) not in (None,''):sess.opts[k]=opts[k]
+  live_call('session_started',sess.id,sess.dir.name,bool(creator));sess.on_end=lambda s_:live_call('session_ended',s_.id)
   prune_live();LIVE[sess.id]=sess;sess.start();return sess.id
 
 @app.post('/live/start')

@@ -1,9 +1,12 @@
 """The live clip store: one small SQLite file in the data folder with each live clip's state, its place in the recording,
-the live sessions and a log of deletions. Standard library only; every call is serialised on one lock."""
+the live sessions and a log of deletions. Standard library and storage only; every call is serialised on one lock."""
+import json
 import sqlite3
 import threading
 import time
 from pathlib import Path
+
+import storage
 
 VERSION = 1
 UNDO_WINDOW = 600   # seconds a discarded clip can still be brought back
@@ -146,3 +149,46 @@ class Store:
     def set_setting(self, key, value):
         with self._lock, self._db:
             self._db.execute('INSERT OR REPLACE INTO settings(key, value) VALUES(?,?)', (key, value))
+
+
+def _is_done(data, clip_id):
+    """The same test the Library uses to list a clip: a finished record on disk."""
+    try:
+        record = json.loads((Path(data) / (clip_id + '.json')).read_text(encoding='utf-8'))
+    except (OSError, ValueError):
+        return False
+    return isinstance(record, dict) and isinstance(record.get('result'), dict) and record['result'].get('status') == 'done' and 'settings' in record
+
+
+def _remove(store, data, clip_id, path, reason):
+    """Delete one file that sits inside the data folder and log it; a file that would not go is left for the next start."""
+    if not path.exists() or not storage._inside(data, path):
+        return
+    try:
+        path.unlink()
+    except OSError:
+        return
+    store.log_deletion(clip_id, path, reason)
+
+
+def reconcile(store, data, live_ids=(), now=None):
+    """After a crash: settle every clip still marked rendering and end every session nobody is running.
+    A clip whose record was written is done (its leftover cut goes); any other is failed and its files go."""
+    data = Path(data).resolve()
+    count = {'done': 0, 'failed': 0, 'ended': 0}
+    for row in store.clips('rendering'):
+        clip_id = row['id']
+        ok = storage.HEX.match(clip_id) and _is_done(data, clip_id)
+        store.finish_clip(clip_id, bool(ok))
+        count['done' if ok else 'failed'] += 1
+        reason, files = ('cut', []) if ok else ('unfinished', storage.clip_files(data, clip_id) if storage.HEX.match(clip_id) else [])
+        cut = row['cut']
+        if isinstance(cut, str) and storage.HEX.match(cut):
+            files.append(data / (cut + '.mp4'))
+        for f in files:
+            _remove(store, data, clip_id, f, reason)
+    for session in store.sessions():
+        if session['ended_at'] is None and session['id'] not in live_ids:
+            store.session_ended(session['id'], now)
+            count['ended'] += 1
+    return count
