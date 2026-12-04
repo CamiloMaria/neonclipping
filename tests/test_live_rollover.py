@@ -29,13 +29,15 @@ LIMIT = 60
 
 # One step per recorder start: 'run' records at once, 'waitN' records after N seconds, 'hang' never produces a byte.
 FAKE = textwrap.dedent('''
-    import sys, time
+    import os, sys, time
     counter, plan = sys.argv[1], sys.argv[2].split(',')
-    try:
-        n = int(open(counter).read())
-    except OSError:
-        n = 0
-    open(counter, 'w').write(str(n + 1))
+    n = 0
+    while True:      # claim the first free start number; a read-then-write counter shows an empty file to a recorder that starts at the same moment
+        try:
+            os.close(os.open('%s.%d' % (counter, n), os.O_CREAT | os.O_EXCL))
+            break
+        except FileExistsError:
+            n += 1
     step = plan[min(n, len(plan) - 1)]
     if step == 'hang':
         time.sleep(120)
@@ -79,6 +81,7 @@ class Rollover(unittest.TestCase):
         cls.A = A
         from fastapi.testclient import TestClient
         cls.pc = TestClient(A.app, client=('127.0.0.1', 40003), base_url=PC)
+        cls.baseline = set(threading.enumerate())      # the app's own long-lived threads, started when the module was loaded
 
     @classmethod
     def tearDownClass(cls):
@@ -92,7 +95,7 @@ class Rollover(unittest.TestCase):
         self.script = Path(self.tmp.name) / 'fake_recorder.py'
         self.script.write_text(FAKE)
         self.counter = Path(self.tmp.name) / 'runs'
-        self.counter.unlink(missing_ok=True)
+        self.reset_counter()
         self.plan = 'run'
         self.terminated = {}
         real_terminate = live_session.LiveSession._terminate
@@ -121,12 +124,27 @@ class Rollover(unittest.TestCase):
         probe = patch.object(creators, 'live_target', return_value=None)      # the real watcher thread must not probe the network
         probe.start()
         self.addCleanup(probe.stop)
-        self.addCleanup(self.stop_all)
+        self.addCleanup(self.settle)
 
     def write_row(self, auto=True, opts=None, present=True):
         rows = [{'id': 'c1', 'platform': 'youtube', 'ref': '@sample', 'name': 'sample', 'auto': auto, 'added': 1,
                  'opts': opts or {}, 'url': 'https://www.youtube.com/@sample'}] if present else []
         self.store.write_text(json.dumps(rows), encoding='utf-8')
+
+    def reset_counter(self):
+        for f in self.counter.parent.glob(self.counter.name + '.*'):
+            f.unlink()
+
+    def settle(self):
+        """Stops every session and waits until the threads this test started (session loops, their drain and store writes, hand-over
+        threads) are gone: one that outlives the test writes to the app's store while the next module reloads the app and patches it."""
+        end = time.time() + 30
+        while time.time() < end:
+            self.stop_all()
+            if not [t for t in threading.enumerate() if t not in self.baseline and t.is_alive()]:
+                return
+            time.sleep(0.05)
+        self.fail('threads still running: %s' % [t.name for t in threading.enumerate() if t not in self.baseline])
 
     def stop_all(self):
         for s in list(self.A.LIVE.values()):
@@ -136,7 +154,7 @@ class Rollover(unittest.TestCase):
     def begin(self, plan):
         """The first (old) session of the creator, recording, with the recorder plan for it and its successor."""
         self.plan = plan
-        self.counter.unlink(missing_ok=True)
+        self.reset_counter()
         old = self.A.LIVE[self.A.start_live(TARGET, {}, 'c1')]
         self.assertTrue(until(lambda: old.state['status'] == 'recording'), old.state)
         return old
