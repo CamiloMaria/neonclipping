@@ -191,6 +191,11 @@ class Problems(Base):
         self.sessions[0].state['moments']['alive_at'] = self.clock.t - 121      # a finder that stopped reporting
         self.assertEqual((self.row('Clips')['value'], self.row('Clips')['tone']), ('Buscador de clips detenido', 'warn'))
 
+    def test_whisper_busy_is_no_problem_while_nothing_records(self):
+        self.gate.holder = 'video'      # a desktop video export, with no live session
+        s = self.health.status()
+        self.assertEqual((s['problems'], s['pill']), ([], {'tone': 'neutral', 'text': 'Sin directo', 'more': 0}))
+
     def test_a_failing_check_does_not_stop_the_others(self):
         self.watcher.failing = Mock(side_effect=RuntimeError('boom'))
         s = Session(self.clock, chat_ago=200)

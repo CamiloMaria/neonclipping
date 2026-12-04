@@ -319,7 +319,7 @@ class Health:
             return 'Modo respaldo'
 
     def _p_whisper(self, c):
-        if c.gate.holder == 'video':
+        if c.rec and c.gate.holder == 'video':      # a video export with nothing recording is no problem
             return 'Whisper ocupado con un video'
 
     def _p_alerts(self, c):
