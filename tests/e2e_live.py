@@ -15,7 +15,11 @@ def run():
     g = 'live'
     chan = None
     for c in CANDIDATES:
-        if creators.live_target(creators.parse_creator(c)):
+        try:
+            live = creators.live_target(creators.parse_creator(c))
+        except creators.CheckFailed:
+            live = None
+        if live:
             chan = c
             break
     if not chan:

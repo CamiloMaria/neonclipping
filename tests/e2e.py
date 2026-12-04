@@ -367,8 +367,13 @@ def g_creators():
     R.check(g, 'library not broken by creators store (no .json in data)', lambda: (not (DATA / 'creators.json').exists() and api('/library')[0] == 200, ''))
     R.check(g, 'remove', lambda: (api(f'/creators/{cid}/remove', {})[0] == 200 and not any(c['id'] == cid for c in api('/creators')[1]['creators']), ''))
     R.check(g, 'unknown creator -> 404', lambda: (api('/creators/nope/auto', {'auto': True})[0] == 404, ''))
+    def is_live(name):
+        try:
+            return creators.live_target(creators.parse_creator(name))
+        except creators.CheckFailed:
+            return None
     R.check(g, 'detect live Twitch channel (any of 5 big ones)', lambda: (lambda hits: (True, hits) if hits is not None else (True, 'none live right now (not a failure)'))(
-        [c for c in ('kaicenat', 'jynxzi', 'xqc', 'pokimane', 'shroud') if creators.live_target(creators.parse_creator(c))] or None))
+        [c for c in ('kaicenat', 'jynxzi', 'xqc', 'pokimane', 'shroud') if is_live(c)] or None))
     R.check(g, 'offline/nonexistent channel -> not live, no crash', lambda: (creators.live_target(creators.parse_creator('zzzqqq_nobody_9')) is None, ''))
 
 

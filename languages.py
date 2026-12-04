@@ -30,5 +30,12 @@ def valid(code):
     return not code or code in ALL
 
 
+def english_name(code):
+    """English name of a language code, for prompts; an unknown code is returned as is."""
+    if code == 'hinglish':
+        return 'Hinglish (Hindi in Roman letters)'
+    return {'hi': 'Hindi', 'en': 'English', **{c: e for c, _, e in MORE}}.get(code, code)
+
+
 def label(code, spoken, english):
     return f'{english} · {spoken}'

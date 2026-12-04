@@ -70,20 +70,28 @@ def run():
         R.check(G, 'server is reachable on the Wi-Fi address (listens on 0.0.0.0 in phone mode)', lambda: (phone.call('GET', '/m', raw=True)[0] == 200, host))
         R.check(G, 'PC status shows the Wi-Fi URL and a 6-digit PIN', lambda: (status['enabled'] and len(pin) == 6 and any(host in u for u in status['urls']), status['urls']))
         R.check(G, 'phone page loads without the PIN', lambda: (b'Pegao' in phone.call('GET', '/m', raw=True)[1], ''))
-        for path in ('/library', '/live-active', '/creators', '/media/x', '/make/x'):
+        for path in ('/live-active', '/media/x'):
             R.check(G, f'phone without PIN: GET {path} -> 401', lambda path=path: (phone.call('GET', path)[0] == 401, ''))
+        for path in ('/library', '/creators', '/make/x', '/update/status'):
+            R.check(G, f'phone without PIN: GET {path} is not on the phone list (403)', lambda path=path: (phone.call('GET', path)[0] == 403, ''))
         R.check(G, 'phone cannot read /phone/status (PIN stays on the PC)', lambda: (phone.call('GET', '/phone/status')[0] in (401, 403), ''))
         R.check(G, 'wrong PIN -> 401', lambda: (phone.call('POST', '/m/login', {'pin': '000000'})[0] == 401, ''))
         R.check(G, 'right PIN -> 200 and a cookie', lambda: (phone.call('POST', '/m/login', {'pin': pin})[0] == 200 and phone.cookie.startswith('nc_phone='), ''))
-        for path in ('/library', '/live-active', '/creators'):
-            R.check(G, f'phone with PIN: GET {path} -> 200', lambda path=path: (phone.call('GET', path)[0] == 200, ''))
-        for method, path in (('POST', '/upload'), ('POST', '/upload-asset'), ('GET', '/queue'), ('POST', '/facecam/detect'), ('POST', '/ai/parts'), ('POST', '/export'), ('GET', '/layouts'), ('POST', '/phone/newpin')):
-            R.check(G, f'phone with PIN: {method} {path} stays PC-only (403)', lambda method=method, path=path: (phone.call(method, path, {} if method == 'POST' else None)[0] == 403, ''))
+        R.check(G, 'phone with PIN: GET /live-active -> 200', lambda: (phone.call('GET', '/live-active')[0] == 200, ''))
+        for method, path in (('GET', '/library'), ('POST', '/library/delete'), ('GET', '/creators'), ('POST', '/update/apply'), ('POST', '/llm/models'), ('POST', '/storage/folder'),
+                             ('POST', '/upload'), ('POST', '/upload-asset'), ('GET', '/queue'), ('POST', '/facecam/detect'), ('POST', '/ai/parts'), ('POST', '/export'), ('GET', '/layouts'), ('POST', '/phone/newpin')):
+            R.check(G, f'phone with PIN: {method} {path} is outside the phone list (403)', lambda method=method, path=path: (phone.call(method, path, {} if method == 'POST' else None)[0] == 403, ''))
         R.check(G, 'the PC itself needs no PIN', lambda: (pc.call('GET', '/library')[0] == 200, ''))
 
         # ---- live clipping the way the phone page does it
-        from creators import live_target, parse_creator
-        chan = next((c for c in ('kaicenat', 'summit1g', 'tfue', 'jynxzi', 'xqc', 'pokimane', 'shroud') if live_target(parse_creator(c))), None)
+        from creators import CheckFailed, live_target, parse_creator
+
+        def is_live(name):
+            try:
+                return live_target(parse_creator(name))
+            except CheckFailed:
+                return None
+        chan = next((c for c in ('kaicenat', 'summit1g', 'tfue', 'jynxzi', 'xqc', 'pokimane', 'shroud') if is_live(c)), None)
         if not chan:
             R.check(G, 'live clipping from the phone (needs a live Twitch channel)', lambda: (True, 'skipped: no channel was live right now'))
             return

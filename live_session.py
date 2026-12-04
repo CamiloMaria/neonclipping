@@ -5,6 +5,8 @@ Pattern used by the live clippers (heistclips, Claude Clipper, stream-clipper): 
 Chat is read anonymously (Twitch IRC, no login; YouTube Live via pytchat). Recording uses Streamlink.
 """
 import collections
+import hashlib
+import json
 import os
 import re
 import shutil
@@ -30,6 +32,11 @@ try:MIN_FREE_GB = float(os.environ.get('NEONCLIPPING_MIN_FREE_GB', '8'))   # an 
 except ValueError:MIN_FREE_GB = 8.0
 RECONNECTS = 5     # attempts to resume the recording after the connection drops, before the session counts as lost
 RETRY_PAUSE = 5    # seconds x attempt number between two reconnect attempts
+CHAT_BACKOFF = 3       # seconds before the YouTube chat reader retries; doubles on every failure ...
+CHAT_BACKOFF_MAX = 120  # ... up to this
+CHATLOG_DIR = 'chatlogs'   # under the data folder, and never named live_*: the recordings clean-up deletes those
+CHATLOG_DAYS = 7
+CHAT_KINDS = {'textMessage': 'text', 'superChat': 'superchat', 'superSticker': 'sticker', 'newSponsor': 'member'}
 
 
 def recorder_cmd(url):
@@ -72,6 +79,35 @@ def clip_interval(value):
     return value
 
 
+def live_window(opts):
+    """-> (seconds kept before the moment, seconds kept after it) from a body or saved options, clamped to 4..60 and 2..40."""
+    try:
+        return max(4.0, min(60.0, float(opts.get('before', 24)))), max(2.0, min(40.0, float(opts.get('after', 14))))
+    except (TypeError, ValueError) as e:
+        raise ValueError('Clip length before and after the moment must be numbers.') from e
+
+
+def live_language(value):
+    """Spanish unless chosen: None/'' is 'es', 'auto' is None (Whisper detects), else a listed code."""
+    import languages
+    if value in (None, ''):
+        return 'es'
+    if value == 'auto':
+        return None
+    if isinstance(value, str) and languages.valid(value):
+        return value
+    raise ValueError('Choose Auto or a language from the list.')
+
+
+def timer_tick(elapsed, next_clip, cadence, last_clip, pending):
+    """Timed clips: -> (fire, skipped, next_clip). skipped = the tick was due but a clip is pending or the cooldown has not passed."""
+    if not cadence or elapsed < next_clip:
+        return False, False, next_clip
+    if elapsed - last_clip > COOLDOWN and not pending:
+        return True, False, next_clip + cadence
+    return False, True, next_clip + cadence
+
+
 def broad_spike(count, history, authors):
     return is_spike(count, history) and (authors == 0 or authors >= min(4, count))
 
@@ -101,12 +137,29 @@ def hype_label(h):
     return 'quiet' if h < 25 else 'building momentum' if h < 50 else 'hot' if h < 80 else 'peak viral hype'
 
 
+def prune_chatlogs(folder, days=CHATLOG_DAYS):
+    """Deletes the chat logs older than `days`; returns how many."""
+    gone = 0
+    for f in Path(folder).glob('*.jsonl'):
+        try:
+            if f.stat().st_mtime < time.time() - days * 86400:
+                f.unlink()
+                gone += 1
+        except OSError:
+            pass
+    return gone
+
+
 class LiveSession:
     def __init__(self, target, data, render, before=24, after=14):
         self.kind, self.ref, self.url = target
         self.id = uuid.uuid4().hex
         self.dir = Path(data) / ('live_' + self.id)
         self.dir.mkdir(parents=True, exist_ok=True)
+        self.chat_dir = Path(data) / CHATLOG_DIR
+        prune_chatlogs(self.chat_dir)
+        self.chat_salt = os.urandom(16)   # per session and never written: authors stay countable without being identifiable
+        self.chatlog, self.chatlog_file = [], None
         self.rec = self.dir / 'recording.ts'
         self.render, self.before, self.after = render, before, after
         self.creator = None          # set when the creator watcher started this session
@@ -119,10 +172,11 @@ class LiveSession:
         self.stop_ev = threading.Event()
         self.t0 = None
         self.proc = None
+        self.limit = None            # 'length' or 'disk' once an unattended session hit its limit
         self.lock = threading.Lock()
         self.state = {'id': self.id, 'status': 'starting', 'stage': 'Starting the recorder', 'platform': self.kind, 'target': self.ref,
                       'clips': [], 'chat_now': 0, 'chat_unique': 0, 'hist_n': 0, 'msgs30': 0, 'hype': 0, 'hype_label': 'quiet', 'title': '', 'baseline': 0.0, 'spikes': 0, 'elapsed': 0, 'chat': 'connecting', 'pending': 0, 'error': None,
-                      'reconnecting': False, 'reconnects': 0,
+                      'reconnecting': False, 'reconnects': 0, 'timer_skipped': 0, 'chat_errors': 0, 'chat_error': None, 'chatlog_error': None,
                       'chat_bucket': None, 'chat_last': 0, 'chat_ready': 0, 'chat_armed': False, 'started': None}
 
     # ---- helpers
@@ -133,16 +187,36 @@ class LiveSession:
     def now(self):
         return (time.time() - self.t0) if self.t0 else 0.0
 
-    def _note_chat(self, author, text):
+    def _note_chat(self, author, text, kind='text', amount=''):
         bucket = int(time.time() // BUCKET)
+        who = hashlib.sha256(self.chat_salt + author.encode('utf-8', 'surrogatepass')).hexdigest()[:16] if author else ''
         with self.lock:
+            self.chatlog.append({'t': round(self.now(), 2), 'a': who, 'k': kind, 'x': text[:500], 'm': amount})
             self.counts[bucket] += 1
             authors = self.authors[bucket]
             if author and len(authors) < 4096:
                 authors.add(author)
-            for kind in ('funny', 'hype', 'scare', 'fail'):
-                if KINDS[kind].search(text):
-                    self.reactions[bucket][kind] += 1
+            for reaction in ('funny', 'hype', 'scare', 'fail'):
+                if KINDS[reaction].search(text):
+                    self.reactions[bucket][reaction] += 1
+
+    def _flush_chatlog(self):
+        if not self.t0:
+            return
+        with self.lock:
+            batch, self.chatlog = self.chatlog, []
+        path = self.chatlog_file or self.chat_dir / (time.strftime('%Y%m%d-%H%M%S', time.gmtime(self.t0)) + '-' + self.id[:8] + '.jsonl')
+        if not self.chatlog_file:
+            batch.insert(0, {'session': self.id, 'platform': self.kind, 'target': self.ref, 't0': self.t0})
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            with open(path, 'a', encoding='utf-8') as f:
+                f.write(''.join(json.dumps(r) + '\n' for r in batch))
+            self.chatlog_file = path
+            if self.state.get('chatlog_error'):
+                self._set(chatlog_error=None)
+        except OSError as e:
+            self._set(chatlog_error=type(e).__name__ + ': ' + (e.strerror or 'write failed'))   # no path: the phone sees this state
 
     # ---- chat readers
     def _twitch_chat(self):
@@ -174,19 +248,34 @@ class LiveSession:
         except ImportError:
             self._set(chat='pytchat is not installed (pip install pytchat)')
             return
+        ended = (pytchat.exceptions.ChatDataFinished, pytchat.exceptions.NoContents)
+        delay = CHAT_BACKOFF
         while not self.stop_ev.is_set():
             try:
                 chat = pytchat.create(video_id=self.ref, interruptable=False)   # True needs the main thread (signal handler)
-                self._set(chat='connected (read-only)')
+                self._set(chat='connecting')
                 while chat.is_alive() and not self.stop_ev.is_set():
                     for item in chat.get().sync_items():
                         author = getattr(item, 'author', None)
                         self._note_chat(getattr(author, 'channelId', '') or getattr(author, 'name', ''),
-                                        str(getattr(item, 'message', '') or ''))
-                    time.sleep(0.5)
+                                        str(getattr(item, 'message', '') or ''),
+                                        CHAT_KINDS.get(getattr(item, 'type', ''), 'text'), getattr(item, 'amountString', '') or '')
+                    if chat.is_alive():   # pytchat swallows a failed fetch inside get() and just stops being alive
+                        self._set(chat='connected (read-only)')
+                        delay = CHAT_BACKOFF
+                        time.sleep(0.5)
+                if not self.stop_ev.is_set():
+                    chat.raise_for_status()   # pytchat keeps fetch errors and only raises them here
+                    self._set(chat='ended')
+            except ended:
+                self._set(chat='ended')
             except Exception as e:
-                self._set(chat='reconnecting (' + type(e).__name__ + ': ' + str(e)[:80] + ')')
-                time.sleep(3)
+                with self.lock:
+                    self.state['chat_error'] = type(e).__name__ + ': ' + str(e)[:120]
+                    self.state['chat_errors'] += 1
+                    self.state['chat'] = 'reconnecting (' + type(e).__name__ + ': ' + str(e)[:80] + ')'
+            self.stop_ev.wait(delay)
+            delay = min(CHAT_BACKOFF_MAX, delay * 2)
 
     # ---- clips
     def _schedule_cut(self, start, dur, why, chat_feature, delay=0):
@@ -234,6 +323,39 @@ class LiveSession:
         with open(self.rec, 'ab' if append else 'wb') as out, open(self.dir / 'streamlink.log', 'ab') as log:
             self.proc = subprocess.Popen(recorder_cmd(self.url), stdout=out, stderr=log)
 
+    def _terminate(self):
+        """Stop the recorder and reap it, so no zombie is left and the exit code is known."""
+        proc = self.proc
+        if proc is None:
+            return
+        if proc.poll() is None:
+            proc.terminate()
+            try:
+                proc.wait(timeout=10)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+                proc.wait()
+        else:
+            proc.wait()
+
+    def _limit_reason(self):
+        """Why an unattended session must stop now: 'length', 'disk' or None."""
+        if not self.auto:
+            return None
+        if self.max_seconds and self.now() > self.max_seconds:
+            return 'length'
+        if shutil.disk_usage(self.dir).free < MIN_FREE_GB * 1024 ** 3:
+            return 'disk'
+        return None
+
+    def _note_limit(self):
+        if self.stop_ev.is_set():                      # a manual stop that raced the limit keeps its own status
+            return
+        if self.limit == 'length':
+            self._set(reconnecting=False, stage='Reached the length limit; a new session starts if the stream is still live')
+        elif self.limit == 'disk':
+            self._set(reconnecting=False, status='error', error='Stopped: less than %d GB free on the disk.' % MIN_FREE_GB, stage='Disk almost full')
+
     def _log_tail(self):
         log = self.dir / 'streamlink.log'
         return log.read_text(errors='ignore')[-300:].strip().replace('\n', ' ') if log.exists() else ''
@@ -246,6 +368,9 @@ class LiveSession:
                 return False
             if self.stop_ev.is_set():
                 return False
+            self.limit = self._limit_reason()
+            if self.limit:
+                return False
             self._set(reconnecting=True, stage=f'Connection to the stream dropped. Reconnecting ({attempt}/{RECONNECTS})')
             size = self.rec.stat().st_size if self.rec.exists() else 0
             self._spawn(append=True)
@@ -254,15 +379,18 @@ class LiveSession:
                 if self.rec.stat().st_size > size:
                     self._set(reconnecting=False, reconnects=self.state['reconnects'] + 1, stage='Recording and watching chat')
                     return True
+                self.limit = self._limit_reason()
+                if self.limit:
+                    break
                 time.sleep(0.5)
-            if self.proc.poll() is None:
-                self.proc.terminate()
+            self._terminate()
+            if self.limit:
+                return False
         return False
 
     def stop(self):
         self.stop_ev.set()
-        if self.proc and self.proc.poll() is None:
-            self.proc.terminate()
+        self._terminate()
         self._set(status='stopped', stage='Stopped. Clips already made stay in My clips.')
 
     # ---- main loop
@@ -275,6 +403,8 @@ class LiveSession:
             self._spawn()
             deadline = time.time() + 90
             while self.t0 is None:
+                if self.stop_ev.is_set():
+                    return
                 if self.proc.poll() is not None:
                     raise RuntimeError('The stream is offline or could not be opened. ' + self._log_tail())
                 if self.rec.exists() and self.rec.stat().st_size > 0:
@@ -284,28 +414,27 @@ class LiveSession:
                 time.sleep(0.5)
             threading.Thread(target=self._twitch_chat if self.kind == 'twitch' else self._youtube_chat, daemon=True).start()
             threading.Thread(target=self._fetch_title, daemon=True).start()
-            self._set(status='recording', stage='Recording and watching chat', started=self.t0)   # started: unix time of second 0, to place clip marks on the chat buckets
+            if not self.stop_ev.is_set():
+                self._set(status='recording', stage='Recording and watching chat', started=self.t0)   # started: unix time of second 0, to place clip marks on the chat buckets
             last_clip, seen = -1e9, None
             cadence = self.clip_every * 60
             next_clip = cadence
             lost = False
             while not self.stop_ev.is_set():
+                self._flush_chatlog()
                 time.sleep(1)
                 if self.proc.poll() is not None:
                     if self.proc.returncode == 0 or self.stop_ev.is_set():
                         break                                  # the broadcast ended (or the user stopped)
+                    # spike checks stay off while reconnecting: the seconds missed during the drop are absent from the recording
                     if not self._reconnect():
-                        lost = not self.stop_ev.is_set()
+                        lost = not self.stop_ev.is_set() and not self.limit
                         break
                     continue
                 done_bucket = int(time.time() // BUCKET) - 1
-                if self.auto and self.max_seconds and self.now() > self.max_seconds:
-                    self._set(stage='Reached the length limit; a new session starts if the stream is still live')
-                    self.proc.terminate()
-                    break
-                if self.auto and shutil.disk_usage(self.dir).free < MIN_FREE_GB * 1024 ** 3:
-                    self._set(status='error', error='Stopped: less than %d GB free on the disk.' % MIN_FREE_GB, stage='Disk almost full')
-                    self.proc.terminate()
+                self.limit = self._limit_reason()
+                if self.limit:
+                    self._terminate()
                     break
                 cur = int(time.time() // BUCKET)
                 with self.lock:
@@ -315,12 +444,13 @@ class LiveSession:
                 hype = hype_percent(m30, self.state['baseline'], self.state['hist_n'])
                 elapsed = self.now()
                 self._set(elapsed=int(elapsed), chat_now=self.counts.get(done_bucket + 1, 0), chat_unique=unique, msgs30=m30, hype=hype, hype_label=hype_label(hype))
-                if cadence and elapsed >= next_clip:
-                    next_clip += cadence
-                    if elapsed - last_clip > COOLDOWN and not self.state['pending']:
-                        last_clip = elapsed
-                        duration = self.before + self.after
-                        self._schedule_cut(elapsed - duration - 4, duration, f'Automatic clip every {self.clip_every} min', None)
+                fire, skipped, next_clip = timer_tick(elapsed, next_clip, cadence, last_clip, self.state['pending'])
+                if skipped:
+                    self._set(timer_skipped=self.state['timer_skipped'] + 1)
+                if fire:
+                    last_clip = elapsed
+                    duration = self.before + self.after
+                    self._schedule_cut(elapsed - duration - 4, duration, f'Automatic clip every {self.clip_every} min', None)
                 if done_bucket == seen:
                     continue
                 seen = done_bucket
@@ -354,17 +484,19 @@ class LiveSession:
                     if reaction:
                         why += f' · {reaction}'
                     self._schedule_cut(at - self.before, self.before + self.after, why, feature, self.after + 4)
+            self._note_limit()
             if lost:
                 self._set(status='error', reconnecting=False, stage='Connection lost',
                           error='Lost the connection to the stream and could not reconnect (it may have ended). ' + self._log_tail())
             elif not self.stop_ev.is_set() and self.state['status'] != 'error':
-                self._set(status='ended', stage=self.state['stage'] if self.auto and self.max_seconds and self.now() > self.max_seconds else 'The stream ended.')
+                self._set(status='ended', stage=self.state['stage'] if self.limit == 'length' else 'The stream ended.')
         except Exception as e:
-            self._set(status='error', error=str(e)[-300:], stage='Could not start')
+            if not self.stop_ev.is_set():
+                self._set(status='error', error=str(e)[-300:], stage='Could not start')
         finally:
             self.stop_ev.set()
-            if self.proc and self.proc.poll() is None:
-                self.proc.terminate()
+            self._terminate()
+            self._flush_chatlog()
             if self.auto:
                 threading.Thread(target=self._cleanup_recording, daemon=True).start()
 

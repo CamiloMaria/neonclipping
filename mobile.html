@@ -4,7 +4,7 @@
 <meta name="theme-color" content="#0b0912"><meta name="color-scheme" content="dark">
 <link rel="manifest" href="/manifest.webmanifest"><link rel="icon" href="/phone-icon.svg">
 <title>Pegao · phone</title>
-<script src="/assets/i18n-es.js?v=20261203-r9"></script><script src="/assets/i18n.js?v=20261203-e1"></script>
+<script src="/assets/i18n-es.js?v=20261204-m1"></script><script src="/assets/i18n.js?v=20261203-e1"></script>
 <style>
 :root{--bg:#0b0912;--panel:#171320;--line:#30263e;--pink:#ff4ba5;--cyan:#58e8f7;--lime:#d4fb58;--white:#fbf6ff;--muted:#a99db7}
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--white);font:16px/1.4 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;padding:max(14px,env(safe-area-inset-top)) 14px max(24px,env(safe-area-inset-bottom))}
@@ -64,7 +64,7 @@ button:disabled{opacity:.45}.row{display:flex;gap:8px}.row>*{flex:1}
 
 <script>
 const $=id=>document.getElementById(id);
-let liveId=null,timer=null,shown=new Set(),length=20;
+let liveId=null,timer=null,fails=0,shown=new Set(),length=20;
 const PRE={10:[7,3],20:[12,8],30:[20,10],0:[24,14]};
 async function api(path,body){
   const r=await fetch(path,body===undefined?{credentials:'same-origin'}:{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
@@ -80,7 +80,7 @@ function label(s){return s.status==='recording'?'● Recording '+Math.floor(s.el
 async function poll(){
   if(!liveId)return;
   try{
-    const s=await api('/live/'+liveId);
+    const s=await api('/live/'+liveId);fails=0;
     const h=s.hype||0;$('hype-bar').style.width=h+'%';$('hype-label').textContent=h+'% · '+(s.hype_label||'');
     $('hype-info').textContent=(s.msgs30||0)+' comments in the last 30 s · usual '+s.baseline+' per 10 s'+(s.chat&&s.chat!=='connected (read-only)'?' · chat: '+s.chat:'');
     $('live-stats').textContent=label(s)+' · spikes '+s.spikes+' · clips '+s.clips.length+(s.pending?' · cutting '+s.pending+'…':'');
@@ -88,11 +88,13 @@ async function poll(){
     s.clips.forEach((c,i)=>{if(shown.has(i))return;shown.add(i);addClip(c);});
     const live=['starting','recording'].includes(s.status);$('start').disabled=live;$('stop').disabled=!live;$('now').disabled=s.status!=='recording';
     if(s.status==='error')$('live-err').textContent=s.error||'Could not start';
-    if(!live){clearInterval(timer);timer=null;}
-  }catch(e){$('live-err').textContent=e.message;}
+    if(!live&&!s.pending)follow();
+  }catch(e){$('live-err').textContent=e.message;if(++fails>=3||/Live session not found/.test(e.message))follow();}
 }
 // same naming as brand.js fileName (that file is behind the PIN, this page is not)
 function clipName(t,id){const s=String(t||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-+|-+$/g,'').slice(0,40).replace(/-+$/,'');return ['pegao',s,id].filter(Boolean).join('-')+'.mp4';}
+// After the session ends or the poll gives up, wait for the next session and attach to it.
+function follow(){clearInterval(timer);timer=setInterval(async()=>{try{const a=await api('/live-active');if(a.live&&a.live!==liveId)attach(a.live);else if(a.live){fails=0;clearInterval(timer);timer=setInterval(poll,2000);poll();}}catch(e){}},10000);}
 function addClip(c){
   $('none').classList.add('hide');const d=document.createElement('div');d.className='clip card';
   if(c.error){d.textContent='Clip failed: '+c.error;$('clips').prepend(d);return;}
@@ -104,7 +106,7 @@ function addClip(c){
   if(navigator.share){const sb=document.createElement('a');sb.href='#';sb.textContent='Share';sb.style.background='#2b2140';sb.style.color='#fff';sb.onclick=async e=>{e.preventDefault();try{const blob=await (await fetch('/media/'+c.file)).blob();await navigator.share({files:[new File([blob],'clip.mp4',{type:'video/mp4'})],title:c.title||'Clip'});}catch(x){}};d.append(sb);}
   $('clips').prepend(d);$('count').textContent=shown.size+' this session';
 }
-function attach(id){liveId=id;shown=new Set();$('clips').replaceChildren();$('none').classList.remove('hide');clearInterval(timer);timer=setInterval(poll,2000);poll();}
+function attach(id){liveId=id;fails=0;shown=new Set();$('clips').replaceChildren();$('none').classList.remove('hide');clearInterval(timer);timer=setInterval(poll,2000);poll();}
 $('start').onclick=async()=>{
   $('live-err').textContent='';const url=$('url').value.trim();if(!url){$('live-err').textContent='Paste the live link first.';return;}
   const [before,after]=PRE[length];
@@ -113,6 +115,6 @@ $('start').onclick=async()=>{
 };
 $('stop').onclick=async()=>{if(!liveId)return;try{await api('/live/'+liveId+'/stop',{});}catch(e){}poll();};
 $('now').onclick=async()=>{if(!liveId)return;try{await api('/live/'+liveId+'/clip-now',{seconds:length||30});$('live-stats').textContent='Cutting the last '+(length||30)+' s…';}catch(e){$('live-err').textContent=e.message;}};
-async function boot(){try{const a=await api('/live-active');if(a.live)attach(a.live);}catch(e){}}
-(async()=>{try{await api('/live-active');show(true);boot();}catch(e){show(false);}})();
+async function boot(){try{const a=await api('/live-active');if(a.live)attach(a.live);else follow();}catch(e){}}
+(async()=>{try{const a=await api('/live-active');show(true);if(a.live)attach(a.live);else follow();}catch(e){show(false);}})();
 </script></body></html>

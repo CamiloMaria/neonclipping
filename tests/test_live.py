@@ -45,6 +45,23 @@ class Spike(unittest.TestCase):
         self.assertFalse(L.is_spike(60, wild))
 
 
+class TimerTick(unittest.TestCase):
+    def test_not_due_changes_nothing(self):
+        self.assertEqual(L.timer_tick(100, 300, 300, -1e9, 0), (False, False, 300))
+
+    def test_due_with_a_clip_pending_is_skipped(self):
+        self.assertEqual(L.timer_tick(300, 300, 300, -1e9, 1), (False, True, 600))
+
+    def test_due_inside_the_cooldown_is_skipped(self):
+        self.assertEqual(L.timer_tick(300, 300, 300, 300 - L.COOLDOWN, 0), (False, True, 600))
+
+    def test_due_and_free_fires(self):
+        self.assertEqual(L.timer_tick(300, 300, 300, -1e9, 0), (True, False, 600))
+
+    def test_no_cadence_never_fires(self):
+        self.assertEqual(L.timer_tick(300, 0, 0, -1e9, 0), (False, False, 0))
+
+
 class Targets(unittest.TestCase):
     def test_parse(self):
         self.assertEqual(L.parse_target('kaicenat')[:2], ('twitch', 'kaicenat'))

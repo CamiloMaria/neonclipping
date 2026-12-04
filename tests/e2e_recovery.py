@@ -16,7 +16,7 @@ def main():
         import app
         from fastapi.testclient import TestClient
         import transcripts
-        client=TestClient(app.app,client=('127.0.0.1',50000))
+        client=TestClient(app.app,client=('127.0.0.1',50000),base_url='http://127.0.0.1:8770')
         key='a'*32
         path=Path(tmp)/(key+'.mp4')
         subprocess.run(['ffmpeg','-nostdin','-y','-v','error','-f','lavfi','-i','testsrc2=size=320x180:rate=12','-f','lavfi','-i','sine=frequency=440','-t','6','-c:v','libx264','-c:a','aac',str(path)],check=True)

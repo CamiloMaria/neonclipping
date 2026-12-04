@@ -33,11 +33,9 @@ Copia de [iamajmeena/neonclipping](https://github.com/iamajmeena/neonclipping) c
 
 **Para actualizar:** `git pull` dentro de la carpeta.
 
-**No uses** `NeonClipping-Setup.bat` ni el botón **Update now** de la app: descargan el proyecto original y quitan estos arreglos. Instalado con `git clone`, la actualización automática queda apagada.
+`NeonClipping-Setup.bat` y el botón **Update now** de la app descargan este fork; instalado con `git clone`, la actualización sigue siendo `git pull` y la automática queda apagada.
 
 Con una tarjeta AMD (por ejemplo una RX 580) los subtítulos y el render van por la CPU, así que cada clip tarda más que con una NVIDIA.
-
-🌐 **Website with one-click Windows setup:** <https://iamajmeena.github.io/neonclipping/>
 
 **Made by [Ajay K Meena](https://www.instagram.com/iamajmeena/)** (Director, DOP, colorist, DaVinci Resolve educator, Jaipur). If NeonClipping saves you time, please ⭐ star the repo and follow [@iamajmeena](https://www.instagram.com/iamajmeena/) on Instagram.
 
@@ -140,12 +138,12 @@ Run the portable regression tests with `python -m unittest discover -s tests -v`
 
 ## Install
 
-**Easiest (Windows):** download [`NeonClipping-Setup.bat`](https://github.com/iamajmeena/neonclipping/releases/latest/download/NeonClipping-Setup.bat) from the [website](https://iamajmeena.github.io/neonclipping/) or the Releases page and double-click it. It checks your PC, installs Python and FFmpeg if missing, installs NeonClipping into `%LOCALAPPDATA%\NeonClipping`, creates a Desktop shortcut and opens the app. Mac/Linux: `install.sh` (new, not yet tested on a real Mac). Or follow the steps below.
+**Easiest (Windows):** download [`NeonClipping-Setup.bat`](https://raw.githubusercontent.com/CamiloMaria/neonclipping/main/NeonClipping-Setup.bat) and double-click it. It checks your PC, installs Python and FFmpeg if missing, installs NeonClipping into `%LOCALAPPDATA%\NeonClipping`, creates a Desktop shortcut and opens the app. Mac/Linux: `install.sh` (new, not yet tested on a real Mac). Or follow the steps below.
 
 Requirements: Python 3.10 to 3.13 (the newest Python often has no wheels for the speech/vision packages yet; the Mac/Linux installer picks a supported one for you), FFmpeg on PATH. Optional but recommended: [Ollama](https://ollama.com) with `ollama pull llama3.2:3b` for AI titles, hooks and scores (without it clips are picked by the audio/motion score), and an NVIDIA GPU for NVENC and faster-whisper.
 
 ```bash
-git clone https://github.com/iamajmeena/neonclipping
+git clone https://github.com/CamiloMaria/neonclipping
 cd neonclipping
 # Windows
 ./run.ps1
@@ -216,7 +214,7 @@ Inspired by a mobile live-clipper shown in a creator's reel (that app is unrelea
 - **Hook text** for live clips from the AI, the **stream title** (emoji removed) or your own text; **captions switch** (off = faster clips).
 - Live clips now also get the style options (template, logo, credit, outro, music, caption animation).
 - **Phone remote:** start NeonClipping with the *NeonClipping (phone access)* shortcut (`Start-NeonClipping-Phone.bat`, or set `NEONCLIPPING_LAN=1`). Under Live clipping it shows a Wi-Fi address and a 6-digit PIN. On a phone on the same Wi-Fi open that address (`/m`), enter the PIN, paste a YouTube Live or Twitch link, pick a length, watch the hype meter, press **Clip now**, and play / save / share the clips. On Android Chrome use "Add to Home screen" to get an app icon. The PC does all the work; the phone is only a remote.
-- **Safety:** phone access is off unless you start it that way (the server then listens on 127.0.0.1 only). Everything that is not the PC needs the PIN (after 5 wrong tries an address is locked for 10 minutes; "New PIN" logs every phone out). Even with the PIN a phone can only use the live, library, make, clips, feedback and creators routes: uploads, file tools, the queue and the PIN itself stay PC-only. Windows will ask once whether to allow NeonClipping on private networks: choose Allow for home Wi-Fi only.
+- **Safety:** phone access is off unless you start it that way (the server then listens on 127.0.0.1 only). Everything that is not the PC needs the PIN (after 5 wrong tries an address is locked for 10 minutes; "New PIN" logs every phone out). Even with the PIN a phone can only start a live session, see its status and hype meter, press Clip now, stop it, and play or save the clips it makes: everything else (library, make, uploads, file tools, settings, updates, the queue and the PIN itself) stays PC-only. Windows will ask once whether to allow NeonClipping on private networks: choose Allow for home Wi-Fi only.
 - Not included: a native Android app (the phone page is a web page that works like one), live clipping that runs on the phone itself.
 
 ## Captions: YouTube's own, always

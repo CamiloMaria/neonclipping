@@ -23,7 +23,15 @@ ERROR_COOLDOWN = 300         # after a failed start, wait 5 minutes
 from styling import KEYS as STYLE_KEYS
 from brands import KEYS as BRAND_KEYS
 from hooks import KEYS as HOOK_KEYS
-OPT_KEYS = ('aspect','resolution','fps','layout', 'cam', 'game', 'top', 'caption_style', 'language', 'clip_every')+STYLE_KEYS+BRAND_KEYS+HOOK_KEYS
+OPT_KEYS = ('aspect','resolution','fps','layout', 'cam', 'game', 'top', 'caption_style', 'language', 'clip_every',
+            'captions', 'hook_mode', 'hook_text', 'before', 'after', 'live_language')+STYLE_KEYS+BRAND_KEYS+HOOK_KEYS
+
+OFFLINE = re.compile(r'not currently live', re.I)   # what yt-dlp raises for a channel that is not streaming
+NO_STREAMS = 'No playable streams found'             # what streamlink --json reports for an offline Twitch channel
+
+
+class CheckFailed(Exception):
+    """The live check itself failed (network, bot check, tool error); the creator may or may not be live."""
 
 
 def parse_creator(text):
@@ -46,22 +54,31 @@ def parse_creator(text):
 
 
 def live_target(creator):
-    """-> ('twitch', channel, url) / ('youtube', video_id, url) when the creator is live right now, else None."""
+    """-> ('twitch', channel, url) / ('youtube', video_id, url) when the creator is live right now, None when offline.
+    Raises CheckFailed when the check itself failed."""
     if creator['platform'] == 'twitch':
         try:
             r = subprocess.run([sys.executable, '-m', 'streamlink', '--json', creator['url']],
                                capture_output=True, text=True, timeout=40)
-            streams = json.loads(r.stdout or '{}').get('streams') or {}
-        except (subprocess.TimeoutExpired, ValueError, OSError):
-            return None
-        return ('twitch', creator['ref'], creator['url']) if streams else None
+            body = json.loads(r.stdout) if r.stdout.strip() else None
+        except subprocess.TimeoutExpired as e:
+            raise CheckFailed('Twitch check timed out after %s s.' % e.timeout) from e
+        except (ValueError, OSError) as e:
+            raise CheckFailed('Twitch check failed: %s' % (str(e) or type(e).__name__)) from e
+        if not isinstance(body, dict):
+            raise CheckFailed('Twitch check printed no readable answer (exit %s): %s' % (r.returncode, (r.stderr or '').strip()[-80:]))
+        if body.get('error') and NO_STREAMS not in str(body['error']):
+            raise CheckFailed(str(body['error']))
+        return ('twitch', creator['ref'], creator['url']) if body.get('streams') else None
     try:
         import ytdl
         with ytdl.YDL({'quiet': True, 'no_warnings': True, 'skip_download': True, 'noplaylist': True,
                                'socket_timeout': 20}) as y:
             info = y.extract_info(creator['url'] + '/live', download=False)
-    except Exception:
-        return None
+    except Exception as e:
+        if OFFLINE.search(str(e)):
+            return None
+        raise CheckFailed(str(e) or type(e).__name__) from e
     if info and info.get('is_live') and re.fullmatch(r'[A-Za-z0-9_-]{11}', str(info.get('id', ''))):
         return ('youtube', info['id'], 'https://www.youtube.com/watch?v=' + info['id'])
     return None
@@ -125,21 +142,32 @@ def attach(app, data, live, start_live):
             status = 'recording' if s else ('live' if rt.get('live') else ('unknown' if not rt.get('checked') else 'offline'))
             out.append({**c, 'status': status, 'session': s.id if s else None, 'checked': rt.get('checked'),
                         'last_live': rt.get('last_live') or c.get('last_live'), 'clips': counts.get(c['id'], 0),
+                        'check_error': rt.get('check_error'), 'start_error': rt.get('error'),
                         'waiting': bool(rt.get('live') and not s and anything_running()),
                         'paused_until': rt.get('wait_until') if rt.get('wait_until', 0) > time.time() else None})
         return out
 
     def opts_from(body, old=None):
-        if body.get('clip_every') is not None:
-            from live_session import clip_interval
-            try:
-                clip_interval(body['clip_every'])
-            except ValueError as err:
-                raise HTTPException(400, str(err)) from err
+        import live_session
+        try:
+            if body.get('clip_every') is not None:
+                live_session.clip_interval(body['clip_every'])
+            if body.get('before') is not None or body.get('after') is not None:
+                live_session.live_window({k: body[k] for k in ('before', 'after') if body.get(k) is not None})
+            if body.get('live_language') is not None:
+                live_session.live_language(body['live_language'])
+        except ValueError as err:
+            raise HTTPException(400, str(err)) from err
+        if body.get('hook_mode') not in (None, 'ai', 'title', 'custom'):
+            raise HTTPException(400, 'Choose how the hook is written: AI, the title, or your own text.')
         o = dict(old or {})
         for k in OPT_KEYS:
             if body.get(k) is not None:
                 o[k] = body[k]
+        if 'captions' in o:
+            o['captions'] = bool(o['captions'])
+        if 'hook_text' in o:
+            o['hook_text'] = str(o['hook_text'])[:70]
         return o
 
     def remember_stop_reasons():
@@ -156,7 +184,10 @@ def attach(app, data, live, start_live):
 
     def check(creator, start=True):
         """Check one creator; start live clipping if they are live and auto is on. Returns True if live."""
-        target = live_target(creator)
+        try:
+            target, failed = live_target(creator), None
+        except CheckFailed as e:
+            target, failed = None, str(e)[:160]
         with lock:
             remember_stop_reasons()
             cid = creator['id']
@@ -165,6 +196,10 @@ def attach(app, data, live, start_live):
                 return False
             rt = runtime.setdefault(cid, {})
             rt['checked'] = time.time()
+            if failed is not None:
+                rt['check_error'] = failed    # rt['live'] stays as it was: a failed check says nothing about the stream
+                return False
+            rt.pop('check_error', None)
             rt['live'] = bool(target)
             if target:
                 rt['last_live'] = time.time()
@@ -172,10 +207,18 @@ def attach(app, data, live, start_live):
                     and time.time() >= rt.get('wait_until', 0) and not anything_running():
                 try:
                     rt['session'] = start_live(target, current.get('opts') or {}, cid)
+                    rt.pop('error', None)
                 except Exception as e:
                     rt['error'] = str(e)[:160]
                     rt['wait_until'] = time.time() + 60
         return bool(target)
+
+    def watch_once(rows):
+        remember_stop_reasons()
+        for c in rows:
+            if c.get('auto') and not session_of(c['id']):
+                check(c)
+            time.sleep(1)
 
     def watcher():
         time.sleep(20)       # let the app finish starting
@@ -183,11 +226,7 @@ def attach(app, data, live, start_live):
             try:
                 with lock:
                     rows = load()
-                remember_stop_reasons()
-                for c in rows:
-                    if c.get('auto'):
-                        check(c)
-                    time.sleep(1)
+                watch_once(rows)
             except Exception:
                 pass
             time.sleep(CHECK_EVERY)
@@ -260,3 +299,4 @@ def attach(app, data, live, start_live):
             save([r for r in rows if r['id'] != cid])
             runtime.pop(cid, None)
         return {'ok': True}
+    return watch_once

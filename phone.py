@@ -8,13 +8,15 @@ Safety rules (this opens the tool to your home network, so they are strict):
     Without it the server only listens on 127.0.0.1 and nothing here is reachable.
   * Anything that is not the PC itself needs a 6-digit PIN (shown only on the PC, stored in data/phone.json). After 5 wrong
     tries an address is locked for 10 minutes. A correct PIN gives an HttpOnly cookie.
-  * Even with the PIN a phone can only use the live, library, make, status, clips, feedback and creators routes. Uploads,
-    file-based tools, the queue and every /phone route stay PC-only.
+  * Even with the PIN a phone can only use the exact (method, route) pairs in PUBLIC and PHONE: the live remote and the clips it
+    makes. Everything else, including the library, uploads and every /phone route, stays PC-only. The list is checked before the PIN,
+    so a stranger learns nothing more than a logged-in phone does.
 """
 import hmac
 import hashlib
 import json
 import os
+import re
 import secrets
 import socket
 import time
@@ -24,8 +26,12 @@ from fastapi import HTTPException, Request
 from fastapi.responses import HTMLResponse, JSONResponse, Response
 
 LOCAL = ('127.0.0.1', '::1', 'localhost')
-ALLOW = ('/m', '/manifest.webmanifest', '/phone-icon.svg', '/live', '/live-active', '/library', '/media', '/text', '/make', '/status',
-         '/clips', '/feedback', '/creators', '/healthz', '/assets')
+LIVE_ID = r'/live/[0-9a-f]{32}'
+PUBLIC = (('GET', r'/m'), ('POST', r'/m/login'), ('GET', r'/manifest\.webmanifest'), ('GET', r'/phone-icon\.svg'),
+          ('GET', r'/assets/i18n(-es)?\.js'), ('GET', r'/assets/brand\.js'),
+          ('GET', r'/fonts/[A-Za-z0-9-]+\.woff2'))          # the page, the PIN form, its translators, the mark and the fonts carry no data
+PHONE = (('POST', r'/live/start'), ('GET', r'/live-active'), ('GET', LIVE_ID), ('POST', LIVE_ID + r'/(clip-now|stop)'),
+         ('GET', r'/media/[A-Za-z0-9]{1,64}'))
 MAX_TRIES, LOCK_SECONDS = 5, 600
 COOKIE = 'nc_phone'
 
@@ -34,8 +40,26 @@ def is_local(host):
     return host in LOCAL or str(host).startswith('127.')
 
 
-def allowed(path):
-    return any(path == p or path.startswith(p + '/') for p in ALLOW)
+def match(method, path, table):
+    method = 'GET' if method == 'HEAD' else method
+    return any(m == method and re.fullmatch(rx, path) for m, rx in table)
+
+
+def host_allowed(host_header, lan):
+    """True when the Host header names this PC. The port is ignored: the name is what defeats DNS rebinding."""
+    host = (host_header or '').strip().lower()
+    if host.startswith('['):
+        host, _, rest = host[1:].partition(']')
+        if rest and not (rest.startswith(':') and rest[1:].isdigit()):
+            return False
+    elif host.count(':') == 1:
+        host = host.split(':')[0]
+    return host in LOCAL or (lan and host in lan_ips())
+
+
+def origin_ok(method, origin, base_url):
+    """Writes must come from this same site. A request with no Origin is not a browser page, so it passes."""
+    return method in ('GET', 'HEAD', 'OPTIONS') or origin is None or origin == base_url.rstrip('/')
 
 
 def lan_enabled():
@@ -98,15 +122,18 @@ def attach(app, data, root):
 
     @app.middleware('http')
     async def gate(request: Request, call_next):
+        if not host_allowed(request.headers.get('host', ''), lan_enabled()):
+            return JSONResponse({'detail': f'Open the app at http://127.0.0.1:{port_of(request)}.'}, status_code=403)
+        if not origin_ok(request.method, request.headers.get('origin'), str(request.base_url)):
+            return JSONResponse({'detail': 'Blocked a request from another website.'}, status_code=403)
         host = request.client.host if request.client else ''
         if is_local(host):
             return await call_next(request)
-        path = request.url.path
         if not lan_enabled():
             return JSONResponse({'detail': 'Phone access is off on this computer.'}, status_code=403)
-        if path in ('/m', '/m/login', '/manifest.webmanifest', '/phone-icon.svg', '/assets/i18n.js', '/assets/i18n-es.js'):
-            return await call_next(request)                 # the page itself and the PIN form carry no data
-        if not allowed(path) or path.startswith('/phone'):
+        if match(request.method, request.url.path, PUBLIC):
+            return await call_next(request)
+        if not match(request.method, request.url.path, PHONE):
             return JSONResponse({'detail': 'This is only available on the PC.'}, status_code=403)
         if not authed(request):
             return JSONResponse({'detail': 'Enter the PIN shown on the PC.'}, status_code=401)
