@@ -1,4 +1,49 @@
 // Left sidebar helpers: Storage (free space, clean-up, data folder), the Updates line and the Live shortcut.
+// At 760 px or less the sidebar is a drawer behind the top bar's menu button: Esc, the backdrop or choosing an item closes it and focus
+// goes back to the button; while it is open Tab stays inside it and the rest of the page is inert.
+(function () {
+  const side = document.getElementById('sidebar'), btn = document.getElementById('menu-btn'), back = document.getElementById('drawer-backdrop');
+  if (!side || !btn || !back) return;
+  const narrow = window.matchMedia('(max-width: 760px)');
+  let held = [];
+  const isOpen = () => btn.getAttribute('aria-expanded') === 'true';
+  const stops = () => [...side.querySelectorAll('a[href], button, input, select, textarea')].filter(e => !e.disabled && e.checkVisibility({ checkVisibilityCSS: true }));
+  function open() {
+    if (!narrow.matches || isOpen()) return;
+    side.classList.add('open');
+    document.body.classList.add('drawer-open');
+    btn.setAttribute('aria-expanded', 'true');
+    held = [...document.body.children].filter(e => e !== side && e !== back && !/^(SCRIPT|STYLE|LINK)$/.test(e.tagName) && !e.inert);
+    held.forEach(e => { e.inert = true; });
+    (stops()[0] || side).focus();
+  }
+  function close(refocus) {
+    if (!isOpen()) return;
+    side.classList.remove('open');
+    document.body.classList.remove('drawer-open');
+    btn.setAttribute('aria-expanded', 'false');
+    held.forEach(e => { e.inert = false; });
+    held = [];
+    if (refocus) btn.focus();
+  }
+  btn.addEventListener('click', () => (isOpen() ? close(true) : open()));
+  back.addEventListener('click', () => close(true));
+  // capture phase: the drawer is already closed when the chosen item runs, so a dialog it opens keeps the focus it takes
+  side.addEventListener('click', e => { if (e.target.closest('a[href], button')) close(true); }, true);
+  document.addEventListener('keydown', e => {
+    if (!isOpen()) return;
+    if (e.key === 'Escape') { e.preventDefault(); close(true); return; }
+    if (e.key !== 'Tab') return;
+    const list = stops(), first = list[0], last = list[list.length - 1];
+    if (!first) return;
+    if (!side.contains(document.activeElement) || (e.shiftKey ? document.activeElement === first : document.activeElement === last)) {
+      e.preventDefault();
+      (e.shiftKey ? last : first).focus();
+    }
+  });
+  narrow.addEventListener('change', e => { if (!e.matches) close(false); });
+})();
+
 (function () {
   const $ = id => document.getElementById(id);
   const esc = t => String(t == null ? '' : t).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));

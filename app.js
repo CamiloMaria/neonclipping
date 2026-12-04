@@ -481,7 +481,7 @@ function renderLive(s){
 function liveFail(e){const key=String(e&&e.message||e);if(key===liveErrorKey)return;liveErrorKey=key;showError($('live-error'),e);}
 function liveReset(){liveSamples=[];liveStartingSince=null;liveErrorKey='';liveShown.clear();$('live-grid').replaceChildren();$('live-error').replaceChildren();renderLive(null);}
 // the sidebar Live item carries a dot while a session is running
-function setLiveDot(on){const nav=$('side-live');if(!nav)return;let dot=nav.querySelector('.nav-live-dot');
+function setLiveDot(on){const top=$('top-live');if(top)top.hidden=!on;const nav=$('side-live');if(!nav)return;let dot=nav.querySelector('.nav-live-dot');
  if(on&&!dot){dot=document.createElement('span');dot.className='nav-live-dot';dot.setAttribute('role','img');dot.setAttribute('aria-label','Live session in progress');nav.append(dot);}
  else if(!on&&dot)dot.remove();}
 async function refreshLiveDot(){if(document.hidden)return;try{setLiveDot(!!(await request('/live-active')).live);}catch(e){/* the app is restarting: keep the dot as it was */}}

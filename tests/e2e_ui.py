@@ -2,7 +2,7 @@
 
     uv run -q --with playwright python tests/e2e_ui.py --base http://127.0.0.1:8790 <check> [...]
 
-Checks: views, overflow, contrast, inventory, crawl, primaries, primaries-by-state, live-panel, live-card, sys-pill, i18n, appearance, errors, library.
+Checks: views, overflow, contrast, inventory, crawl, primaries, primaries-by-state, live-panel, live-card, sys-pill, i18n, appearance, errors, library, keyboard, touch-targets, labels-wrap, create-order.
 Each prints a JSON report and exits 1 when it fails. To add a check, write a
 function ``(args) -> (ok, report)`` and register it in CHECKS.
 """
@@ -37,6 +37,8 @@ INPUT_SEG = "#input-seg"
 # Advanced section of the editor: a toggle that reveals the tab bar (the first tab opens with it).
 ADV_TOGGLE = "#adv-toggle"
 ADV_TAB_SELECTOR = "#adv .tabs [role=tab]"
+# The top bar's button that opens the sidebar drawer at 760 px or less.
+MENU_BTN = "#menu-btn"
 # Words that stay untranslated on purpose. Extend as the product grows.
 ALLOW_WORDS = ("Pegao", "PEGAO STUDIO", "YouTube", "TikTok", "Twitch", "Kick", "MP4", "SRT", "WebVTT", "ASS", "FFmpeg", "GPU",
                "NVIDIA", "Instagram", "Reels", "Shorts", "Whisper", "Gemini", "OpenAI", "Claude", "Groq", "AI", "xAI", "Grok",
@@ -226,6 +228,20 @@ def settle(page):
     page.wait_for_timeout(400)
 
 
+def drawer_open(page):
+    """At 760 px or less the sidebar is a drawer behind the top bar's menu button: open it (no-op elsewhere or when open)."""
+    btn = page.locator(MENU_BTN)
+    if btn.count() and btn.is_visible() and btn.get_attribute("aria-expanded") != "true":
+        btn.click()
+        page.wait_for_function("() => { const s = document.querySelector('aside.sidebar'); return s && s.checkVisibility({ checkVisibilityCSS: true }) && getComputedStyle(s).transform === 'none'; }")
+
+
+def side_click(page, selector):
+    """Click a sidebar control, opening the drawer first when the page is narrow."""
+    drawer_open(page)
+    page.click(selector)
+
+
 def close_dialogs(page):
     for _ in range(3):
         if not page.locator("dialog[open]").count():
@@ -293,7 +309,7 @@ def release(page, held):
 def empty_states(page):
     """Visit each view with nothing to show (and with its answer still on the way) so overflow, contrast and the crawl cover them."""
     def show(view):
-        page.click(f'[data-view="{view}"]')
+        side_click(page, f'[data-view="{view}"]')
         page.wait_for_timeout(300)
 
     def poll_feed():
@@ -340,13 +356,13 @@ def empty_states(page):
     yield "view:creators/loading"
     release(page, held)
     page.route(re.compile(r"/campaigns$"), lambda r: held.append(r))
-    page.click("#side-campaigns")
+    side_click(page, "#side-campaigns")
     page.wait_for_selector("dialog[open] .campaign-skeleton")
     yield "dialog:side-campaigns/loading"
     close_dialogs(page)
     release(page, held)
     page.route(re.compile(r"/campaigns$"), lambda r: r.fulfill(json={"platforms": []}))
-    page.click("#side-campaigns")
+    side_click(page, "#side-campaigns")
     page.wait_for_selector("dialog[open] .campaign-feedback .empty-state")
     yield "dialog:side-campaigns/empty"
     close_dialogs(page)
@@ -393,8 +409,15 @@ VIEW_NEEDS = {"library": "#library .clip-card .menu-trigger", "youtube": "#youtu
 def states(page):
     """Visit every sidebar view with its Advanced tabs, then every sidebar dialog with its tabs."""
     views = page.eval_on_selector_all("[data-view]", "els => els.map(e => e.dataset.view)")
+    if page.viewport_size["width"] <= 760:  # the sidebar is a drawer here: its button must exist, and the open drawer is a state too
+        page.wait_for_selector(MENU_BTN, state="visible", timeout=8000)
+        drawer_open(page)
+        yield "view:drawer"
+        page.keyboard.press("Escape")
+        page.wait_for_function("() => document.querySelector('#menu-btn').getAttribute('aria-expanded') === 'false'")
+        page.wait_for_timeout(250)
     for view in views:
-        page.click(f'[data-view="{view}"]')
+        side_click(page, f'[data-view="{view}"]')
         page.wait_for_timeout(400)
         if view in VIEW_NEEDS:
             page.wait_for_selector(VIEW_NEEDS[view], timeout=8000)
@@ -418,6 +441,8 @@ def states(page):
             yield from live_card_states(page)
         yield from advanced_states(page, f"view:{view}")
     yield from empty_states(page)
+    page.wait_for_selector(CLIP_EDITOR_NAV, state="attached", timeout=8000)  # its script adds the button after load; never skip the view when it is late
+    drawer_open(page)  # a drawer hides the sidebar controls; open it so they can be found and clicked
     editor = page.locator(CLIP_EDITOR_NAV)
     if editor.count() and editor.is_visible():
         editor.click()
@@ -429,11 +454,12 @@ def states(page):
         yield "view:clip-editor"
         yield from click_tabs(page, ".ed-tabs button", "view:clip-editor")
     if views:
-        page.click(f'[data-view="{views[0]}"]')
+        side_click(page, f'[data-view="{views[0]}"]')
     for opener in DIALOG_OPENERS:
+        drawer_open(page)
         if not page.locator(opener).count() or not page.locator(opener).is_visible():
             continue
-        page.click(opener)
+        side_click(page, opener)
         page.wait_for_timeout(500)
         if not page.locator("dialog[open]").count():
             continue
@@ -961,7 +987,7 @@ def check_appearance(args):
             failures.append({"step": step, "expected": want, "observed": got})
 
     def open_look(page):
-        page.click("#side-settings")
+        side_click(page, "#side-settings")
         page.click("dialog[open] [data-st=look]")
 
     with sync_playwright() as p:
@@ -1029,7 +1055,7 @@ def editor_page(browser, args, width=1440, readiness=None):
     page.goto(f"{args.base}/?theme=dark")
     settle(page)
     page.evaluate(JS_LIB)
-    page.click('[data-view="editor"]')
+    side_click(page, '[data-view="editor"]')
     return ctx, page
 
 
@@ -1124,10 +1150,10 @@ def check_live_panel(args):
             failures.append({"step": "focus after Enter", "expected": "live", "observed": focus})
         expect(page, "live again", visible=True, pane=False, urlVisible=False, pressed=["live"], stored="live")
         page.click('#input-seg [data-mode="video"]')
-        page.click('[data-view="library"]')
-        page.click('[data-view="editor"]')
+        side_click(page, '[data-view="library"]')
+        side_click(page, '[data-view="editor"]')
         expect(page, "Create clips keeps the last mode", visible=False, urlVisible=True, pressed=["video"])
-        page.click("#side-live")
+        side_click(page, "#side-live")
         expect(page, "sidebar Live", visible=True, pane=False, urlVisible=False, pressed=["live"], stored="live", nav=["side-live"])
         # Make clips from the preview rail while in live mode: the video input opens and its feedback is on screen
         page.click("#rb-make")
@@ -1135,9 +1161,9 @@ def check_live_panel(args):
         if not shown_note:
             failures.append({"step": "Make clips from the rail in live mode", "problem": "no visible feedback"})
         expect(page, "after the rail Make clips", urlVisible=True, pressed=["video"])
-        page.click('[data-view="editor"]')
+        side_click(page, '[data-view="editor"]')
         expect(page, "Create clips lights its own item", nav=["editor"])
-        page.click("#side-live")
+        side_click(page, "#side-live")
         page.click('#input-seg [data-mode="video"]')
         expect(page, "leaving live mode moves the highlight back", nav=["editor"])
         page.reload()
@@ -1211,7 +1237,7 @@ def check_sys_pill(args):
         page.goto(f"{args.base}/?theme=dark")
         settle(page)
         page.evaluate(JS_LIB)
-        page.click('[data-view="editor"]')
+        side_click(page, '[data-view="editor"]')
         if not wait_until(page, "document.getElementById('sys-pill').textContent.trim() === 'No se pudo revisar'", timeout=8000):
             failures.append({"case": "failure", "problem": "the pill never said the check failed"})
         page.click("#sys-pill")
@@ -1328,7 +1354,7 @@ def check_errors(args):
             # the library error goes away when the next refresh works
             library = {"fail": True}
             page.route(re.compile(r"/library$"), lambda r: r.fulfill(status=500, json={"detail": "zzz library failure"}) if library["fail"] else r.continue_())
-            page.click('[data-view="library"]')
+            side_click(page, '[data-view="library"]')
             wait_until(page, "!!document.querySelector('#library-error .error-box')")
             library["fail"] = False
             page.click("#refresh-library")
@@ -1707,7 +1733,7 @@ def check_library(args):
             page.goto(f"{base}/?theme=dark")
             settle(page)
             page.evaluate(JS_LIB)
-            page.click('[data-view="library"]')
+            side_click(page, '[data-view="library"]')
             page.wait_for_selector("#library .clip-card")
             title_a, title_b = LIB_CLIPS["a" * 32][0], LIB_CLIPS["b" * 32][0]
             a = page.evaluate(JS_CARD, title_a)
@@ -1734,7 +1760,7 @@ def check_library(args):
             small_page.goto(f"{base}/?theme=dark")
             settle(small_page)
             small_page.evaluate(JS_LIB)
-            small_page.click('[data-view="library"]')
+            side_click(small_page, '[data-view="library"]')
             small_page.wait_for_selector("#library .clip-card")
             small_page.locator("#library .menu-trigger").first.click()
             small = small_page.evaluate(JS_SMALL, "#library .card-actions > *, #library .card-actions .menu-trigger, #library .menu [role=menuitem]")
@@ -1771,7 +1797,7 @@ def check_library(args):
             page.reload()
             settle(page)
             page.evaluate(JS_LIB)
-            page.click('[data-view="library"]')
+            side_click(page, '[data-view="library"]')
             page.wait_for_selector("#library .clip-card")
             # the menu
             a = page.evaluate(JS_CARD, title_a)
@@ -1896,7 +1922,7 @@ def check_library(args):
             page.goto(f"{base2}/?theme=dark")
             settle(page)
             page.evaluate(JS_LIB)
-            page.click('[data-view="library"]')
+            side_click(page, '[data-view="library"]')
             page.wait_for_selector("#library .empty-state")
             got = page.evaluate("""() => { const e = document.querySelector('#library .empty-state'), b = e.querySelector('button');
                 return { text: e.querySelector('p').textContent.trim(), button: b && b.textContent.trim(), cards: document.querySelectorAll('#library .clip-card').length }; }""")
@@ -1921,10 +1947,261 @@ def check_library(args):
     return not failures, {"failures": failures, **({"server_logs": tails} if failures else {})}
 
 
+# --- keyboard: skip link, tab order, the drawer's focus handling -----------------------------------------------------------------
+JS_FOCUS_NOW = """() => { const e = document.activeElement; if (!e || e === document.body) return { kind: 'body' };
+  const r = e.getBoundingClientRect(), side = document.querySelector('aside.sidebar');
+  return { kind: e.matches('a.skip-link') ? 'skip' : e.matches('#menu-btn') ? 'menu' : e.matches('#input-seg button') ? 'seg' : e.matches('#live-url') ? 'url' : e.matches('#live-start') ? 'start' : 'other',
+    hint: window.__e2e.hint(e) + '|' + (e.getAttribute('aria-label') || e.textContent || '').trim().slice(0, 24), inSide: !!side && side.contains(e), id: e.id, top: Math.round(r.top), left: Math.round(r.left) }; }"""
+JS_DRAWER_STATE = """() => { const s = document.querySelector('aside.sidebar'), b = document.querySelector('#menu-btn');
+  return { expanded: b && b.getAttribute('aria-expanded'), sideShown: !!s && s.checkVisibility({ checkVisibilityCSS: true }),
+    btnShown: !!b && b.checkVisibility({ checkVisibilityCSS: true }), controls: b && b.getAttribute('aria-controls'), sideId: s && s.id,
+    inert: [...document.querySelectorAll('[inert]')].map(e => window.__e2e.hint(e)), mainInert: !!document.querySelector('main') && document.querySelector('main').inert,
+    active: document.activeElement === b ? 'menu' : s && s.contains(document.activeElement) ? 'side' : document.activeElement === document.body ? 'body' : 'other' }; }"""
+JS_SIDE_FOCUSABLE = """() => [...document.querySelectorAll('aside.sidebar button, aside.sidebar a[href], aside.sidebar input, aside.sidebar select')]
+  .filter(e => !e.disabled && e.checkVisibility({ checkVisibilityCSS: true })).length"""
+
+
+def tab_stops(page, limit):
+    stops = []
+    for _ in range(limit):
+        page.keyboard.press("Tab")
+        stops.append(page.evaluate(JS_FOCUS_NOW))
+    return stops
+
+
+def check_keyboard(args):
+    """At 390 px: the first Tab stops are the skip link and the menu button, then the input mode, the live link and its action; the skip link
+    lands on main; the drawer opens with Enter, keeps Tab and Shift+Tab inside, leaves the page inert, closes with Esc or the backdrop
+    and gives focus back to the button, and leaves nothing inert when the window grows past 760 px."""
+    failures = []
+
+    def fail(step, **info):
+        failures.append({"step": step, **info})
+
+    with sync_playwright() as p:
+        browser = p.chromium.launch(executable_path=args.chromium or chromium_path(), headless=True)
+        ctx = browser.new_context(viewport={"width": 390, "height": 844})
+        ctx.add_init_script("localStorage.setItem('nc_auto_update','0');")
+        page = ctx.new_page()
+        page.set_default_timeout(8000)
+        page.goto(f"{args.base}/?theme=dark")
+        settle(page)
+        page.evaluate(JS_LIB)
+
+        stops = tab_stops(page, 14)
+        kinds = [x["kind"] for x in stops]
+        if kinds[:2] != ["skip", "menu"]:
+            fail("the first two Tab stops are the skip link, then the menu button", got=[x["hint"] if "hint" in x else x["kind"] for x in stops[:4]])
+        rest = kinds[2:]
+        want = ["seg", "url", "start"]
+        at = -1
+        for kind in want:
+            at = rest.index(kind, at + 1) if kind in rest[at + 1:] else -1
+            if at < 0:
+                fail("Tab reaches the input mode, the live link and Start live clipping in that order", missing=kind, got=kinds)
+                break
+        if stops and stops[0]["kind"] == "skip" and not (0 <= stops[0]["top"] and 0 <= stops[0]["left"]):
+            fail("the skip link is on screen while it has focus", at=[stops[0]["top"], stops[0]["left"]])
+
+        # the skip link lands on main
+        page.reload()
+        settle(page)
+        page.evaluate(JS_LIB)
+        page.keyboard.press("Tab")
+        page.keyboard.press("Enter")
+        page.wait_for_timeout(150)
+        landed = page.evaluate("() => ({ hash: location.hash, active: document.activeElement && document.activeElement.id, tag: document.activeElement && document.activeElement.tagName })")
+        if landed != {"hash": "#main", "active": "main", "tag": "MAIN"}:
+            fail("Enter on the skip link moves focus to main#main", got=landed)
+
+        # landmarks
+        marks = page.evaluate("""() => ({ main: document.querySelectorAll('main#main').length, nav: document.querySelectorAll('nav').length,
+          preview: !!document.querySelector('aside.preview-side'), previewLabel: (document.querySelector('aside.preview-side') || {}).ariaLabel || null })""")
+        if marks["main"] != 1 or not marks["nav"] or not marks["preview"] or not marks["previewLabel"]:
+            fail("landmarks: one main#main, a nav, and a labelled aside for the preview", got=marks)
+
+        # drawer: open with Enter
+        if not page.locator(MENU_BTN).count():
+            fail("the top bar has a menu button (#menu-btn)")
+            ctx.close()
+            browser.close()
+            return False, {"failures": failures}
+        page.focus(MENU_BTN)
+        page.keyboard.press("Enter")
+        page.wait_for_timeout(350)
+        d = page.evaluate(JS_DRAWER_STATE)
+        if not (d["expanded"] == "true" and d["sideShown"] and d["controls"] and d["controls"] == d["sideId"] and d["active"] == "side"):
+            fail("Enter on the menu button opens the drawer, moves focus into it and links aria-controls to it", got=d)
+        if not d["mainInert"]:
+            fail("the page behind the open drawer is inert", got=d["inert"])
+
+        # focus trap: forward and backward, more presses than there are controls
+        n = page.evaluate(JS_SIDE_FOCUSABLE)
+        outside, seen = [], []
+        for _ in range(n + 3):
+            page.keyboard.press("Tab")
+            f = page.evaluate(JS_FOCUS_NOW)
+            seen.append(f["hint"])
+            if not f["inSide"]:
+                outside.append(f["hint"] if "hint" in f else f["kind"])
+        if outside or len(set(seen)) < n:
+            fail("Tab cycles through every drawer control and never leaves it", outside=outside, distinct=len(set(seen)), controls=n)
+        page.evaluate("() => document.querySelector('aside.sidebar').querySelector('button').focus()")
+        back = []
+        for _ in range(n + 3):
+            page.keyboard.press("Shift+Tab")
+            f = page.evaluate(JS_FOCUS_NOW)
+            back.append(f["inSide"])
+        if not all(back):
+            fail("Shift+Tab stays inside the drawer", got=back)
+
+        # Esc closes and gives the focus back
+        page.keyboard.press("Escape")
+        page.wait_for_timeout(350)
+        d = page.evaluate(JS_DRAWER_STATE)
+        if not (d["expanded"] == "false" and not d["sideShown"] and d["active"] == "menu" and not d["inert"]):
+            fail("Esc closes the drawer, returns focus to the menu button and clears inert", got=d)
+
+        def tap(selector, step):
+            try:
+                page.click(selector, timeout=1500)
+                return True
+            except PlaywrightTimeout:
+                fail(step, problem=f"{selector} cannot be clicked")
+                return False
+
+        # the backdrop closes it too
+        tap(MENU_BTN, "the menu button can be clicked")
+        page.wait_for_timeout(350)
+        page.mouse.click(375, 600)
+        page.wait_for_timeout(350)
+        d = page.evaluate(JS_DRAWER_STATE)
+        if not (d["expanded"] == "false" and not d["sideShown"] and d["active"] == "menu" and not d["inert"]):
+            fail("a click on the backdrop closes the drawer and returns focus to the menu button", got=d)
+
+        # choosing a view closes it
+        tap(MENU_BTN, "the menu button can be clicked after the backdrop closed the drawer")
+        page.wait_for_timeout(350)
+        tap('aside.sidebar [data-view="library"]', "a drawer item can be clicked")
+        page.wait_for_timeout(350)
+        d = page.evaluate(JS_DRAWER_STATE)
+        if not (d["expanded"] == "false" and not d["sideShown"] and not d["inert"]):
+            fail("choosing a view closes the drawer", got=d)
+
+        # growing the window past 760 px with the drawer open leaves a normal sidebar and nothing inert
+        tap(MENU_BTN, "the menu button can be clicked after a view was chosen")
+        page.wait_for_timeout(350)
+        page.set_viewport_size({"width": 1000, "height": 800})
+        page.wait_for_timeout(350)
+        d = page.evaluate(JS_DRAWER_STATE)
+        if not (d["sideShown"] and not d["btnShown"] and not d["inert"] and d["expanded"] == "false"):
+            fail("at 1000 px the sidebar is the normal sidebar, the menu button is hidden and nothing is inert", got=d)
+        page.set_viewport_size({"width": 390, "height": 844})
+        page.wait_for_timeout(350)
+        d = page.evaluate(JS_DRAWER_STATE)
+        if d["sideShown"] or d["expanded"] != "false":
+            fail("back at 390 px the drawer starts closed", got=d)
+        ctx.close()
+        browser.close()
+    return not failures, {"failures": failures}
+
+
+# --- touch targets: every control of every walked state is at least 44 px at 390 px ---------------------------------------------------
+JS_TOUCH = r"""() => {
+  const { shown, hint, root } = window.__e2e;
+  const SEL = 'button, a[href], input, select, summary, [role=button], .seg button';
+  const TEXTY = new Set(['text', 'url', 'search', 'email', 'number', 'password', 'tel', '']);
+  const out = [];
+  for (const e of root().querySelectorAll(SEL)) {
+    if (!shown(e) || e.type === 'hidden' || e.closest('.sr-only')) continue;
+    if (e.matches('a') && getComputedStyle(e).display === 'inline') continue;   // a link inside a sentence
+    if (e.closest('.clip-card h3, .clip-title')) continue;                       // clip titles wrap and clamp
+    const box = (e.type === 'checkbox' || e.type === 'radio') && e.closest('label') ? e.closest('label') : e;   // the label is the target of a tick box
+    const r = box.getBoundingClientRect();
+    if (!r.width || !r.height) continue;
+    const parentW = (e.parentElement || document.body).clientWidth;
+    const textual = e.matches('select') || (e.matches('input') && TEXTY.has(e.type));
+    const wide = r.width >= 43.5 || textual || r.width >= 0.9 * parentW;
+    if (r.height < 43.5 || !wide) out.push({ el: hint(e), text: (e.getAttribute('aria-label') || e.value || e.textContent || '').trim().replace(/\s+/g, ' ').slice(0, 30), w: Math.round(r.width), h: Math.round(r.height) });
+  }
+  return out;
+}"""
+
+
+def check_touch_targets(args):
+    def one(page, state, theme, width):
+        return tag(state, theme, width, small=page.evaluate(JS_TOUCH))
+
+    res = run(args, one, args.themes or ("dark",), widths=(390,))
+    bad = [r for r in res if r["small"]]
+    if args.save:
+        with open(args.save, "w") as f:
+            json.dump(bad, f, ensure_ascii=False, indent=1)
+    summary = {}
+    for r in bad:
+        for x in r["small"]:
+            summary[x["el"]] = summary.get(x["el"], 0) + 1
+    return not bad, {"checked": len(res), "states_with_small": len(bad), "small_targets": sum(len(r["small"]) for r in bad),
+                     "by_element": dict(sorted(summary.items(), key=lambda kv: -kv[1])), "under_44": bad[:12]}
+
+
+# --- labels wrap at 390 px: nothing is cut with an ellipsis; a clip title alone is clamped to two lines ------------------------------------
+JS_ELLIPSIS = r"""() => {
+  const { shown, hint, root } = window.__e2e, out = [];
+  for (const e of root().querySelectorAll('*')) {
+    if (!shown(e) || !e.childNodes.length) continue;
+    const cs = getComputedStyle(e), clamp = cs.webkitLineClamp !== 'none' && !e.matches('.clip-card h3, .clip-title');
+    const spill = e.matches('button, summary, label, .pill, .tab') && !e.matches('.ed-clip') && e.scrollWidth > e.clientWidth + 1;   // a word wider than its control; a clip row holds a clip title
+    if ((cs.textOverflow === 'ellipsis' && e.scrollWidth > e.clientWidth) || clamp || spill) out.push({ el: hint(e), text: (e.textContent || '').trim().replace(/\s+/g, ' ').slice(0, 40), clamp, spill });
+  }
+  return out;
+}"""
+
+
+def check_labels_wrap(args):
+    res = run(args, lambda pg, s, t, w: tag(s, t, w, cut=pg.evaluate(JS_ELLIPSIS)), args.themes or ("dark",), widths=(390,))
+    bad = [r for r in res if r["cut"]]
+    return not bad, {"checked": len(res), "states_with_cut_labels": len(bad), "cut": bad[:12]}
+
+
+# --- Create clips at 390 px reads in the order a person works: input mode, state and action, preview, settings ---------------------------------
+def check_create_order(args):
+    failures = []
+    with sync_playwright() as p:
+        browser = p.chromium.launch(executable_path=args.chromium or chromium_path(), headless=True)
+        ctx, page = editor_page(browser, args, width=390)
+        for mode, action in (("live", "#live-panel"), ("video", "#video-input")):
+            page.click(f'{INPUT_SEG} [data-mode="{mode}"]')
+            page.wait_for_timeout(250)
+            top = page.evaluate("""([a]) => { const t = s => document.querySelector(s).getBoundingClientRect().top + scrollY;
+              return { mode: t('#input-seg'), action: t(a), settings: t('#adv') }; }""", [action])
+            if not top["mode"] < top["action"] < top["settings"]:
+                failures.append({"step": f"{mode}: input mode, then state and action, then settings", "tops": top})
+        page.click(ADV_TOGGLE)
+        page.wait_for_timeout(250)
+        page.locator(ADV_TAB_SELECTOR).nth(1).click()  # Frame: the preview and the crop surface it previews
+        page.wait_for_timeout(300)
+        tops = page.evaluate("""() => { const t = s => document.querySelector(s).getBoundingClientRect().top + scrollY;
+          return { action: t('#video-input'), preview: t('.preview-side'), source: t('.source-side'), settings: t('#adv .adv-head') }; }""")
+        if not tops["preview"] < tops["source"]:
+            failures.append({"step": "the preview comes before the frame editor", "tops": tops})
+        cols = []
+        for tab in (0, 2):  # Options holds the layout picker, Captions the style picker
+            page.locator(ADV_TAB_SELECTOR).nth(tab).click()
+            page.wait_for_timeout(300)
+            cols += page.evaluate("""() => [...document.querySelectorAll('#layouts, .caption-styles')].filter(e => e.checkVisibility()).map(e => getComputedStyle(e).gridTemplateColumns.split(' ').length)""")
+        if len(cols) != 2 or any(c != 1 for c in cols):
+            failures.append({"step": "pickers are one column", "columns": cols})
+        ctx.close()
+        browser.close()
+    return not failures, {"failures": failures}
+
+
 CHECKS = {"views": check_views, "overflow": check_overflow, "contrast": check_contrast,
           "inventory": check_inventory, "crawl": check_crawl, "primaries": check_primaries, "primaries-by-state": check_primaries_by_state,
           "live-panel": check_live_panel, "live-card": check_live_card, "sys-pill": check_sys_pill, "i18n": check_i18n,
-          "appearance": check_appearance, "errors": check_errors, "library": check_library}
+          "appearance": check_appearance, "errors": check_errors, "library": check_library,
+          "keyboard": check_keyboard, "touch-targets": check_touch_targets, "labels-wrap": check_labels_wrap, "create-order": check_create_order}
 
 
 def main():
@@ -1933,7 +2210,7 @@ def main():
     ap.add_argument("--chromium", help="Chromium binary (default: CHROMIUM_BIN or newest in the Playwright cache)")
     ap.add_argument("--themes", type=lambda s: s.split(","), help="comma list: dark,light")
     ap.add_argument("--out", default=os.path.join(tempfile.gettempdir(), "e2e-ui"), help="views: screenshot directory")
-    ap.add_argument("--save", help="inventory: also write the report to this file")
+    ap.add_argument("--save", help="inventory: also write the report to this file; touch-targets: write every small target to it")
     ap.add_argument("--selftest", action="store_true", help="contrast: seed a low-contrast element and require it be flagged")
     ap.add_argument("--strict", action="store_true", help="crawl: fail on untranslated strings even when no translator is loaded")
     ap.add_argument("--allow-unresolved", action="store_true", help="contrast: do not fail on text over unmeasurable backgrounds")

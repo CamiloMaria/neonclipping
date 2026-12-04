@@ -494,6 +494,8 @@
     'Details': 'Detalles',
     'Something went wrong.': 'Algo falló.',
     'Skip to content': 'Saltar al contenido',
+    'Menu': 'Menú',
+    'Vertical cut preview': 'Vista previa del corte vertical',
     'Appearance': 'Apariencia',
     '🎨 Appearance': '🎨 Apariencia',
     'Theme': 'Tema',
