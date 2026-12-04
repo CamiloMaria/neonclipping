@@ -2,6 +2,7 @@
 the live sessions and a log of deletions. Standard library, storage and the error log only; every call is serialised on one lock."""
 import contextlib
 import json
+import os
 import re
 import shutil
 import sqlite3
@@ -11,7 +12,7 @@ from pathlib import Path
 
 import storage
 
-VERSION = 1
+VERSION = 2
 UNDO_WINDOW = 600   # seconds a discarded clip can still be brought back
 REVIEWS = ('new', 'kept', 'discarded')
 DISCARD_GRACE = 600         # seconds a discarded clip is kept before the janitor deletes it
@@ -21,15 +22,31 @@ DISK_FLOOR = 8 * 1024**3
 JANITOR_EVERY = 600
 CLIP_EXPIRY = False   # age and disk-pressure expiry wait for the review inbox: before it, nothing can mark a clip kept
 SESSION_FOLDER = re.compile(r'live_[0-9a-f]{32}')
+ORIGINS = ('manual', 'timer', 'spike', 'keyword', 'whole', 'fallback')
+CATEGORIES = ('gracioso', 'interesante', 'morbo', 'acción', 'otro')
+KEY_LINE_MAX = 200
+JUDGE_ERROR_MAX = 80
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS clips(id TEXT PRIMARY KEY, session TEXT, creator TEXT, created_at REAL, status TEXT,
   review TEXT DEFAULT 'new', discarded_at REAL, category TEXT, superseded INTEGER DEFAULT 0,
-  recording TEXT, rec_start REAL, rec_end REAL, cut TEXT);
+  recording TEXT, rec_start REAL, rec_end REAL, cut TEXT,
+  origin TEXT, key_line TEXT, provisional INTEGER DEFAULT 0, judge_error TEXT);
 CREATE TABLE IF NOT EXISTS sessions(id TEXT PRIMARY KEY, folder TEXT, auto INTEGER, started_at REAL, ended_at REAL, removed_at REAL);
 CREATE TABLE IF NOT EXISTS deletions(at REAL, clip TEXT, path TEXT, reason TEXT);
 CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value TEXT);
+CREATE TABLE IF NOT EXISTS ai_usage(day TEXT PRIMARY KEY, calls INTEGER DEFAULT 0, attempts INTEGER DEFAULT 0,
+  tokens_in INTEGER DEFAULT 0, tokens_out INTEGER DEFAULT 0, unknown INTEGER DEFAULT 0, limited INTEGER DEFAULT 0);
 """
+
+UPGRADE_1_2 = (
+    'ALTER TABLE clips ADD COLUMN origin TEXT',
+    'ALTER TABLE clips ADD COLUMN key_line TEXT',
+    'ALTER TABLE clips ADD COLUMN provisional INTEGER DEFAULT 0',
+    'ALTER TABLE clips ADD COLUMN judge_error TEXT',
+    """CREATE TABLE IF NOT EXISTS ai_usage(day TEXT PRIMARY KEY, calls INTEGER DEFAULT 0, attempts INTEGER DEFAULT 0,
+  tokens_in INTEGER DEFAULT 0, tokens_out INTEGER DEFAULT 0, unknown INTEGER DEFAULT 0, limited INTEGER DEFAULT 0)""",
+)
 
 
 def open_store(data):
@@ -69,14 +86,44 @@ class Store:
         try:
             self._db.row_factory = sqlite3.Row
             self._db.execute('PRAGMA journal_mode=WAL')
-            with self._lock, self._db:
-                if self._db.execute('PRAGMA user_version').fetchone()[0] == 0:
-                    self._db.executescript(SCHEMA)
-                    self._db.execute(f'PRAGMA user_version={VERSION}')
-                elif self._db.execute('PRAGMA user_version').fetchone()[0] != VERSION:
+            with self._lock:
+                version = self._db.execute('PRAGMA user_version').fetchone()[0]
+                if version == 0:
+                    with self._db:
+                        self._db.executescript(SCHEMA)
+                        self._db.execute(f'PRAGMA user_version={VERSION}')
+                elif version == 1:
+                    self._upgrade(path)
+                elif version != VERSION:
                     raise RuntimeError('live.db was written by a different version')
         except BaseException:
             self._db.close()    # on Windows a handle left open keeps live.db from being deleted or replaced
+            raise
+
+    def _upgrade(self, path):
+        """Version 1 to 2 in one transaction (the driver opens none before DDL, so the BEGIN is explicit). The version-1 file
+        is copied to live.db.v1 first, once, through a temporary name so a half-written copy is never mistaken for a backup."""
+        keep = Path(str(path) + '.v1')
+        if not keep.exists():
+            part = Path(str(keep) + '.part')
+            copy = sqlite3.connect(part)
+            try:
+                self._db.backup(copy)
+            finally:
+                copy.close()
+            os.replace(part, keep)
+        self._db.execute('BEGIN IMMEDIATE')
+        try:
+            version = self._db.execute('PRAGMA user_version').fetchone()[0]     # another process may have upgraded meanwhile
+            if version == 1:
+                for statement in UPGRADE_1_2:
+                    self._db.execute(statement)
+                self._db.execute(f'PRAGMA user_version={VERSION}')
+            elif version != VERSION:
+                raise RuntimeError('live.db was written by a different version')
+            self._db.execute('COMMIT')
+        except BaseException:
+            self._db.execute('ROLLBACK')
             raise
 
     def close(self):
@@ -90,11 +137,44 @@ class Store:
     def _all(self, sql, args=()):
         return [dict(r) for r in self._db.execute(sql, args)]
 
-    def reserve_clip(self, clip_id, session, creator, recording, rec_start, rec_end, cut, now=None):
+    def reserve_clip(self, clip_id, session, creator, recording, rec_start, rec_end, cut, now=None, origin=None):
+        if origin is not None and origin not in ORIGINS:
+            raise ValueError(f'unknown clip origin: {origin!r}')
         with self._lock, self._db:
-            self._db.execute('INSERT INTO clips(id, session, creator, created_at, status, recording, rec_start, rec_end, cut) '
-                             "VALUES(?,?,?,?,'rendering',?,?,?,?)",
-                             (clip_id, session, creator, time.time() if now is None else now, recording, rec_start, rec_end, cut))
+            self._db.execute('INSERT INTO clips(id, session, creator, created_at, status, recording, rec_start, rec_end, cut, origin) '
+                             "VALUES(?,?,?,?,'rendering',?,?,?,?,?)",
+                             (clip_id, session, creator, time.time() if now is None else now, recording, rec_start, rec_end, cut, origin))
+
+    def set_clip_text(self, clip_id, category=None, key_line=None, provisional=None, judge_error=None):
+        """Update only the given fields; a category outside the fixed set becomes 'otro'."""
+        fields = {}
+        if category is not None:
+            fields['category'] = category if category in CATEGORIES else 'otro'
+        if key_line is not None:
+            fields['key_line'] = key_line[:KEY_LINE_MAX]
+        if provisional is not None:
+            fields['provisional'] = int(bool(provisional))
+        if judge_error is not None:
+            fields['judge_error'] = judge_error[:JUDGE_ERROR_MAX]
+        if not fields:
+            return
+        with self._lock, self._db:
+            self._db.execute('UPDATE clips SET ' + ', '.join(k + '=?' for k in fields) + ' WHERE id=?', (*fields.values(), clip_id))
+
+    def add_usage(self, day, attempts, tokens_in=None, tokens_out=None, limited=False):
+        """Count one logical AI call and its attempts on a day; tokens that are not both integers count as unknown."""
+        known = isinstance(tokens_in, int) and isinstance(tokens_out, int)
+        with self._lock, self._db:
+            self._db.execute('INSERT OR IGNORE INTO ai_usage(day) VALUES(?)', (day,))
+            self._db.execute('UPDATE ai_usage SET calls=calls+1, attempts=attempts+?, tokens_in=tokens_in+?, tokens_out=tokens_out+?, '
+                             'unknown=unknown+?, limited=MAX(limited, ?) WHERE day=?',
+                             (attempts, tokens_in if known else 0, tokens_out if known else 0, 0 if known else 1,
+                              1 if limited else 0, day))
+
+    def usage(self, day):
+        with self._lock:
+            return self._one('SELECT * FROM ai_usage WHERE day=?', (day,)) or dict(
+                day=day, calls=0, attempts=0, tokens_in=0, tokens_out=0, unknown=0, limited=0)
 
     def update_clip_end(self, clip_id, rec_end):
         with self._lock, self._db:
