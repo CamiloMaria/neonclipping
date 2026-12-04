@@ -13,12 +13,21 @@ def until(predicate,timeout=5):
     return predicate()
 
 class Gate(unittest.TestCase):
+    def spawn(self,gate,target):
+        """A daemon thread, and at cleanup the gate is opened and its waiters woken, so a gate bug fails the test instead of hanging the run."""
+        t=threading.Thread(target=target,daemon=True);t.start()
+        def free():
+            with gate.cond:
+                gate.holder=None;gate.waiting_clips=0;gate.cond.notify_all()
+            t.join(2)
+        self.addCleanup(free)
+        return t
     def test_chunk_does_not_enter_while_a_clip_waits(self):
         gate=captions.WhisperGate();gate.waiting_clips=1
         entered=threading.Event()
         def chunk():
             with gate.chunk():entered.set()
-        t=threading.Thread(target=chunk);t.start()
+        t=self.spawn(gate,chunk)
         self.assertFalse(entered.wait(0.3))
         with gate.cond:
             gate.waiting_clips=0;gate.cond.notify_all()
@@ -33,14 +42,15 @@ class Gate(unittest.TestCase):
                 with gate.chunk():order.append('chunk2')
             def clip():
                 with gate.clip():order.append('clip')
-            threads=[threading.Thread(target=first)];threads[0].start()
+            threads=[self.spawn(gate,first)]
             self.assertTrue(inside.wait(2))
-            threads.append(threading.Thread(target=second));threads[1].start()
+            threads.append(self.spawn(gate,second))
             self.assertTrue(until(lambda:gate.blocked==1),f'run {run}: chunk2 never blocked')
-            threads.append(threading.Thread(target=clip));threads[2].start()
+            threads.append(self.spawn(gate,clip))
             self.assertTrue(until(lambda:gate.blocked==2),f'run {run}: clip never blocked')
             release.set()
             for t in threads:t.join(5)
+            self.assertFalse([t for t in threads if t.is_alive()],f'run {run}: a thread is stuck in the gate')
             self.assertEqual(order,['chunk1','clip','chunk2'],f'run {run}')
     def test_holder_label_shows_a_video_transcription(self):
         gate=captions.WhisperGate()

@@ -118,12 +118,14 @@ class LiveRender(Wired):
         out = Path(cmd[-1])
         self.cut_name = out.stem
         self.seen['cut'] = [(r['cut'], r['session']) for r in self.rendering()]
+        self.seen['cut_in_use'] = self.store.in_use(self.sess.rec)
         (self.data / (out.stem + '-0.00-20.00-es-x-v3.words.json')).write_text('{}')
         out.write_bytes(b'0' * 20000)
         return Mock(returncode=0, stderr='')
 
     def fake_export(self, body, job=None):
         self.seen['export'] = [r['id'] for r in self.rendering()]
+        self.seen['export_in_use'] = self.store.in_use(self.sess.rec)
         (self.data / (job + '.mp4')).write_bytes(b'clip')
         self.A.state[job] = {'status': 'done'}
         return {'job': job}
@@ -133,6 +135,9 @@ class LiveRender(Wired):
         clip = out['file']
         self.assertEqual(self.seen['cut'], [(self.cut_name, SESSION)])
         self.assertEqual(self.seen['export'], [clip])
+        self.assertTrue(self.seen['cut_in_use'])        # the janitor must leave the recording alone while it is read
+        self.assertTrue(self.seen['export_in_use'])
+        self.assertFalse(self.store.in_use(self.sess.rec))
         row = self.store.clip(clip)
         self.assertEqual((row['status'], row['session'], row['recording'], row['rec_start'], row['rec_end'], row['cut']),
                          ('done', SESSION, 'live_' + SESSION + '/recording.ts', 0, 20.0, self.cut_name))
