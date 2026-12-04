@@ -66,14 +66,18 @@ class Store:
         self._lock = threading.Lock()
         self._in_use = {}
         self._db = sqlite3.connect(path, timeout=10, check_same_thread=False)
-        self._db.row_factory = sqlite3.Row
-        self._db.execute('PRAGMA journal_mode=WAL')
-        with self._lock, self._db:
-            if self._db.execute('PRAGMA user_version').fetchone()[0] == 0:
-                self._db.executescript(SCHEMA)
-                self._db.execute(f'PRAGMA user_version={VERSION}')
-            elif self._db.execute('PRAGMA user_version').fetchone()[0] != VERSION:
-                raise RuntimeError('live.db was written by a different version')
+        try:
+            self._db.row_factory = sqlite3.Row
+            self._db.execute('PRAGMA journal_mode=WAL')
+            with self._lock, self._db:
+                if self._db.execute('PRAGMA user_version').fetchone()[0] == 0:
+                    self._db.executescript(SCHEMA)
+                    self._db.execute(f'PRAGMA user_version={VERSION}')
+                elif self._db.execute('PRAGMA user_version').fetchone()[0] != VERSION:
+                    raise RuntimeError('live.db was written by a different version')
+        except BaseException:
+            self._db.close()    # on Windows a handle left open keeps live.db from being deleted or replaced
+            raise
 
     def close(self):
         with self._lock:

@@ -153,5 +153,37 @@ class LiveStore(unittest.TestCase):
         self.assertEqual(self.store.deletions()[0]['path'], 'z.mp4')
 
 
+class OpenFailure(unittest.TestCase):
+    """A live.db that cannot be used must not stay open: on Windows an open handle keeps the file from being deleted or replaced."""
+
+    def opened(self, data):
+        seen = []
+        real = live_store.sqlite3.connect
+        def connect(*a, **k):
+            seen.append(real(*a, **k))
+            return seen[-1]
+        with patch.object(live_store.sqlite3, 'connect', connect):
+            with self.assertRaises(Exception):
+                live_store.open_store(data)
+        self.assertEqual(len(seen), 1)
+        return seen[0]
+
+    def assert_closed(self, db):
+        with self.assertRaises(live_store.sqlite3.ProgrammingError):
+            db.execute('SELECT 1')
+
+    def test_a_garbage_file_is_closed_after_the_failure(self):
+        with tempfile.TemporaryDirectory() as folder:
+            (Path(folder) / 'live.db').write_bytes(bytes(range(256)) * 16)
+            self.assert_closed(self.opened(folder))
+
+    def test_a_database_from_another_version_is_closed_after_the_failure(self):
+        with tempfile.TemporaryDirectory() as folder:
+            db = live_store.sqlite3.connect(Path(folder) / 'live.db')
+            db.execute('PRAGMA user_version=%d' % (live_store.VERSION + 1))
+            db.close()
+            self.assert_closed(self.opened(folder))
+
+
 if __name__ == '__main__':
     unittest.main()
