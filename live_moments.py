@@ -3,6 +3,7 @@
 Everything here is pure or holds only its own lock; the runtime that drives it lives elsewhere.
 """
 import itertools
+import math
 import re
 import statistics
 import threading
@@ -46,6 +47,7 @@ def snap_clip(words, start, end, language, lo=MIN_LEN, hi=MAX_LEN):
     e = thought.snap_end(words, s, end, lo, hi, limit=end + EDGE_TAIL, language=language)
     if e - s < lo:
         e = s + lo
+    e = min(e, s + hi + 0.3)
     if not any(w['end'] > s and w['start'] < e for w in words):
         return None
     return s, e
@@ -68,7 +70,11 @@ def loud_marks(levels):
 
 
 def chat_heat(buckets, seconds):
-    """Per-second (CHAT) heat from 10 s message-count buckets [(t, count)], relative to the 30 buckets before each one."""
+    """Per-second (CHAT) heat from 10 s message-count buckets [(t, count)], relative to the 30 buckets before each one.
+
+    t is the bucket start in session seconds; the buckets are a gap-free sequence, because the 30-bucket window counts list positions.
+    """
+    seconds = int(math.ceil(seconds))
     heat = [0.0] * seconds
     counts = [c for _, c in buckets]
     for n, (t, count) in enumerate(buckets):
@@ -197,7 +203,7 @@ class Board:
             self._entries = [e for e in self._entries if now - e['end_wall'] <= BOARD_KEEP]
             stored = {'state': 'queued', 'clip_id': None, 'review': 'new', 'victims': [], **entry, 'token': f'm{next(self._ids)}'}
             self._entries.append(stored)
-            return stored
+            return dict(stored)
 
     def overlapping(self, start_wall, end_wall):
         with self._lock:
@@ -218,7 +224,7 @@ def _normal(text):
 
 def keyword_pattern(keywords):
     # Single words only; multi-word keywords are not matched yet.
-    words = [_normal(k) for k in keywords if _normal(k).strip()]
+    words = [w for w in (_normal(k).strip() for k in keywords) if w]
     if not words:
         return None
     return re.compile(r'\b(?:' + '|'.join(re.escape(w) for w in words) + r')\b')

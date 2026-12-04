@@ -55,6 +55,10 @@ class SnapTests(unittest.TestCase):
         self.assertIsNone(live_moments.snap_clip(None, 0.0, 30.0, 'es'))
         self.assertIsNone(live_moments.snap_clip([], 0.0, 30.0, 'es'))
         self.assertIsNone(live_moments.snap_clip(sentences(4), 500.0, 530.0, 'es'))
+        # The word end 90.126 plus the 0.3 tail rounds up to 90.43, which would be 90.304 s after the start.
+        rounding = [{'start': 0.126, 'end': 0.5, 'text': 'Hola'}, {'start': 89.0, 'end': 0.126 + 90, 'text': 'adiós.'}]
+        s, e = live_moments.snap_clip(rounding, 0.126, 200.0, 'es')
+        self.assertLessEqual(e - s, live_moments.MAX_LEN + 0.3 + 1e-9)
 
     def test_edge_waits_for_the_next_chunk(self):
         self.assertFalse(live_moments.edge_ready(100, 108.9))
@@ -71,6 +75,7 @@ class MarkTests(unittest.TestCase):
         self.assertLess(max(heat[:400]), 0.6)
         self.assertTrue(all(h >= 0.6 for h in heat[400:410]))
         self.assertEqual(live_moments.chat_heat([(0, 99)], 10), [0.0] * 10)
+        self.assertEqual(len(live_moments.chat_heat(buckets, 120.5)), 121)
 
         flat = live_moments.loud_marks([0.7] * 300)
         self.assertEqual(flat, [0.0] * 300)
@@ -90,6 +95,8 @@ class BoardTests(unittest.TestCase):
         board.add({'start_wall': 99010.0, 'end_wall': 99050.0, 'origin': 'whole', 'session': 'b', 'state': 'dropped'})
         late = board.add({'start_wall': 99055.0, 'end_wall': 99100.0, 'origin': 'keyword', 'session': 'b', 'state': 'queued'})
         self.assertEqual((first['clip_id'], first['review'], first['victims']), (None, 'new', []))
+        first['review'] = 'kept'
+        self.assertEqual(board.overlapping(99000.0, 99001.0)[0]['review'], 'new')
         self.assertEqual(len({e['token'] for e in (first, late)}), 2)
         hits = board.overlapping(99020.0, 99080.0)
         self.assertEqual([h['token'] for h in hits], [first['token'], late['token']])
@@ -142,6 +149,25 @@ class CapTests(unittest.TestCase):
         launch, _ = cap.ready('a')
         self.assertEqual([i['token'] for i in launch], ['late'])
 
+    def test_cap_reserves_the_hourly_slot_when_it_launches(self):
+        cap = live_moments.Cap(clock=Clock())
+        for n in range(39):
+            cap.push({'origin': 'timer', 'session': 'a', 'token': f't{n}'})
+        self.assertEqual(len(drain(cap, 'a')), 39)
+        cap.push({'origin': 'timer', 'session': 'a', 'token': 'x1'})
+        cap.push({'origin': 'timer', 'session': 'a', 'token': 'x2'})
+        launch, _ = cap.ready('a')
+        self.assertEqual([i['token'] for i in launch], ['x1'])
+        self.assertEqual((cap.last_hour, cap.queued, cap.running), (40, 1, 1))
+
+    def test_cap_expires_only_the_session_that_asks(self):
+        clock = Clock()
+        cap = live_moments.Cap(clock=clock)
+        cap.push({'origin': 'timer', 'session': 'a', 'token': 'a1'})
+        clock.now = live_moments.CAP_WAIT + 1
+        self.assertEqual(cap.ready('b'), ([], []))
+        self.assertEqual((cap.queued, cap.dropped), (1, 0))
+
     def test_cap_priority_and_in_flight_bound(self):
         clock = Clock()
         cap = live_moments.Cap(clock=clock)
@@ -188,6 +214,9 @@ class DetectorTests(unittest.TestCase):
         hits = live_moments.keyword_hits(words, pattern)
         self.assertEqual(hits, [(1.0, 'nominacion'), (2.0, 'nominacion'), (3.0, 'gala')])
         self.assertIsNone(live_moments.keyword_pattern([]))
+        self.assertIsNone(live_moments.keyword_pattern(['  ']))
+        spaced = live_moments.keyword_pattern([' gala '])
+        self.assertEqual(live_moments.keyword_hits(words, spaced), [(3.0, 'gala')])
         self.assertEqual(live_moments.keyword_hits(words, None), [])
 
     def test_spike_rule_is_quiet_on_steady_alofoke_chat(self):
