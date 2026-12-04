@@ -65,8 +65,8 @@ class Sending(Base):
         self.assertTrue(re.fullmatch(r'[A-Za-z0-9_-]{22}', topic))
         self.assertTrue(self.alerts(post).topic() == topic)
         self.assertTrue(a.topic(create=True) == topic)
-        self.assertTrue(a.raise_('chat', 'Caído https://example.com/live/abc?x=1 en /home/camilo/clips',
-                                 'Ver /home/camilo/clips/a.ts y https://youtube.com/watch?v=zzz'))
+        self.assertTrue(a.raise_('chat', 'Caído https://example.com/live/abc?x=1 en /home/priya/clips',
+                                 'Ver /home/priya/clips/a.ts y https://youtube.com/watch?v=zzz'))
         a.thread.join(5)
         url, body, timeout = post.call_args.args
         sent = json.loads(body)
@@ -78,7 +78,7 @@ class Sending(Base):
         # links and user names are redacted, in the title and in the message, before anything leaves the PC
         self.assertEqual(sent['title'], 'Caído <link:example.com> en /home/<user>/clips')
         self.assertEqual(sent['message'], 'Ver /home/<user>/clips/a.ts y <link:youtube.com>')
-        self.assertFalse(any(raw in body.decode() for raw in ('https://', 'camilo', 'zzz')))
+        self.assertFalse(any(raw in body.decode() for raw in ('https://', 'priya', 'zzz')))
         self.two_callers_create_one_topic()
 
     def two_callers_create_one_topic(self):
