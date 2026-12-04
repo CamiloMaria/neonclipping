@@ -369,8 +369,9 @@ class Moments:
             if tr is not None:
                 tr.join(max(0.0, end - self.clock()))
             self._final = True
-            if self.settings.get('wholepass') and self.sess.t0:      # a stream that never started has nothing to read
-                self._pass(max(0.0, end - self.clock()))
+            left = end - self.clock()
+            if self.settings.get('wholepass') and self.sess.t0 and left > 0:      # a stream that never started has nothing to read
+                self._pass(left)
             while self.clock() < end:
                 self._tick()
                 with self._lock:

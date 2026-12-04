@@ -463,6 +463,12 @@ class MomentsTests(unittest.TestCase):
         r.m.drain(timeout=60.0)
         self.assertEqual((asked, r.state['producer'], r.state['fallback']), ([], 'whole', False))
 
+        # no time left for the last pass: it would call the model for proposals the drain then discards
+        asked = []
+        r = self.rig(wholepass=True, model=lambda: asked.append(1) or 'cloud:x', moments_clock=StepClock(100.0))
+        r.m.drain(timeout=50.0)
+        self.assertEqual(asked, [])
+
         # renders that never end hold the drain until its timeout, then nothing stays in the cap and the thread is gone
         r = self.rig(moments_clock=StepClock(100.0))
         r.m.start()
