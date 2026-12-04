@@ -271,6 +271,16 @@ class Upgrade(unittest.TestCase):
         self.addCleanup(store.close)
         self.assertEqual(store._db.execute('PRAGMA user_version').fetchone()[0], 2)
 
+    def test_a_version_two_file_set_back_to_version_one_upgrades_again(self):
+        live_store.open_store(self.data).close()
+        db = sqlite3.connect(self.data / 'live.db')
+        db.execute('PRAGMA user_version=1')
+        db.close()
+        store = live_store.open_store(self.data)
+        self.addCleanup(store.close)
+        self.assertEqual(store._db.execute('PRAGMA user_version').fetchone()[0], 2)
+        self.assertEqual(store.clip(CLIP)['id'], CLIP)
+
     def test_failed_upgrade_leaves_version_one_intact(self):
         broken = live_store.UPGRADE_1_2[:2] + ('ALTER TABLE no_such_table ADD COLUMN x TEXT',) + live_store.UPGRADE_1_2[3:]
         with patch.object(live_store, 'UPGRADE_1_2', broken):

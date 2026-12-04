@@ -48,6 +48,7 @@ UPGRADE_1_2 = (
     """CREATE TABLE IF NOT EXISTS ai_usage(day TEXT PRIMARY KEY, calls INTEGER DEFAULT 0, attempts INTEGER DEFAULT 0,
   tokens_in INTEGER DEFAULT 0, tokens_out INTEGER DEFAULT 0, unknown INTEGER DEFAULT 0, limited INTEGER DEFAULT 0)""",
 )
+ADD_COLUMN = re.compile(r'ALTER TABLE clips ADD COLUMN (\w+)')
 
 
 def open_store(data):
@@ -126,8 +127,12 @@ class Store:
         try:
             version = self._db.execute('PRAGMA user_version').fetchone()[0]     # another process may have upgraded meanwhile
             if version == 1:
+                # a rollback to version 1 keeps the columns, so each one is added only when it is missing
+                have = {r[1] for r in self._db.execute('PRAGMA table_info(clips)')}
                 for statement in UPGRADE_1_2:
-                    self._db.execute(statement)
+                    added = ADD_COLUMN.match(statement)
+                    if not (added and added[1] in have):
+                        self._db.execute(statement)
                 self._db.execute(f'PRAGMA user_version={VERSION}')
             elif version != VERSION:
                 raise RuntimeError('live.db was written by a different version')
