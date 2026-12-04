@@ -142,13 +142,21 @@ def _spec(language,model):
     spec=model or os.environ.get('FACECAM_ASR_MODEL','') or (_best_hindi() if language in ('hi','hinglish') else '')
     return spec or _turbo_spec()
 
+WARM_LOCK=threading.Lock()
+
+def warm(spec,data=None):
+    """Load the speech model into MODELS when it is not there yet (it may download), so a caller can do that before it
+    takes the gate or starts a timer."""
+    with WARM_LOCK:
+        if spec not in MODELS:
+            from faster_whisper import WhisperModel
+            MODELS[spec]=_load(WhisperModel,spec,data)
+
 def run_whisper(audio_wav,language=None,model=None,data=None,duration=None,report=lambda message:None):
     """Speech-to-words for a prepared 16 kHz WAV, no cache. The caller holds the gate."""
-    from faster_whisper import WhisperModel
     spec=_spec(language,model)
-    MODEL=MODELS.get(spec)
-    if MODEL is None:
-        MODEL=MODELS[spec]=_load(WhisperModel,spec,data)
+    warm(spec,data)
+    MODEL=MODELS[spec]
     audio=_load_audio(audio_wav)
     if duration is None:duration=len(audio)/16000
     report('Transcribing selected clip locally')

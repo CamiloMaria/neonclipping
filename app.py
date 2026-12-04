@@ -902,8 +902,10 @@ def speed_run(src,model):
  import live_transcript
  try:
   res=live_transcript.speed_test(src,DATA,None if model=='default' else model,store=live_store_handle())
+  void=live_busy()      # a session that started meanwhile shared the machine: the numbers are kept but prove nothing
+  if void:res=dict(res,void=True)
   live_call('set_setting','speed_test:'+model,json.dumps(res))
-  if not res['ok'] and (live_call('get_setting','live_model') or 'default')==model:live_call('set_setting','live_transcript','off')    # rolling transcription would fall behind on this PC
+  if not res['ok'] and not void and (live_call('get_setting','live_model') or 'default')==model:live_call('set_setting','live_transcript','off')    # rolling transcription would fall behind on this PC
   SPEED['last']=res
  except Exception as e:
   SPEED['error']=f'The speed test failed ({type(e).__name__}).';report.log_error('speed test',str(e))     # the type only: the message can carry paths
@@ -911,13 +913,13 @@ def speed_run(src,model):
 
 @app.post('/live/speed-test')
 def live_speed_start(b:dict=None):
- model=(b or {}).get('model') or 'default'
+ model=(b or {}).get('model','default')
  if model not in SPEED_MODELS:raise HTTPException(400,'Unknown model.')
  if live_busy():raise HTTPException(409,'A live session is running. Try again when it ends.')
+ src=speed_source()      # ffprobe runs before the lock, so a slow one cannot block the next request
+ if not src:raise HTTPException(400,'Record a live session of at least 2 minutes first.')
  with SPEED_LOCK:
   if SPEED['running']:raise HTTPException(409,'A speed test is already running.')
-  src=speed_source()
-  if not src:raise HTTPException(400,'Record a live session of at least 2 minutes first.')
   SPEED.update(running=True,error=None)
  threading.Thread(target=speed_run,args=(src,model),daemon=True).start();return {'started':True}
 

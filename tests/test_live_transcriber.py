@@ -1,4 +1,5 @@
 """The rolling transcriber: chunks of the growing recording become a daily transcript, clips can reuse its words, and it pauses when the PC falls behind."""
+import contextlib
 import json
 import os
 import sys
@@ -11,6 +12,7 @@ from unittest.mock import Mock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
+import captions
 import live_session
 import live_store
 import live_transcript
@@ -166,7 +168,7 @@ class TranscriberTests(unittest.TestCase):
         sess = FakeSession(t=40.0)
         tr = live_transcript.Transcriber(sess, self.data, 'es', extract=rig.extract)
         self.addCleanup(lambda: (sess.stop_ev.set(), tr.join(5)))
-        with patch('captions.run_whisper', spy), patch('captions._spec', spec):
+        with patch('captions.run_whisper', spy), patch('captions._spec', spec), patch('captions.warm', Mock()):
             tr.start()
             self.assertTrue(until(lambda: tr.covered_until >= 30))
             sess.stop_ev.set()
@@ -174,6 +176,30 @@ class TranscriberTests(unittest.TestCase):
         self.assertEqual(spy.call_args.args[3], self.data)
         self.assertEqual(spy.call_args.args[2], 'resolved-model')
         spec.assert_called_once_with('es', None)
+
+    def test_model_is_loaded_before_the_first_chunk_takes_the_gate(self):
+        order = []
+        spy = Mock(return_value={'words': [], 'language': 'es'})
+        orig = captions.GATE.chunk
+
+        @contextlib.contextmanager
+        def chunk():
+            order.append('chunk')
+            with orig():
+                yield
+
+        def warm(spec, data):
+            order.append(('warm', spec, data, captions.GATE.holder))
+        sess = FakeSession(t=40.0)
+        tr = live_transcript.Transcriber(sess, self.data, 'es', extract=Rig().extract)
+        self.addCleanup(lambda: (sess.stop_ev.set(), tr.join(5)))
+        with patch('captions.run_whisper', spy), patch('captions._spec', Mock(return_value='resolved-model')), patch('captions.warm', warm), patch.object(captions.GATE, 'chunk', chunk):
+            tr.start()
+            self.assertTrue(until(lambda: tr.covered_until >= 30))
+            sess.stop_ev.set()
+            tr.join(5)
+        self.assertEqual(order[:2], [('warm', 'resolved-model', self.data, None), 'chunk'])
+        self.assertEqual([o for o in order if o != 'chunk'], [('warm', 'resolved-model', self.data, None)])      # loaded once, not per chunk
 
     def test_status_carries_no_path(self):
         rig, sess, tr = self.build(sess=FakeSession(t=40.0), model='/home/x/models/foo')

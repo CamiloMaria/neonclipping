@@ -65,7 +65,8 @@ def speed_test(source, data, model=None, language='es', seconds=120, render=None
     transcription would keep up. whisper(wav, language, model, data) and render() are replaceable for tests."""
     spec = model
     if whisper is None:
-        spec = captions._spec(language, model)      # may check the network or download: never while holding the gate
+        spec = captions._spec(language, model)
+        captions.warm(spec, data)      # both may check the network or download: neither inside the gate nor inside the timer
         whisper = captions.run_whisper
     with (store.using(source) if store else contextlib.nullcontext()), tempfile.TemporaryDirectory(prefix='speed-test-') as folder:
         wav = Path(folder) / 'audio.wav'
@@ -252,8 +253,10 @@ class Transcriber:
                     return
                 until, extra = min(self.covered_until + self.chunk, end), extra + 1
             if self.default_whisper and self.spec is None:
-                try:      # outside the gate: resolving the model can check the network or download it
-                    self.spec = captions._spec(self.language, self.model)
+                try:      # outside the gate: resolving and loading the model can check the network or download it
+                    spec = captions._spec(self.language, self.model)
+                    captions.warm(spec, self.data)
+                    self.spec = spec
                 except Exception:      # noqa: BLE001
                     self.errors += 1
                     if end is not None:

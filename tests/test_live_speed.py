@@ -99,7 +99,7 @@ class SpeedRun(unittest.TestCase):
 
         render = Mock(side_effect=self.render_stub)
         transcribe = Mock(side_effect=AssertionError('the cache path must not be used'))
-        with patch.object(captions, 'run_whisper', spy), patch.object(captions, '_spec', spec), patch.object(captions, 'transcribe', transcribe):
+        with patch.object(captions, 'run_whisper', spy), patch.object(captions, '_spec', spec), patch.object(captions, 'warm', Mock()), patch.object(captions, 'transcribe', transcribe):
             res = live_transcript.speed_test(self.source, self.data, model='tiny', render=render, store=self.store)
         self.assertEqual(seen['holder'], 'speed test')
         self.assertTrue(seen['in_use'])
@@ -109,6 +109,37 @@ class SpeedRun(unittest.TestCase):
         self.assertEqual(res['model'], 'tiny')
         transcribe.assert_not_called()
         self.assertFalse(self.store.in_use(self.source))
+
+    def test_speed_test_loads_the_model_before_timing(self):
+        seen = {}
+
+        def warm(spec, data):
+            seen.update(holder=captions.GATE.holder, args=(spec, data))
+            time.sleep(0.3)      # a cold load, the way a first download would take long
+
+        def spy(wav, language=None, model=None, data=None, *rest, **kw):
+            seen['loaded_first'] = 'args' in seen
+            self.whisper_in.set()
+            self.render_in.wait(WAIT)
+            return {'words': []}
+
+        with patch.object(captions, 'run_whisper', spy), patch.object(captions, '_spec', Mock(return_value='resolved-spec')), patch.object(captions, 'warm', warm):
+            res = live_transcript.speed_test(self.source, self.data, model='tiny', render=Mock(side_effect=self.render_stub), store=self.store)
+        self.assertIsNone(seen['holder'])                       # not while holding the gate
+        self.assertEqual(seen['args'], ('resolved-spec', self.data))
+        self.assertTrue(seen['loaded_first'])
+        self.assertLess(res['wall_s'], 0.15)                    # the load is not part of the measured time
+
+
+class Warm(unittest.TestCase):
+    def test_warm_loads_a_model_once(self):
+        load = Mock(return_value='model')
+        with patch.dict(captions.MODELS, clear=True), patch.object(captions, '_load', load), patch.dict(sys.modules, {'faster_whisper': Mock()}):
+            captions.warm('tiny', Path('d'))
+            captions.warm('tiny', Path('d'))
+            self.assertEqual(captions.MODELS['tiny'], 'model')
+        load.assert_called_once()
+        self.assertEqual(load.call_args.args[1:], ('tiny', Path('d')))
 
 
 class Wired(unittest.TestCase):
@@ -216,11 +247,26 @@ class SpeedRoutes(Wired):
         self.recording('live_a')
         spy = Mock(return_value=result(True))
         with patch.object(self.A, '_dur', return_value=130.0), patch('live_transcript.speed_test', spy):
-            for model in ('Systran/faster-whisper-small', str(self.data / 'model'), '/etc/passwd', 5):
+            for model in ('Systran/faster-whisper-small', str(self.data / 'model'), '/etc/passwd', 5, '', 0, False, None, []):
                 r = self.pc.post('/live/speed-test', json={'model': model})
-                self.assertEqual(r.status_code, 400, model)
+                self.assertEqual(r.status_code, 400, repr(model))
                 self.assertEqual(r.json()['detail'], 'Unknown model.')
         spy.assert_not_called()
+
+    def test_a_session_started_meanwhile_voids_the_result(self):
+        self.recording('live_a')
+        busy = []
+
+        def late(*a, **kw):
+            busy.append(True)      # a session starts while the test runs
+            return result(False)
+
+        with patch.object(self.A, '_dur', return_value=130.0), patch.object(self.A, 'live_busy', side_effect=lambda: bool(busy)), patch('live_transcript.speed_test', Mock(side_effect=late)):
+            self.pc.post('/live/speed-test', json={})
+            done = self.wait_idle()
+        self.assertTrue(done['last']['void'])
+        self.assertTrue(json.loads(self.store.get_setting('speed_test:default'))['void'])
+        self.assertIsNone(self.store.get_setting('live_transcript'))      # kept, but it does not switch rolling transcription off
 
     def test_pc_reads_the_speed_test_status(self):
         r = self.pc.get('/live/speed-test')
@@ -236,7 +282,9 @@ class SpeedRoutes(Wired):
             return result(True)
 
         spy = Mock(side_effect=slow)
-        with patch.object(self.A, '_dur', side_effect=durations), patch('live_transcript.speed_test', spy):
+        locked, real_source = [], self.A.speed_source
+        probe = lambda *a: (locked.append(self.A.SPEED_LOCK.locked()), real_source(*a))[1]      # ffprobe must not run while the lock is held
+        with patch.object(self.A, '_dur', side_effect=durations), patch.object(self.A, 'speed_source', probe), patch('live_transcript.speed_test', spy):
             self.pc.post('/live/speed-test', json={})
             self.assertTrue(started.wait(WAIT))
             self.assertTrue(self.pc.get('/live/speed-test').json()['running'])
@@ -244,6 +292,7 @@ class SpeedRoutes(Wired):
             gate.set()
             done = self.wait_idle()
         self.assertEqual(spy.call_args.args[0], older)
+        self.assertEqual(locked, [False, False])
         self.assertEqual(spy.call_args.kwargs['store'], self.store)
         self.assertEqual(done['last'], result(True))
         self.assertIsNone(done['error'])
