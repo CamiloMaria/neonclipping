@@ -35,7 +35,7 @@ def _bare(text):
 
 def connectors(language=None):
     extra = CONNECTORS_BY_LANGUAGE.get('es') if str(language or '').lower().startswith('es') else None
-    return CONNECTORS | extra if extra else frozenset(CONNECTORS)
+    return frozenset(CONNECTORS | extra) if extra else frozenset(CONNECTORS)
 
 
 def sentence_ends(words, language=None):

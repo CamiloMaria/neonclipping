@@ -48,6 +48,8 @@ class SpanishSnap(unittest.TestCase):
     def test_spanish_clip_never_ends_on_a_connector(self):
         end = thought.snap_end(timed(SPANISH), 0, 3.4, 2, 30, language='es')
         self.assertEqual(end, 5.7)                                # aquí ends at 5.4, plus the 0.3 s tail; never the end of pero
+        ws = timed('ella@0-.4 dijo@.5-.9 algo@1-1.4 pero@1.5-1.9 nunca@2-2.4 vino@2.5-2.9 aca@3-3.4')   # no sentence end: the fallback skips pero
+        self.assertEqual(thought.snap_end(ws, 0, 1.9, 1, 2.5, language='es'), 1.45)
 
     def test_vod_snap_is_unchanged_without_a_language(self):
         # 3.7 measured once with the function as it stood at commit 37cd5c8, before it took a language
@@ -55,8 +57,11 @@ class SpanishSnap(unittest.TestCase):
         self.assertEqual(thought.snap_end(timed(SPANISH), 0, 3.4, 2, 30, language=None), 3.7)
 
     def test_snap_start_moves_back_to_the_setup_sentence(self):
-        ws = timed('set@8-9 up.@9.2-10 Then@10.6-11 it@11.1-11.5 went@12-12.5 on@13-13.4 and@13.5-13.8 on.@14-16')
+        ws = timed('one.@4-5 set@8-9 up.@9.2-10 Then@10.6-11 it@11.1-11.5 went@12-12.5 on@13-13.4 and@13.5-13.8 on.@14-16')
         self.assertEqual(thought.snap_start(ws, 13.2), 10.6)
+        ws = timed('up.@9.2-10 Then@10.6-11 dijo@11.1-11.5 pero@12-12.4 vete@13.1-13.5 ya@13.6-13.9 mas.@14-16')
+        self.assertEqual(thought.snap_start(ws, 13.2), 13.1)       # without a language, pero before a pause closes a sentence
+        self.assertEqual(thought.snap_start(ws, 13.2, language='es'), 10.6)
 
     def test_snap_start_keeps_start_without_a_sentence_end_in_range(self):
         ws = timed('uno@0-1 dos@1.1-2 tres@2.1-3 cuatro@20-21 cinco@21.1-22 seis@22.1-23')
