@@ -249,7 +249,7 @@ def reconcile(store, data, live_ids=(), now=None, report=None):
         caches = []
         if isinstance(cut, str) and storage.HEX.match(cut):
             files.append(data / (cut + '.mp4'))
-            caches = sorted(data.glob(cut + '-*.words.json'))
+            caches = sorted(data.glob(cut + '-*.words.json')) + sorted(data.glob(cut + '-*.wav'))      # words caches and the captions' temporary audio
         for f in files:
             _remove(store, data, clip_id, f, reason, report)
         for f in caches:

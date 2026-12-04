@@ -197,12 +197,20 @@ class LiveRender(Wired):
         (row,) = self.rendering()       # SystemExit passes the guard, so the row still says rendering
         leftover = self.data / (row['cut'] + '.mp4')
         cache = self.data / (row['cut'] + '-0.00-20.00-es-x-v3.words.json')
+        audio = self.data / (row['cut'] + '-0.00-20.00-es-x-v3.wav')      # the captions' temporary audio, left when the kill came during captions
+        other = self.data / ('9' * 32 + '-0.00-20.00-es-x-v3.wav')      # another clip's audio is not ours
         leftover.write_bytes(b'partial')    # a real kill never runs the clean-up, so put the files back as the kill left them
         cache.write_text('{}')
+        audio.write_bytes(b'RIFF')
+        other.write_bytes(b'RIFF')
         live_store.reconcile(self.store, self.data)
         self.assertFalse(leftover.exists())
         self.assertFalse(cache.exists())
-        self.assertIn((row['id'], cache.name, 'cut'), [(r['clip'], r['path'], r['reason']) for r in self.store.deletions()])
+        self.assertFalse(audio.exists())
+        self.assertTrue(other.exists())
+        log = [(r['clip'], r['path'], r['reason']) for r in self.store.deletions()]
+        self.assertIn((row['id'], cache.name, 'cut'), log)
+        self.assertIn((row['id'], audio.name, 'cut'), log)
         self.assertEqual(self.store.clip(row['id'])['status'], 'failed')
 
     def test_a_symlinked_data_folder_still_gives_a_relative_recording(self):
