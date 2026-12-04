@@ -402,15 +402,15 @@ def empty_states(page):
     located(page, "wait_for_selector", "#library .clip-skeleton", held=held)
     yield "view:library/loading"
     show("youtube")
-    page.wait_for_selector("#youtube-live .youtube-skeleton")
+    located(page, "wait_for_selector", "#youtube-live .youtube-skeleton", held=held)
     yield "view:youtube/loading"
     show("creators")
-    page.wait_for_selector("#creator-list .creator-skeleton")
+    located(page, "wait_for_selector", "#creator-list .creator-skeleton", held=held)
     yield "view:creators/loading"
     release(page, held)
     page.route(re.compile(r"/campaigns$"), lambda r: held.append(r))
     side_click(page, "#side-campaigns")
-    page.wait_for_selector("dialog[open] .campaign-skeleton")
+    located(page, "wait_for_selector", "dialog[open] .campaign-skeleton", held=held)
     yield "dialog:side-campaigns/loading"
     close_dialogs(page)
     release(page, held)
@@ -585,7 +585,7 @@ def states(page):
                 page.wait_for_timeout(250)
                 if mode == "video":
                     yield "view:editor/video"
-                    page.wait_for_selector("#composer-note", state="attached")  # built by the composer script after load
+                    located(page, "wait_for_selector", "#composer-note", state="attached")  # built by the composer script after load
                     page.evaluate(JS_ERRORS_SHOW)  # a known and an unknown error with long unbroken text, details open
                     page.wait_for_timeout(250)
                     yield "view:editor/video/errors"
@@ -599,24 +599,25 @@ def states(page):
     located(page, "wait_for_selector", CLIP_EDITOR_NAV, state="attached", timeout=8000)  # its script adds the button after load; never skip the view when it is late
     drawer_open(page)  # a drawer hides the sidebar controls; open it so they can be found and clicked
     editor = page.locator(CLIP_EDITOR_NAV)
-    if editor.count() and editor.is_visible():
-        editor.click()
-        page.wait_for_timeout(600)
-        page.locator(".ed-clip").first.click()  # open a clip so the timeline, preview and tool panes render; the fabricated edit answer must load it
-        located(page, "wait_for_function", "document.querySelector('#ed-count')?.textContent.trim() === '(2)' && document.querySelectorAll('.ed-swatch').length > 0", timeout=8000)
-        page.wait_for_timeout(300)
-        yield "view:clip-editor"
-        yield from click_tabs(page, ".ed-tabs button", "view:clip-editor")
+    if not (editor.count() and editor.is_visible()):  # a view the walker cannot reach is a failure, never a smaller walk
+        raise RuntimeError(f"{CLIP_EDITOR_NAV} is missing or hidden: the clip editor cannot be walked")
+    editor.click()
+    page.wait_for_timeout(600)
+    page.locator(".ed-clip").first.click()  # open a clip so the timeline, preview and tool panes render; the fabricated edit answer must load it
+    located(page, "wait_for_function", "document.querySelector('#ed-count')?.textContent.trim() === '(2)' && document.querySelectorAll('.ed-swatch').length > 0", timeout=8000)
+    page.wait_for_timeout(300)
+    yield "view:clip-editor"
+    yield from click_tabs(page, ".ed-tabs button", "view:clip-editor")
     if views:
         side_click(page, f'[data-view="{views[0]}"]')
     for opener in DIALOG_OPENERS:
         drawer_open(page)
         if not page.locator(opener).count() or not page.locator(opener).is_visible():
-            continue
+            raise RuntimeError(f"{opener} is missing or hidden: its dialog cannot be walked")
         side_click(page, opener)
         page.wait_for_timeout(500)
         if not page.locator("dialog[open]").count():
-            continue
+            raise RuntimeError(f"{opener} opened no dialog")
         name = f"dialog:{opener.lstrip('#')}"
         yield name
         # A modal blocks the page behind it, so only the dialog's own tabs are walked.
@@ -723,7 +724,8 @@ class LiveMock:
         if not self.on:
             return route.fallback()
         if self.net == "down":
-            self.down_at.append(time.time())
+            if path == f"/live/{self.ID}":  # only the session's own polls show its retry pauses: /live-active is another poller on its own clock
+                self.down_at.append(time.time())
             return route.abort("connectionrefused")
         if path == "/live-active":
             return route.fulfill(json={"live": self.current})
