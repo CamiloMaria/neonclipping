@@ -44,7 +44,7 @@ class LiveBusy(unittest.TestCase):
         self.save_folder = Mock(side_effect=AssertionError('must not run'))
         for p in (patch('updater.is_checkout', return_value=False), patch('updater.latest', return_value='f' * 40),
                   patch('updater._install', self.install), patch('updater.restart', self.restart),
-                  patch('storage.save_folder', self.save_folder), patch('threading.Timer', Mock())):
+                  patch('storage.save_folder', self.save_folder), patch('threading.Timer', Mock()), patch('updater.threading', Mock())):
             p.start()
             self.addCleanup(p.stop)
         self.A.LIVE.clear()

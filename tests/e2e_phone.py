@@ -78,7 +78,7 @@ def run():
         R.check(G, 'wrong PIN -> 401', lambda: (phone.call('POST', '/m/login', {'pin': '000000'})[0] == 401, ''))
         R.check(G, 'right PIN -> 200 and a cookie', lambda: (phone.call('POST', '/m/login', {'pin': pin})[0] == 200 and phone.cookie.startswith('nc_phone='), ''))
         R.check(G, 'phone with PIN: GET /live-active -> 200', lambda: (phone.call('GET', '/live-active')[0] == 200, ''))
-        for method, path in (('GET', '/library'), ('POST', '/library/delete'), ('GET', '/creators'), ('POST', '/update/apply'), ('GET', '/llm/models'), ('POST', '/storage/folder'),
+        for method, path in (('GET', '/library'), ('POST', '/library/delete'), ('GET', '/creators'), ('POST', '/update/apply'), ('POST', '/llm/models'), ('POST', '/storage/folder'),
                              ('POST', '/upload'), ('POST', '/upload-asset'), ('GET', '/queue'), ('POST', '/facecam/detect'), ('POST', '/ai/parts'), ('POST', '/export'), ('GET', '/layouts'), ('POST', '/phone/newpin')):
             R.check(G, f'phone with PIN: {method} {path} is outside the phone list (403)', lambda method=method, path=path: (phone.call(method, path, {} if method == 'POST' else None)[0] == 403, ''))
         R.check(G, 'the PC itself needs no PIN', lambda: (pc.call('GET', '/library')[0] == 200, ''))

@@ -77,6 +77,7 @@ class StartLive(unittest.TestCase):
         p.start()
         self.addCleanup(p.stop)
         self.A.LIVE.clear()
+        self.addCleanup(self.A.LIVE.clear)
 
     def language(self, opts, creator=None):
         self.A.LIVE.clear()
@@ -102,6 +103,29 @@ class StartLive(unittest.TestCase):
             self.assertEqual(self.A.live_title('uno dos tres cuatro', 'es'), ('T', 'H', 0.8))
             self.assertEqual(self.A.live_title('uno dos', 'es'), ('Live clip', '', None))
         ask.assert_called_once_with('m', 'uno dos tres cuatro', language='es')
+
+    def test_live_render_passes_the_session_language_to_the_title_and_the_export(self):
+        A = self.A
+
+        def cut(cmd, **kw):                      # the ffmpeg cut: write the output file the real call would
+            Path(cmd[-1]).write_bytes(b'0' * 20000)
+            return Mock(returncode=0, stderr='')
+        words = [{'text': t, 'start': i, 'end': i + .5} for i, t in enumerate('uno dos tres cuatro cinco'.split())]
+        ask = Mock(return_value=(8, 'T', 'H'))
+        export = Mock(return_value={'job': 'job-es'})
+        sess = Mock(rec='live.mp4', opts={'language': 'es', 'cam': {}, 'game': {}, 'captions': True}, state={'title': ''})
+        sess.now.return_value = 100
+        A.state['job-es'] = {'status': 'done'}
+        self.addCleanup(A.state.pop, 'job-es', None)
+        with patch('subprocess.run', cut), patch('encoders.h264', return_value=[['-c:v', 'libx264']]), patch.object(A, '_dur', return_value=20.0), \
+                patch.object(A, 'transcribe', return_value={'words': words, 'language': 'es'}), \
+                patch('highlights._audio', side_effect=RuntimeError('no audio')), \
+                patch('smart._model', return_value='m'), patch('smart._ask', ask), patch.object(A, 'export', export):
+            out = A.live_render(sess, 0, 20, 'why', 0.5)
+        self.addCleanup(lambda: (A.DATA / (export.call_args[0][0]['id'] + '.mp4')).unlink(missing_ok=True))
+        self.assertEqual(ask.call_args.kwargs['language'], 'es')
+        self.assertEqual(export.call_args[0][0]['language'], 'es')
+        self.assertEqual(out['title'], 'T')
 
 
 if __name__ == '__main__':

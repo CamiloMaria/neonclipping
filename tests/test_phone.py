@@ -100,7 +100,7 @@ class PhoneGate(unittest.TestCase):
             r = c.request(method, concrete(path), json={} if method != 'GET' else None)
             self.assertEqual(r.status_code, 403, (method, path, r.status_code))
         for method, path in (('GET', '/library'), ('POST', '/library/delete'), ('GET', '/creators'), ('POST', '/update/apply'),
-                             ('GET', '/llm/models'), ('POST', '/storage/folder')):
+                             ('POST', '/llm/models'), ('POST', '/storage/folder')):
             r = c.request(method, path, json={} if method != 'GET' else None)
             self.assertEqual(r.status_code, 403, (method, path, r.status_code))
 
