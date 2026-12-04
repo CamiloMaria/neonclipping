@@ -203,10 +203,17 @@ class DeleteRetryTests(unittest.TestCase):
         self.assertEqual((r['deleted'], r['pending']), (1, []))
 
     def test_record_is_removed_last_only_when_every_other_file_is_gone(self):
+        put(self.d / (self.clip + '.ass'), 10)
         with self.locked(self.d / (self.clip + '.srt')):
-            storage.delete_clips(self.d, [self.clip])
+            r = storage.delete_clips(self.d, [self.clip], allow=lambda i: i == self.clip)
         self.assertTrue((self.d / (self.clip + '.json')).exists())
-        self.assertFalse((self.d / (self.clip + '.mp4')).exists())
+        self.assertTrue((self.d / (self.clip + '.mp4')).exists(), 'the Library lists a clip by its video')
+        self.assertFalse((self.d / (self.clip + '.ass')).exists())
+        self.assertEqual(r['pending'], [self.clip])
+        self.assertIn(self.clip, storage.clip_records(self.d))
+        r = storage.delete_clips(self.d, [self.clip], allow=lambda i: i == self.clip)
+        self.assertEqual((r['deleted'], r['pending']), (1, []))
+        self.assertEqual(len(storage.clip_files(self.d, self.clip)), 0)
 
     def test_allow_filter_protects_an_ancestor(self):
         r = storage.delete_clips(self.d, [self.clip], allow=lambda i: i != self.older)
@@ -216,7 +223,14 @@ class DeleteRetryTests(unittest.TestCase):
             self.assertTrue((self.d / (self.older + ext)).exists())
 
     def test_log_receives_each_removed_file(self):
+        put(self.d / (self.clip + '.ass'), 10)
         calls = []
         with self.locked(self.d / (self.clip + '.srt')):
             storage.delete_clips(self.d, [self.clip], allow=lambda i: i == self.clip, log=lambda *a: calls.append(a))
-        self.assertEqual(sorted(calls), sorted([(self.clip, self.d / (self.clip + '.mp4'), 'deleted')]))
+        self.assertEqual(calls, [(self.clip, self.d / (self.clip + '.ass'), 'deleted')])
+
+    def test_log_hears_the_record_too_on_a_clean_delete(self):
+        calls = []
+        storage.delete_clips(self.d, [self.clip], allow=lambda i: i == self.clip, log=lambda *a: calls.append(a))
+        self.assertEqual({c[1].name for c in calls}, {self.clip + e for e in ('.mp4', '.srt', '.json')})
+        self.assertEqual({c[2] for c in calls}, {'deleted'})
