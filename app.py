@@ -807,7 +807,7 @@ def live_clip(sess,start,dur,why,chat_feature,clip_id,name):
  lang=o['language'];want_caps=o.get('captions',True) is not False
  if want_caps:
   rolling=getattr(sess,'transcriber',None)
-  words=rolling.words(start,start+real) if rolling and lang!='hinglish' else None      # the rolling transcript already covers this stretch
+  words=rolling.words(start,start+real) if rolling and lang!='hinglish' and real>=dur-1.0 else None      # the rolling transcript already covers this stretch; a cut that lost time (a gap over 10 s) no longer lines up with it
   if not isinstance(words,list):
    res=transcribe(out,0,real,DATA,lambda m:None,('hinglish' if lang=='hinglish' else lang),label='live clip')   # app default (large-v3-turbo): 'base' garbled Dominican Spanish
    words=res['words']

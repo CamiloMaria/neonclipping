@@ -119,6 +119,7 @@ class Transcriber:
             return [w for w in self.buf if _mid(w) >= self.cut]
 
     def start(self):
+        self._mirror()      # the key exists before the thread adds anything: /live/<id> serializes the state without a lock
         self.thread = threading.Thread(target=self._run, name='live-transcript-' + self.sess.id[:8], daemon=True)
         self.thread.start()
         return self
@@ -158,12 +159,16 @@ class Transcriber:
                 self._loop(Path(folder) / 'chunk.wav')
         except Exception:      # noqa: BLE001 - a transcriber that dies must not take the session with it
             self.errors += 1
+            self.paused, self.reason = True, 'error'
         finally:
             try:
                 with self.lock:
                     tail = [w for w in self.buf if _mid(w) >= self.cut]
                     self.cut = self.covered_until
                 self._write(tail)
+            except Exception:      # noqa: BLE001
+                pass
+            try:
                 self._mirror()
             except Exception:      # noqa: BLE001
                 pass

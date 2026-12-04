@@ -5,6 +5,7 @@ import os
 import sys
 import tempfile
 import threading
+import time
 import unittest
 from pathlib import Path
 from unittest.mock import Mock, patch
@@ -328,6 +329,51 @@ class StartUp(unittest.TestCase):
             start.assert_called_once()
             self.assertEqual(start.call_args.args, (store, data))
             self.assertTrue(callable(start.call_args.kwargs['transcripts_prune']))
+        finally:
+            store.close()
+
+
+    def start_up(self, reconcile=None):
+        """Enter the app with the janitor start spied on; returns (store, janitor spy, error log)."""
+        A = self.A
+        tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+        self.addCleanup(tmp.cleanup)
+        data = Path(tmp.name).resolve()
+        start = Mock()
+        patches = [patch.object(A, 'DATA', data), patch.object(A, 'STORE', None), patch.object(A, 'STORE_TRIED', False), patch('live_store.start_janitor', start)]
+        if reconcile:
+            patches.append(patch('live_store.reconcile', reconcile))
+        log_patch = patch('report.log_error')
+        mocks = [p.start() for p in patches + [log_patch]]
+        for p in patches + [log_patch]:
+            self.addCleanup(p.stop)
+        return data, start, mocks[-1]
+
+    def test_a_failing_reconcile_still_starts_the_janitor(self):
+        A = self.A
+        data, start, log = self.start_up(Mock(side_effect=RuntimeError('boom')))
+        with TestClient(A.app):
+            store = A.STORE
+        try:
+            start.assert_called_once()
+            self.assertIn('boom', log.call_args_list[0].args[1])
+        finally:
+            store.close()
+
+    def test_the_transcript_prune_survives_a_deletion_log_that_fails(self):
+        A = self.A
+        data, start, log = self.start_up()
+        with TestClient(A.app):
+            store = A.STORE
+        try:
+            old = data / 'transcripts_live' / '2020-01-01.jsonl'
+            old.parent.mkdir()
+            old.write_text('{}\n')
+            os.utime(old, (1, 1))
+            with patch.object(store, 'log_deletion', side_effect=ValueError('outside the data folder')):
+                self.assertEqual(start.call_args.kwargs['transcripts_prune'](time.time()), 1)
+            self.assertFalse(old.exists())
+            self.assertTrue([c for c in log.call_args_list if 'transcript deletion' in c.args[1]])
         finally:
             store.close()
 

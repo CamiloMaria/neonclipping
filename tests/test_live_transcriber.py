@@ -178,11 +178,13 @@ class TranscriberTests(unittest.TestCase):
     def test_status_carries_no_path(self):
         rig, sess, tr = self.build(sess=FakeSession(t=40.0), model='/home/x/models/foo')
         tr.start()
-        self.assertTrue(until(lambda: tr.covered_until >= 30))
+        self.assertTrue(until(lambda: sess.state.get('transcript', {}).get('covered_until', 0) >= 30))      # the mirror comes after the words are published
         dump = json.dumps(sess.state['transcript'])
         self.assertNotIn(os.sep, dump)
         self.assertNotIn(str(self.data), dump)
         self.assertEqual(tr.status()['model'], 'foo')
+        sess.stop_ev.set()
+        tr.join(5)
 
         def failing(rec, start, dur, out):
             raise RuntimeError(f'ffmpeg failed on {self.data}/x.ts')
@@ -192,6 +194,19 @@ class TranscriberTests(unittest.TestCase):
         dump = json.dumps(tr2.status())
         self.assertNotIn(str(self.data), dump)
         self.assertEqual(tr2.status()['model'], 'default')
+
+    def test_a_crash_is_visible_in_the_status(self):
+        def broken(*args, **kw):
+            raise ValueError(f'disk trouble at {self.data}/x')
+        rig, sess, tr = self.build(sess=FakeSession(t=40.0))
+        with patch('live_transcript.append_daily', broken):
+            tr.start()
+            tr.join(5)
+        self.assertFalse(tr.thread.is_alive())
+        status = tr.status()
+        self.assertEqual((status['paused'], status['reason']), (True, 'error'))
+        self.assertEqual(sess.state['transcript'], status)
+        self.assertNotIn(str(self.data), json.dumps(status))
 
     def test_exits_when_stopped_before_recording(self):
         rig, sess, tr = self.build(sess=FakeSession(t0=None))
@@ -245,6 +260,7 @@ class AppWiring(AppRig):
         self.assertIsInstance(tr, live_transcript.Transcriber)
         self.assertTrue(tr.thread.is_alive())
         self.assertIsNone(tr.language)
+        self.assertIn('transcript', sess.state)      # in place before the thread runs: /live/<id> serializes the state while the thread starts
         A.LIVE.clear()
         self.store.set_setting('live_transcript', 'off')
         sid = A.start_live(TARGET, {})

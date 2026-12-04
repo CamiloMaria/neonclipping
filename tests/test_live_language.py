@@ -158,5 +158,43 @@ class StartLive(unittest.TestCase):
         self.assertEqual(export.call_args[0][0]['words'], words)
 
 
+    def render(self, language, real, rolling_words, transcribed):
+        """live_render of a 20 s window at 40 s with a rolling transcript that has words and a cut that kept `real` seconds."""
+        A = self.A
+
+        def cut(cmd, **kw):
+            Path(cmd[-1]).write_bytes(b'0' * 20000)
+            return Mock(returncode=0, stderr='')
+
+        def fake_export(body, job=None):
+            A.state[job] = {'status': 'done'}
+            self.addCleanup(A.state.pop, job, None)
+            return {'job': job}
+        export, transcribe = Mock(side_effect=fake_export), Mock(return_value={'words': transcribed, 'language': 'es'})
+        rolling = Mock()
+        rolling.words.return_value = rolling_words
+        sess = Mock(id='e' * 32, rec=A.DATA / 'live.mp4', opts={'language': language, 'cam': {}, 'game': {}, 'captions': True}, state={'title': ''}, transcriber=rolling)
+        sess.now.return_value = 100
+        with patch('subprocess.run', cut), patch('encoders.h264', return_value=[['-c:v', 'libx264']]), patch.object(A, '_dur', return_value=real), \
+                patch.object(A, 'transcribe', transcribe), patch('highlights._audio', side_effect=RuntimeError('no audio')), \
+                patch('smart._model', return_value=None), patch.object(A, 'start_export', export):
+            out = A.live_render(sess, 40, 20, 'why', 0.5)
+        self.addCleanup(lambda: (A.DATA / (out['file'] + '.mp4')).unlink(missing_ok=True))
+        return transcribe, export.call_args[0][0]['words']
+
+    def test_live_clip_captions_itself_when_the_cut_lost_time(self):
+        # a reconnect gap over 10 s is dropped by the cut but kept by the rolling audio, so the rolling times no longer match the clip
+        own = [{'text': 'propio', 'start': 0.0, 'end': 0.5}]
+        transcribe, words = self.render('es', 10.0, [{'text': 'rolling', 'start': 0.0, 'end': 0.5}], own)
+        transcribe.assert_called_once()
+        self.assertEqual(words, own)
+
+    def test_hinglish_clips_caption_themselves(self):
+        own = [{'text': 'accha', 'start': 0.0, 'end': 0.5}]
+        transcribe, words = self.render('hinglish', 20.0, [{'text': 'rolling', 'start': 0.0, 'end': 0.5}], own)
+        transcribe.assert_called_once()
+        self.assertEqual(words, own)
+
+
 if __name__ == '__main__':
     unittest.main()
