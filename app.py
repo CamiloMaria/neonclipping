@@ -39,7 +39,7 @@ async def lifespan(application):
  try:       # settle clips a crash left half-made; a broken live database must never stop the app
   import live_store
   s_=live_store_handle()
-  if s_:live_store.reconcile(s_,DATA,list(LIVE))
+  if s_:live_store.reconcile(s_,DATA,list(LIVE),report=lambda m:report.log_error('live store',m))
  except Exception as e:report.log_error('live store','start-up: '+str(e))
  try:yield
  finally:application.processing_queue.close()
@@ -736,7 +736,7 @@ def live_remove(clip_id,path,reason):
  """Delete one leftover file of a clip and log it; never raises."""
  try:
   if path.exists() and storage._inside(DATA,path):path.unlink();live_call('log_deletion',clip_id,path,reason)
- except OSError:pass
+ except OSError as e:report.log_error('live store','could not delete '+path.name+': '+str(e))
 def live_busy():
  """A session that records, or a stopped one still cutting clips (live_render has no VOD row until export starts)."""
  return any(s_.state['status'] in ('starting','recording') or s_.state.get('pending',0)>0 for s_ in list(LIVE.values()))
@@ -760,8 +760,8 @@ def live_title(text,language):
 def live_render(sess,start,dur,why,chat_feature):
  """Record the clip, cut and export it, then delete the intermediate cut. The row exists before the cut does, so a crash leaves it to be settled on the next start."""
  clip_id=uuid.uuid4().hex;name=uuid.uuid4().hex
- try:rec=Path(sess.rec).resolve().relative_to(DATA).as_posix()
- except ValueError:rec=Path(sess.rec).as_posix()
+ try:rec=Path(sess.rec).resolve().relative_to(DATA.resolve()).as_posix()
+ except ValueError:rec=None;report.log_error('live store','the recording is outside the data folder; the clip is recorded without its place in it')
  live_call('reserve_clip',clip_id,sess.id,sess.opts.get('creator'),rec,start,start+dur,name)
  try:
   made=live_clip(sess,start,dur,why,chat_feature,clip_id,name)

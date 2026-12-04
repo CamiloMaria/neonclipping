@@ -160,20 +160,24 @@ def _is_done(data, clip_id):
     return isinstance(record, dict) and isinstance(record.get('result'), dict) and record['result'].get('status') == 'done' and 'settings' in record
 
 
-def _remove(store, data, clip_id, path, reason):
-    """Delete one file that sits inside the data folder and log it; a file that would not go is left for the next start."""
+def _remove(store, data, clip_id, path, reason, report=None):
+    """Delete one file that sits inside the data folder and log it. A file that would not go stays on disk:
+    its clip row is already settled, so nothing retries it; report(message) hears about it."""
     if not path.exists() or not storage._inside(data, path):
         return
     try:
         path.unlink()
-    except OSError:
+    except OSError as e:
+        if report:
+            report(f'could not delete {path.name} left by clip {clip_id}: {e}')
         return
     store.log_deletion(clip_id, path, reason)
 
 
-def reconcile(store, data, live_ids=(), now=None):
+def reconcile(store, data, live_ids=(), now=None, report=None):
     """After a crash: settle every clip still marked rendering and end every session nobody is running.
-    A clip whose record was written is done (its leftover cut goes); any other is failed and its files go."""
+    A clip whose record was written is done (its leftover cut goes); any other is failed and its files go.
+    report(message) hears about each file that could not be deleted."""
     data = Path(data).resolve()
     count = {'done': 0, 'failed': 0, 'ended': 0}
     for row in store.clips('rendering'):
@@ -183,10 +187,14 @@ def reconcile(store, data, live_ids=(), now=None):
         count['done' if ok else 'failed'] += 1
         reason, files = ('cut', []) if ok else ('unfinished', storage.clip_files(data, clip_id) if storage.HEX.match(clip_id) else [])
         cut = row['cut']
+        caches = []
         if isinstance(cut, str) and storage.HEX.match(cut):
             files.append(data / (cut + '.mp4'))
+            caches = sorted(data.glob(cut + '-*.words.json'))
         for f in files:
-            _remove(store, data, clip_id, f, reason)
+            _remove(store, data, clip_id, f, reason, report)
+        for f in caches:
+            _remove(store, data, clip_id, f, 'cut', report)
     for session in store.sessions():
         if session['ended_at'] is None and session['id'] not in live_ids:
             store.session_ended(session['id'], now)

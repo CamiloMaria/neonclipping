@@ -207,7 +207,7 @@ class ChatLog(unittest.TestCase):
         live_session.LiveSession(('youtube', 'abcdefghijk', ''), self.tmp, lambda *a: None)
         self.assertFalse(old.exists())
 
-    def test_log_survives_unattended_cleanup(self):
+    def test_folder_and_chat_log_outlive_an_unattended_session(self):
         s = self.sess
         s.auto, s.t0 = True, time.time()
         s._note_chat('UCa', 'hola')

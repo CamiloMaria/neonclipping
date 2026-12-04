@@ -7,8 +7,6 @@ import sqlite3
 import subprocess
 import sys
 import tempfile
-import threading
-import time
 import unittest
 from pathlib import Path
 from unittest.mock import Mock, patch
@@ -82,7 +80,7 @@ class Wired(unittest.TestCase):
         A = self.A
         self.tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.addCleanup(self.tmp.cleanup)
-        self.data = Path(self.tmp.name)
+        self.data = Path(self.tmp.name).resolve()      # the app compares resolved paths; a temp folder under a symlink must not change that
         self.store = live_store.open_store(self.data)
         self.addCleanup(self.store.close)
         for p in (patch.object(A, 'DATA', self.data), patch.object(A, 'STORE', self.store), patch.object(A, 'STORE_TRIED', False),
@@ -193,10 +191,31 @@ class LiveRender(Wired):
             self.A.live_render(self.sess, 0, 21, 'why', 0.5)
         (row,) = self.rendering()       # SystemExit passes the guard, so the row still says rendering
         leftover = self.data / (row['cut'] + '.mp4')
-        leftover.write_bytes(b'partial')    # a real kill never runs the clean-up, so put the file back as the kill left it
+        cache = self.data / (row['cut'] + '-0.00-20.00-es-x-v3.words.json')
+        leftover.write_bytes(b'partial')    # a real kill never runs the clean-up, so put the files back as the kill left them
+        cache.write_text('{}')
         live_store.reconcile(self.store, self.data)
         self.assertFalse(leftover.exists())
+        self.assertFalse(cache.exists())
+        self.assertIn((row['id'], cache.name, 'cut'), [(r['clip'], r['path'], r['reason']) for r in self.store.deletions()])
         self.assertEqual(self.store.clip(row['id'])['status'], 'failed')
+
+    def test_a_symlinked_data_folder_still_gives_a_relative_recording(self):
+        link = self.data.parent / (self.data.name + '-link')
+        try:
+            link.symlink_to(self.data, target_is_directory=True)
+        except OSError:
+            self.skipTest('symbolic links are not available here')
+        self.addCleanup(link.unlink)
+        with patch.object(self.A, 'DATA', link):
+            out = self.A.live_render(self.sess, 0, 21, 'why', 0.5)
+        self.assertEqual(self.store.clip(out['file'])['recording'], 'live_' + SESSION + '/recording.ts')
+
+    def test_a_recording_outside_the_data_folder_is_stored_as_none_and_logged(self):
+        self.sess.rec = self.data.parent / 'elsewhere' / 'recording.ts'
+        out = self.A.live_render(self.sess, 0, 21, 'why', 0.5)
+        self.assertIsNone(self.store.clip(out['file'])['recording'])
+        self.assertTrue(self.A.report.log_error.called)
 
     def test_live_render_survives_a_broken_store(self):
         class Broken:
@@ -271,6 +290,28 @@ class StartUp(Wired):
             self.assertFalse((self.data / ('b' * 32 + '.mp4')).exists())
         finally:
             A.STORE.close()
+
+
+    def test_start_up_survives_a_database_that_opens_but_cannot_be_read(self):
+        A = self.A
+        for name in ('live.db', 'live.db-wal', 'live.db-shm'):     # setUp already made a full store here
+            (self.data / name).unlink(missing_ok=True)
+        db = sqlite3.connect(self.data / 'live.db')
+        db.execute('CREATE TABLE other(a)')
+        db.execute('PRAGMA user_version=%d' % live_store.VERSION)     # a current version without the clip tables: it opens, the first query fails
+        db.close()
+        with TestClient(A.app):
+            pass
+        self.assertEqual([c.args[1][:8] for c in A.report.log_error.call_args_list], ['start-up'])
+        if A.STORE:
+            A.STORE.close()
+
+    def test_a_database_that_cannot_open_is_logged_once(self):
+        A = self.A
+        (self.data / 'live.db').write_bytes(os.urandom(4096))
+        self.assertIsNone(A.live_store_handle())
+        self.assertIsNone(A.live_store_handle())
+        self.assertEqual(A.report.log_error.call_count, 1)
 
 
 class SessionEnd(unittest.TestCase):
