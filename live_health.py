@@ -361,7 +361,7 @@ class Health:
         return value, self._tone(c, 'ok', 'chat')
 
     def _r_transcript(self, c):
-        if c.gate.holder == 'video':
+        if c.rec and c.gate.holder == 'video':
             return 'Whisper ocupado con un video', 'warn'
         s = c.main
         if s is None:

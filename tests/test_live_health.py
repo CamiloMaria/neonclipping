@@ -195,6 +195,7 @@ class Problems(Base):
         self.gate.holder = 'video'      # a desktop video export, with no live session
         s = self.health.status()
         self.assertEqual((s['problems'], s['pill']), ([], {'tone': 'neutral', 'text': 'Sin directo', 'more': 0}))
+        self.assertEqual(self.row('Transcripción'), {'name': 'Transcripción', 'value': 'Sin directo', 'tone': 'neutral'})
 
     def test_a_failing_check_does_not_stop_the_others(self):
         self.watcher.failing = Mock(side_effect=RuntimeError('boom'))
