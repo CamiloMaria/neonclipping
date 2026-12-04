@@ -967,9 +967,10 @@ def live_start(b:dict):
 
 @app.get('/live-active')
 def live_active():
- """The running live session, if any (the newest while one hands over to the next), so the page can re-attach to it after a reload."""
+ """The running live session, if any (the newest while one hands over to the next, a recording one before one still starting), so the page can re-attach to it after a reload."""
  running=[s_ for s_ in list(LIVE.values()) if s_.state['status'] in ('starting','recording')]
- return {'live':max(running,key=lambda s_:getattr(s_,'created',0)).id if running else None}
+ running=[s_ for s_ in running if s_.state['status']=='recording'] or running
+ return {'live':sorted(running,key=lambda s_:getattr(s_,'created',0))[-1].id if running else None}      # a stable sort: sessions stamped alike keep their creation order in LIVE
 
 SPEED={'running':False,'last':None,'error':None}
 SPEED_MODELS=('tiny','base','small','medium','large-v3','large-v3-turbo','default')

@@ -338,16 +338,27 @@ class Rollover(unittest.TestCase):
                 A.start_live(TARGET, {}, 'c1')
             new = A.LIVE[A.start_live(TARGET, {}, 'c1', rollover_of=old.id)]
         row = lambda: self.pc.get('/creators').json()['creators'][0]
-        for new_status in ('starting', 'recording'):      # the old one is still recording, then ended
-            new.state['status'] = new_status
-            self.assertEqual(self.pc.get('/live-active').json(), {'live': new.id})
+        # a page reloaded while the successor still starts attaches to the recording one, where Clip now works
+        for new_status, old_status, active in (('starting', 'recording', old), ('recording', 'recording', new), ('starting', 'ended', new)):
+            new.state['status'], old.state['status'] = new_status, old_status
+            self.assertEqual(self.pc.get('/live-active').json(), {'live': active.id}, (new_status, old_status))
             self.assertEqual(row()['session'], new.id)
-            old.state['status'] = 'ended'
+        new.state['status'] = 'recording'
         self.assertEqual(self.pc.post(f'/live/{new.id}/stop').status_code, 200)
         with patch.object(A, 'start_live', Mock(return_value='x')) as start, patch.object(creators, 'live_target', return_value=TARGET):
             self.pc.post('/creators/c1/check')
         start.assert_not_called()      # the creator is auto and live, and only the cooldown holds the restart back
         self.assertAlmostEqual(row()['paused_until'], time.time() + creators.MANUAL_STOP_COOLDOWN, delta=60)
+
+    def test_sessions_made_in_the_same_clock_tick_rank_by_creation_order(self):
+        A = self.A
+        with patch.object(live_session.LiveSession, 'start', lambda s: None):
+            old = A.LIVE[A.start_live(TARGET, {}, 'c1')]
+            new = A.LIVE[A.start_live(TARGET, {}, 'c1', rollover_of=old.id)]
+        old.state['status'] = new.state['status'] = 'recording'
+        old.created = new.created = 1000.0      # a coarse Windows clock stamps back-to-back sessions alike
+        self.assertEqual(self.pc.get('/live-active').json(), {'live': new.id})
+        self.assertEqual(self.pc.get('/creators').json()['creators'][0]['session'], new.id)
 
     def test_failed_rollover_leaves_the_old_session_ending_normally(self):
         old = self.begin('run')

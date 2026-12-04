@@ -129,7 +129,7 @@ def attach(app, data, live, start_live):
     def session_of(cid):
         """The creator's newest running session: while one hands over to the next, both run."""
         running = [s for s in list(live.values()) if getattr(s, 'creator', None) == cid and s.state['status'] in ('starting', 'recording')]
-        return max(running, key=lambda s: getattr(s, 'created', 0)) if running else None
+        return sorted(running, key=lambda s: getattr(s, 'created', 0))[-1] if running else None      # a stable sort: sessions stamped alike keep their creation order in `live`
 
     def anything_running():
         return any(s.state['status'] in ('starting', 'recording') for s in live.values())
