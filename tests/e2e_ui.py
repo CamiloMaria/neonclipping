@@ -1822,13 +1822,27 @@ def check_library(args):
             expect("a click outside closes the menu", page.evaluate(JS_CARD, title_a), expanded="false", menuHidden=True)
             # Tab out of an open menu closes it and leaves focus on the page
             card_a.locator(".menu-trigger").click()
+            trail = []
             for _ in range(8):
                 if page.evaluate(JS_CARD, title_a)["menuHidden"]:
                     break
                 page.keyboard.press("Tab")
+                trail.append(page.evaluate("(() => { const e = document.activeElement; return e.tagName + (e.className ? '.' + String(e.className).split(' ')[0] : '') + ' ' + (e.textContent || '').trim().slice(0, 20); })()"))
+            page.wait_for_timeout(100)  # the menu closes a tick after focus leaves it
             expect("Tab out closes the menu", page.evaluate(JS_CARD, title_a), expanded="false", menuHidden=True)
+            if failures and failures[-1]["step"] == "Tab out closes the menu":
+                failures[-1]["tab_trail"] = trail
             if page.evaluate("document.activeElement === document.body"):
                 failures.append({"step": "Tab out", "problem": "focus fell to the page body"})
+            # Focus leaving the page from the last item has no element to move to (focusout without a related target): the menu still closes
+            card_a.locator(".menu-trigger").click()
+            page.evaluate("""(title) => {
+              const card = [...document.querySelectorAll('#library .clip-card')].find(c => c.querySelector('h3').textContent === title);
+              card.querySelector('.menu').lastElementChild.focus();
+              document.activeElement.blur();
+            }""", title_a)
+            page.wait_for_timeout(150)
+            expect("focus leaving the page from the last item closes the menu", page.evaluate(JS_CARD, title_a), expanded="false", menuHidden=True)
             page.locator("#library .clip-card", has_text=title_b).locator(".menu-trigger").click()
             b = page.evaluate(JS_CARD, title_b)
             texts = [i["text"] for i in b["items"]] if b else []

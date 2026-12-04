@@ -109,7 +109,7 @@ function overflowMenu(label, items) {
     menu.firstElementChild.focus();
   };
   menu.addEventListener('click', event => { if (event.target.closest('[role=menuitem]')) close(true); }); // the focused item is about to be hidden: focus goes back to the button
-  wrap.addEventListener('focusout', event => { if (!menu.hidden && event.relatedTarget && !wrap.contains(event.relatedTarget)) close(false); }); // Tab out closes it
+  wrap.addEventListener('focusout', () => setTimeout(() => { if (!menu.hidden && !wrap.contains(document.activeElement)) close(false); })); // Tab out closes it, also when focus leaves the page (no related element)
   wrap.addEventListener('keydown', event => {
     if (menu.hidden) return;
     if (event.key === 'Escape') { event.stopPropagation(); close(true); return; }
