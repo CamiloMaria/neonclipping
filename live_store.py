@@ -6,6 +6,7 @@ import os
 import re
 import shutil
 import sqlite3
+import tempfile
 import threading
 import time
 from pathlib import Path
@@ -105,13 +106,22 @@ class Store:
         is copied to live.db.v1 first, once, through a temporary name so a half-written copy is never mistaken for a backup."""
         keep = Path(str(path) + '.v1')
         if not keep.exists():
-            part = Path(str(keep) + '.part')
-            copy = sqlite3.connect(part)
+            # a name of its own per opener, and only a copy that still reads version 1 is kept: a second opener that copies
+            # after the first one upgraded must not replace the version-1 backup with a version-2 file
+            fd, part = tempfile.mkstemp(prefix=keep.name + '.', suffix='.part', dir=keep.parent)
+            os.close(fd)
             try:
-                self._db.backup(copy)
+                copy = sqlite3.connect(part)
+                try:
+                    self._db.backup(copy)
+                    old = copy.execute('PRAGMA user_version').fetchone()[0] == 1
+                finally:
+                    copy.close()
+                if old and not keep.exists():
+                    os.replace(part, keep)
             finally:
-                copy.close()
-            os.replace(part, keep)
+                with contextlib.suppress(OSError):
+                    os.unlink(part)
         self._db.execute('BEGIN IMMEDIATE')
         try:
             version = self._db.execute('PRAGMA user_version').fetchone()[0]     # another process may have upgraded meanwhile
@@ -123,7 +133,7 @@ class Store:
                 raise RuntimeError('live.db was written by a different version')
             self._db.execute('COMMIT')
         except BaseException:
-            self._db.execute('ROLLBACK')
+            self._db.rollback()
             raise
 
     def close(self):

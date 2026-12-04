@@ -175,9 +175,10 @@ class LiveStore(unittest.TestCase):
         self.store.add_usage(day, 2, 100, 20)
         self.store.add_usage(day, 1)
         self.store.add_usage(day, 3, limited=True)
+        self.store.add_usage(day, 1)
         row = self.store.usage(day)
         self.assertEqual((row['calls'], row['attempts'], row['tokens_in'], row['tokens_out'], row['unknown'], row['limited']),
-                         (3, 6, 100, 20, 2, 1))
+                         (4, 7, 100, 20, 3, 1))
         self.assertEqual(self.store.usage('2026-12-05'),
                          dict(day='2026-12-05', calls=0, attempts=0, tokens_in=0, tokens_out=0, unknown=0, limited=0))
 
@@ -213,7 +214,18 @@ class Upgrade(unittest.TestCase):
             db.close()
 
     def test_version_one_database_is_upgraded_in_place(self):
-        store = live_store.open_store(self.data)
+        (self.data / 'live.db.v1.part').write_bytes(bytes(range(256)) * 16)    # a leftover from an interrupted copy
+        seen = []
+        real = live_store.sqlite3.connect
+        def connect(*a, **k):
+            seen.append(real(*a, **k))
+            return seen[-1]
+        with patch.object(live_store.sqlite3, 'connect', connect):
+            store = live_store.open_store(self.data)
+        for helper in seen[1:]:     # the first is the store's own; every connection the upgrade added is closed again
+            with self.assertRaises(sqlite3.ProgrammingError):
+                helper.execute('SELECT 1')
+        self.assertGreater(len(seen), 1)
         self.addCleanup(store.close)
         row = store.clip(CLIP)
         self.assertIsNone(row['origin'])
@@ -226,6 +238,37 @@ class Upgrade(unittest.TestCase):
         db = sqlite3.connect(self.data / 'live.db.v1')
         self.addCleanup(db.close)
         self.assertEqual(db.execute('SELECT id FROM clips').fetchall(), [(CLIP,)])
+
+    def test_a_second_opener_cannot_replace_the_backup_with_an_upgraded_copy(self):
+        real, state = live_store.sqlite3.connect, {'depth': 0, 'n': 0}
+        def connect(*a, **k):
+            state['n'] += 1
+            db = real(*a, **k)
+            if state['n'] == 2 and not state['depth']:      # the copy's connection of the first opener: another opener runs through now
+                state['depth'] = 1
+                live_store.open_store(self.data).close()
+            return db
+        with patch.object(live_store.sqlite3, 'connect', connect):
+            store = live_store.open_store(self.data)
+        self.addCleanup(store.close)
+        self.assertEqual(store._db.execute('PRAGMA user_version').fetchone()[0], 2)
+        self.assertEqual(store.clip(CLIP)['id'], CLIP)
+        columns, version = self.columns('live.db.v1')
+        self.assertEqual(version, 1)
+        self.assertNotIn('origin', columns)
+        self.assertEqual(sorted(p.name for p in self.data.glob('live.db.v1*')), ['live.db.v1'])
+
+    def test_an_upgrade_finished_by_another_opener_meanwhile_is_not_repeated(self):
+        real, state = live_store.os.replace, {'done': False}
+        def replace(*a, **k):
+            real(*a, **k)
+            if not state['done']:       # the backup is in place; another opener upgrades before this one begins its transaction
+                state['done'] = True
+                live_store.open_store(self.data).close()
+        with patch.object(live_store.os, 'replace', replace):
+            store = live_store.open_store(self.data)
+        self.addCleanup(store.close)
+        self.assertEqual(store._db.execute('PRAGMA user_version').fetchone()[0], 2)
 
     def test_failed_upgrade_leaves_version_one_intact(self):
         broken = live_store.UPGRADE_1_2[:2] + ('ALTER TABLE no_such_table ADD COLUMN x TEXT',) + live_store.UPGRADE_1_2[3:]
