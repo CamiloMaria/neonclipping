@@ -90,8 +90,9 @@ class WholePass(unittest.TestCase):
             self.assertEqual(self.run_live([RuntimeError(text)])[1][0][2]['error'], 'limit')
 
     def test_strict_mode_drops_and_counts_bad_times(self):
-        got, seen, _ = self.run_live([{'clips': [{'start': 10, 'end': 10}, {'start': -3, 'end': 30}, {'start': 20, 'end': 'x'}, {'start': 100, 'end': 105}]}])
-        self.assertEqual(seen[0][2], {'proposals': 4, 'kept': 1, 'dropped': 3, 'error': ''})
+        got, seen, _ = self.run_live([{'clips': [{'start': 10, 'end': 10}, {'start': -3, 'end': 30}, {'start': 20, 'end': 'x'}, {'start': 100, 'end': 105},
+                                           {'start': 30, 'end': 'nan'}, {'start': 40, 'end': float('nan')}, {'start': 50, 'end': 'inf'}]}])
+        self.assertEqual(seen[0][2], {'proposals': 7, 'kept': 1, 'dropped': 6, 'error': ''})   # nan and inf ends are dropped, not stretched
         self.assertEqual((got[0]['start'], got[0]['end']), (99.8, 105))    # a short clip is kept as the model gave it, never grown
 
 

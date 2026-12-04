@@ -8,6 +8,7 @@ own start and end. Proposals join the normal candidates and go through the same 
 Adapted from PeakCut's studio/brain.py (find_clips, make_lines, the LOUD/CHAT marks; MIT License, Copyright (c) 2026 PeakCut contributors).
 Heavier than the fast path (one AI call per window), so it runs in Balanced and Best/Deep modes.
 """
+import math
 import re
 
 import llm
@@ -62,10 +63,12 @@ def _fmt(lines):
 
 def proposals(model, words, duration, lo, hi, count, loud=None, chat=None, game_rules='', report=lambda f, m: None,
               prompt=None, categories=None, on_window=None):
-    """Candidate clips [{'start','end','title','reason',...}] proposed by the AI over the whole transcript. Never raises.
+    """Candidate clips [{'start','end','title','reason',...}] proposed by the AI over the whole transcript. Never raises on a model failure;
+    an exception raised by the caller's on_window propagates.
 
     prompt replaces PROMPT, categories adds 'category' and 'why' to each result, and on_window(index, status, info) turns on strict
-    live mode: every sub-window reports 'ok', 'empty', 'failed' or 'skipped', and a proposal with bad times is dropped, never grown.
+    live mode: every sub-window reports 'ok', 'empty', 'failed' or 'skipped', and a proposal with bad or non-finite times is dropped, never grown.
+    In info, 'dropped' counts the proposals not kept, including those that overlap an earlier one.
     """
     if not model or not words or len(words) < 30:
         return []
@@ -118,7 +121,7 @@ def proposals(model, words, duration, lo, hi, count, loud=None, chat=None, game_
                     continue
                 e = min(duration, max(e, s + lo), s + hi)          # small models often answer start == end: grow to the minimum
             else:
-                if not a <= s < b or e <= s:
+                if not a <= s < b or not math.isfinite(e) or e <= s:
                     continue
                 e = min(duration, e, s + hi)
             why = re.sub(r'[\x00-\x1f\x7f]+', ' ', str(c.get('why') or ''))[:160]
