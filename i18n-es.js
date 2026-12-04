@@ -120,7 +120,7 @@
     'Frames arrive first. Select your areas while the full source downloads.': 'Los fotogramas llegan primero. Elige tus áreas mientras se descarga el video completo.',
     'From (h:mm:ss)': 'Desde (h:mm:ss)',
     'Gameplay only': 'Solo set',
-    'Gaming creators, live streams and recent uploads.': 'Creadores de gaming, directos y videos recientes.',
+    'Dominican creators, live streams and recent uploads.': 'Creadores dominicanos, directos y videos recientes.',
     'Generate subtitles': 'Generar subtítulos',
     'Generate subtitles to draft a caption, then edit it in your voice.': 'Genera los subtítulos para tener un borrador y luego edítalo con tu estilo.',
     'Get preview ↗': 'Vista previa ↗',

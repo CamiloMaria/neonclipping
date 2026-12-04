@@ -1,4 +1,4 @@
-"""Public YouTube uploads and current broadcasts from a curated gaming watchlist."""
+"""Public YouTube uploads and current broadcasts from a curated Dominican watchlist."""
 
 import json
 import logging
@@ -14,9 +14,7 @@ from yt_dlp.utils import DownloadError
 from creators import read_store
 
 CHANNELS = (
-    "TechnoGamerzOfficial", "TotalGaming093", "GamerFleet", "CarryIsLive",
-    "LiveInsaan", "Mythpat", "BeastBoyShub", "DynamoGaming", "officialscoutop",
-    "JonathanGamingYT", "PayalGaming", "MortaLyt", "IShowSpeed", "TypicalGamer",
+    "Alofokeradioshow", "AlofokeElIluminado", "AlofokeMusicSounds", "alofokepodcast",
 )
 REFRESH_SECONDS = 300
 LIVE_MAX_AGE = 420
