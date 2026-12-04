@@ -1,9 +1,12 @@
 """Rolling transcript of a live recording: audio chunks, the merge of their overlap and the daily transcript files."""
 import json
 import subprocess
+import tempfile
+import threading
 import time
 from pathlib import Path
 
+import captions
 import storage
 
 TRANSCRIPT_DIR = 'transcripts_live'     # never live_*: the recordings clean-up deletes those
@@ -14,6 +17,8 @@ LOCK_BUDGET = 15.0      # longest a clip may wait for the chunk being transcribe
 KEEP_DAYS = 3
 MAX_LAG = 300.0         # behind the recording by more than this, the rolling transcript pauses
 DEFAULT_RTF = 0.5       # real-time factor assumed before one is measured
+MARGIN = 3.0            # seconds the recording needs past a chunk's end before it is read (the muxer is that far behind)
+KEEP_WORDS = 900.0      # seconds of words kept in memory for clips
 
 
 def extract_audio(recording, start, dur, out_wav):
@@ -71,3 +76,168 @@ def prune_daily(data, now=None, days=KEEP_DAYS, log=None):
         if log:
             log('', path, 'transcript')
     return removed
+
+
+def _mid(w):
+    return (w['s'] + w['e']) / 2
+
+
+class Transcriber:
+    """Transcribes a growing recording in small chunks on its own thread. Words are kept on the recording's clock as
+    {'s','e','w'}; those before the next seam go to the daily file, the rest wait in memory for the next chunk to replace."""
+
+    def __init__(self, sess, data, language, model=None, whisper=None, extract=None, clock=time.monotonic):
+        self.sess, self.data, self.language, self.model = sess, Path(data), language, model
+        self.default_whisper = whisper is None
+        self.whisper = whisper or (lambda wav, lang, spec, folder: captions.run_whisper(wav, lang, spec, folder))
+        self.extract = extract or extract_audio
+        self.clock = clock
+        self.lock = threading.Lock()
+        self.tag = Path(model).name[:14] if model else 'default'
+        self.spec = None
+        self.covered_until = 0.0
+        self.cut = 0.0              # words before it are final and already in the daily file
+        self.buf = []               # every word kept: the final ones of the last KEEP_WORDS seconds, then the tail
+        self.floor = 0.0            # buf holds words only from here on
+        self.holes = []             # stretches a failed chunk left without words
+        self.speeds = []
+        self.chunk = chunk_length(DEFAULT_RTF)
+        self.hindi = False
+        self.errors = 0
+        self.skipped_s = 0.0
+        self.paused = False
+        self.reason = None
+        self.thread = None
+
+    @property
+    def rtf(self):
+        return sum(self.speeds) / len(self.speeds) if self.speeds else DEFAULT_RTF
+
+    @property
+    def tail(self):
+        with self.lock:
+            return [w for w in self.buf if _mid(w) >= self.cut]
+
+    def start(self):
+        self.thread = threading.Thread(target=self._run, name='live-transcript-' + self.sess.id[:8], daemon=True)
+        self.thread.start()
+        return self
+
+    def join(self, timeout=None):
+        if self.thread:
+            self.thread.join(timeout)
+
+    def status(self):
+        with self.lock:
+            lag = self.sess.now() - self.covered_until
+            return {'covered_until': round(self.covered_until, 1), 'lag': round(max(0.0, lag), 1), 'rtf': round(self.rtf, 2),
+                    'chunk': round(self.chunk, 1), 'model': self.tag, 'paused': self.paused, 'reason': self.reason,
+                    'errors': self.errors, 'skipped_s': round(self.skipped_s, 1)}
+
+    def words(self, a, b):
+        """Copies of the words inside [a, b] of the recording, shifted to start at 0; None when this stretch is not all covered."""
+        with self.lock:
+            if self.covered_until < b or a < self.floor or (self.language is None and self.hindi):
+                return None
+            if any(a < hole_end and hole_start < b for hole_start, hole_end in self.holes):
+                return None
+            return [{'start': max(0.0, w['s'] - a), 'end': min(b - a, w['e'] - a), 'text': w['w']} for w in self.buf if a <= _mid(w) <= b]
+
+    def _mirror(self):
+        self.sess.state['transcript'] = self.status()
+
+    def _write(self, words):
+        try:
+            append_daily(self.data, self.sess.id, self.sess.t0, words)
+        except OSError:
+            self.errors += 1
+
+    def _run(self):
+        try:
+            with tempfile.TemporaryDirectory(prefix='live-transcript-') as folder:
+                self._loop(Path(folder) / 'chunk.wav')
+        except Exception:      # noqa: BLE001 - a transcriber that dies must not take the session with it
+            self.errors += 1
+        finally:
+            try:
+                with self.lock:
+                    tail = [w for w in self.buf if _mid(w) >= self.cut]
+                    self.cut = self.covered_until
+                self._write(tail)
+                self._mirror()
+            except Exception:      # noqa: BLE001
+                pass
+
+    def _loop(self, wav):
+        sess, stop = self.sess, self.sess.stop_ev
+        while not sess.t0:
+            if stop.wait(1):
+                return
+        end, extra = None, 0
+        while True:
+            if end is None and stop.is_set():
+                end = sess.now()
+            if end is None and sess.now() - self.covered_until > MAX_LAG:
+                self.paused, self.reason = True, 'behind'
+                return
+            self.chunk = chunk_length(self.rtf)
+            if end is None:
+                until = self.covered_until + self.chunk
+                if sess.now() < until + MARGIN:
+                    stop.wait(1)
+                    continue
+            else:
+                if end - self.covered_until < 1.0 or extra >= 2:
+                    return
+                until, extra = min(self.covered_until + self.chunk, end), extra + 1
+            if self.default_whisper and self.spec is None:
+                try:      # outside the gate: resolving the model can check the network or download it
+                    self.spec = captions._spec(self.language, self.model)
+                except Exception:      # noqa: BLE001
+                    self.errors += 1
+                    if end is not None:
+                        return
+                    stop.wait(30)
+                    continue
+            self._chunk(wav, max(0.0, self.covered_until - OVERLAP), until)
+            self._mirror()
+
+    def _chunk(self, wav, begin, until):
+        got = None
+        for _ in range(2):
+            try:
+                self.extract(self.sess.rec, begin, until - begin, wav)
+                with captions.GATE.chunk():
+                    t = self.clock()
+                    result = self.whisper(wav, self.language, self.spec or self.model, self.data)
+                    took = self.clock() - t
+                got = result
+                break
+            except Exception:      # noqa: BLE001 - the message can carry file paths; only the count is kept
+                self.errors += 1
+            finally:
+                wav.unlink(missing_ok=True)
+        if got is None:
+            self._skip(until)
+            return
+        words = [{'s': w['start'] + begin, 'e': w['end'] + begin, 'w': w['text']} for w in got.get('words', [])]
+        with self.lock:
+            merged = merge_words(self.buf, words, self.cut)
+            seam = until - OVERLAP / 2
+            final = [w for w in merged if self.cut <= _mid(w) < seam]
+            self.floor = max(self.floor, until - KEEP_WORDS)
+            self.buf = [w for w in merged if w['e'] > self.floor]
+            self.cut, self.covered_until = seam, until
+            self.speeds = (self.speeds + [took / (until - begin)])[-5:]
+            self.hindi = got.get('language') == 'hi'
+        self._write(final)
+
+    def _skip(self, until):
+        """Give up on a stretch: its tail is final now, and the next chunk starts where this one ended."""
+        with self.lock:
+            tail = [w for w in self.buf if _mid(w) >= self.cut]
+            self.holes.append((self.covered_until, until))
+            self.skipped_s += until - self.covered_until
+            self.cut = self.covered_until
+            self.covered_until = until
+        self._write(tail)

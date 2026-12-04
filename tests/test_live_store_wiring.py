@@ -237,6 +237,7 @@ class StartLive(Wired):
         p = patch.object(live_session.LiveSession, 'start', lambda self: None)
         p.start()
         self.addCleanup(p.stop)
+        self.store.set_setting('live_transcript', 'off')      # no rolling transcriber thread here
 
     def test_start_live_records_the_session(self):
         A = self.A

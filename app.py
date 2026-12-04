@@ -39,7 +39,15 @@ async def lifespan(application):
  try:       # settle clips a crash left half-made; a broken live database must never stop the app
   import live_store
   s_=live_store_handle()
-  if s_:live_store.reconcile(s_,DATA,list(LIVE),report=lambda m:report.log_error('live store',m));live_store.start_janitor(s_,DATA)
+  if s_:
+   import live_transcript
+   def log_transcript(clip_id,path,reason):
+    try:s_.log_deletion(clip_id,path,reason)
+    except Exception as e:report.log_error('live store','could not log a transcript deletion: '+str(e))
+   try:live_store.reconcile(s_,DATA,list(LIVE),report=lambda m:report.log_error('live store',m))
+   except Exception as e:report.log_error('live store','start-up: '+str(e))
+   try:live_store.start_janitor(s_,DATA,transcripts_prune=lambda now:live_transcript.prune_daily(DATA,now,log=log_transcript))
+   except Exception as e:report.log_error('live store','start-up: '+str(e))
  except Exception as e:report.log_error('live store','start-up: '+str(e))
  try:yield
  finally:application.processing_queue.close()
@@ -798,10 +806,13 @@ def live_clip(sess,start,dur,why,chat_feature,clip_id,name):
  real=_dur(out);lap('cut');live_call('update_clip_end',clip_id,start+real)
  lang=o['language'];want_caps=o.get('captions',True) is not False
  if want_caps:
-  res=transcribe(out,0,real,DATA,lambda m:None,('hinglish' if lang=='hinglish' else lang),label='live clip')   # app default (large-v3-turbo): 'base' garbled Dominican Spanish
-  words=res['words']
-  if res.get('language')=='hi' and lang in (None,'hinglish'):
-   words=[dict(w,text=to_hinglish(w['text'])) for w in words]
+  rolling=getattr(sess,'transcriber',None)
+  words=rolling.words(start,start+real) if rolling and lang!='hinglish' else None      # the rolling transcript already covers this stretch
+  if not isinstance(words,list):
+   res=transcribe(out,0,real,DATA,lambda m:None,('hinglish' if lang=='hinglish' else lang),label='live clip')   # app default (large-v3-turbo): 'base' garbled Dominican Spanish
+   words=res['words']
+   if res.get('language')=='hi' and lang in (None,'hinglish'):
+    words=[dict(w,text=to_hinglish(w['text'])) for w in words]
  else:words=[]
  text=' '.join(w['text'] for w in words);lap('captions')
  title,hook,llm=live_title(text,lang)
@@ -844,7 +855,7 @@ def start_live(target,opts,creator=None,before=24,after=14):
   language=live_session.live_language(opts.get('live_language') if creator is not None else opts.get('language'))
   sess=live_session.LiveSession(target,DATA,live_render,before,after)
   sess.creator=creator;sess.auto=bool(creator);sess.max_seconds=LIVE_AUTO_HOURS*3600 if creator else None
-  sess.clip_every=clip_every
+  sess.clip_every=clip_every;sess.transcriber=None
   sess.opts={'layout':opts.get('layout','blur'),'caption_style':opts.get('caption_style',captions.DEFAULT_STYLE),'language':language,
              'cam':opts.get('cam') or {'x':0,'y':0,'w':.25,'h':.3},'game':opts.get('game') or {'x':.25,'y':0,'w':.75,'h':1},
              'aspect':opts.get('aspect','vertical'),'resolution':opts.get('resolution',1080),'fps':opts.get('fps',0),'top':opts.get('top') if isinstance(opts.get('top'),(int,float)) else .32,'creator':creator,
@@ -852,7 +863,11 @@ def start_live(target,opts,creator=None,before=24,after=14):
   for k in styling.KEYS+brands.KEYS+hooks.KEYS:
    if opts.get(k) not in (None,''):sess.opts[k]=opts[k]
   live_call('session_started',sess.id,sess.dir.name,bool(creator));sess.on_end=lambda s_:live_call('session_ended',s_.id)
-  prune_live();LIVE[sess.id]=sess;sess.start();return sess.id
+  prune_live();LIVE[sess.id]=sess;sess.start()
+  if live_store_handle() and live_call('get_setting','live_transcript')!='off':
+   import live_transcript
+   sess.transcriber=live_transcript.Transcriber(sess,DATA,language,live_call('get_setting','live_model') or None).start()
+  return sess.id
 
 @app.post('/live/start')
 def live_start(b:dict):

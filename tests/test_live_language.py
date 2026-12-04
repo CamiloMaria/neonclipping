@@ -73,9 +73,9 @@ class StartLive(unittest.TestCase):
         cls.tmp.cleanup()
 
     def setUp(self):
-        p = patch.object(live_session.LiveSession, 'start', lambda self: None)
-        p.start()
-        self.addCleanup(p.stop)
+        for p in (patch.object(live_session.LiveSession, 'start', lambda self: None), patch('live_transcript.Transcriber')):
+            p.start()
+            self.addCleanup(p.stop)
         self.A.LIVE.clear()
         self.addCleanup(self.A.LIVE.clear)
 
@@ -130,6 +130,32 @@ class StartLive(unittest.TestCase):
         self.assertEqual(export.call_args[0][0]['language'], 'es')
         self.assertEqual(export.call_args.kwargs['job'], out['file'])
         self.assertEqual(out['title'], 'T')
+
+    def test_live_render_reuses_rolling_words(self):
+        A = self.A
+
+        def cut(cmd, **kw):
+            Path(cmd[-1]).write_bytes(b'0' * 20000)
+            return Mock(returncode=0, stderr='')
+        words = [{'text': t, 'start': i, 'end': i + .5} for i, t in enumerate('uno dos tres cuatro cinco'.split())]
+
+        def fake_export(body, job=None):
+            A.state[job] = {'status': 'done'}
+            self.addCleanup(A.state.pop, job, None)
+            return {'job': job}
+        export, transcribe = Mock(side_effect=fake_export), Mock()
+        rolling = Mock()
+        rolling.words.return_value = words
+        sess = Mock(id='e' * 32, rec=A.DATA / 'live.mp4', opts={'language': 'es', 'cam': {}, 'game': {}, 'captions': True}, state={'title': ''}, transcriber=rolling)
+        sess.now.return_value = 100
+        with patch('subprocess.run', cut), patch('encoders.h264', return_value=[['-c:v', 'libx264']]), patch.object(A, '_dur', return_value=20.0), \
+                patch.object(A, 'transcribe', transcribe), patch('highlights._audio', side_effect=RuntimeError('no audio')), \
+                patch('smart._model', return_value=None), patch.object(A, 'start_export', export):
+            out = A.live_render(sess, 40, 20, 'why', 0.5)
+        self.addCleanup(lambda: (A.DATA / (out['file'] + '.mp4')).unlink(missing_ok=True))
+        rolling.words.assert_called_once_with(40, 60.0)
+        transcribe.assert_not_called()
+        self.assertEqual(export.call_args[0][0]['words'], words)
 
 
 if __name__ == '__main__':

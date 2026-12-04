@@ -325,7 +325,9 @@ class StartUp(unittest.TestCase):
             self.assertIsNotNone(store)
             reconcile.assert_called_once()
             self.assertEqual(reconcile.call_args.args[:2], (store, data))
-            start.assert_called_once_with(store, data)
+            start.assert_called_once()
+            self.assertEqual(start.call_args.args, (store, data))
+            self.assertTrue(callable(start.call_args.kwargs['transcripts_prune']))
         finally:
             store.close()
 
