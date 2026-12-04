@@ -32,6 +32,8 @@ try:MIN_FREE_GB = float(os.environ.get('NEONCLIPPING_MIN_FREE_GB', '8'))   # an 
 except ValueError:MIN_FREE_GB = 8.0
 RECONNECTS = 5     # attempts to resume the recording after the connection drops, before the session counts as lost
 RETRY_PAUSE = 5    # seconds x attempt number between two reconnect attempts
+ROLLOVER_LEAD = 10.0    # an unattended session asks for its successor this many seconds before its length limit ...
+ROLLOVER_GRACE = 90.0   # ... and keeps recording at most this long past the limit while the successor has not recorded yet
 CHAT_BACKOFF = 3       # seconds before the YouTube chat reader retries; doubles on every failure ...
 CHAT_BACKOFF_MAX = 120  # ... up to this
 CHATLOG_DIR = 'chatlogs'   # under the data folder, and never named live_*: the recordings clean-up deletes those
@@ -166,6 +168,10 @@ class LiveSession:
         self.auto = False            # unattended: capped length, disk guard
         self.on_end = None           # called once with the session when it stops for any reason
         self.max_seconds = None
+        self.created = time.time()
+        self.on_rollover = None      # called once with the session shortly before its length limit; the app starts the successor
+        self.next_session = None     # the successor, set by the app while it starts
+        self._rolled = False
         self.clip_every = 0
         self.moments = None          # the clip finder, when the app attached one
         self._moments_logged = set()
@@ -182,6 +188,8 @@ class LiveSession:
         self.state = {'id': self.id, 'status': 'starting', 'stage': 'Starting the recorder', 'platform': self.kind, 'target': self.ref,
                       'clips': [], 'chat_now': 0, 'chat_unique': 0, 'hist_n': 0, 'msgs30': 0, 'hype': 0, 'hype_label': 'quiet', 'title': '', 'baseline': 0.0, 'spikes': 0, 'elapsed': 0, 'chat': 'connecting', 'pending': 0, 'error': None,
                       'reconnecting': False, 'reconnects': 0, 'timer_skipped': 0, 'chat_errors': 0, 'chat_error': None, 'chatlog_error': None}
+
+        self.state.update(next=None, previous=None)      # ids of the sessions this one hands over to and takes over from
 
     # ---- helpers
     def _set(self, **kw):
@@ -374,11 +382,16 @@ class LiveSession:
         """Why an unattended session must stop now: 'length', 'disk' or None."""
         if not self.auto:
             return None
-        if self.max_seconds and self.now() > self.max_seconds:
+        if self.max_seconds and self.now() > self.max_seconds and not self._successor_starting():
             return 'length'
         if shutil.disk_usage(self.dir).free < MIN_FREE_GB * 1024 ** 3:
             return 'disk'
         return None
+
+    def _successor_starting(self):
+        """True while the session that takes over has not recorded its first bytes yet, for at most ROLLOVER_GRACE past the limit."""
+        nxt = self.next_session
+        return nxt is not None and nxt.state['status'] == 'starting' and self.now() <= self.max_seconds + ROLLOVER_GRACE
 
     def _note_limit(self):
         if self.stop_ev.is_set():                      # a manual stop that raced the limit keeps its own status
@@ -503,6 +516,9 @@ class LiveSession:
                         break
                     continue
                 done_bucket = int(time.time() // BUCKET) - 1
+                if self.auto and self.max_seconds and self.on_rollover and not self._rolled and self.now() >= self.max_seconds - ROLLOVER_LEAD:
+                    self._rolled = True
+                    threading.Thread(target=self.on_rollover, args=(self,), daemon=True).start()
                 self.limit = self._limit_reason()
                 if self.limit:
                     self._terminate()

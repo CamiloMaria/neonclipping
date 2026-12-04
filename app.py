@@ -907,17 +907,22 @@ def live_window(opts):
  import live_session
  return live_session.live_window(opts)
 
-def start_live(target,opts,creator=None,before=24,after=14):
- """Start one live-clipping session (used by the Live panel and by the creator watcher). Only one runs at a time."""
+def start_live(target,opts,creator=None,before=24,after=14,rollover_of=None):
+ """Start one live-clipping session (used by the Live panel and by the creator watcher). Only one runs at a time,
+ except that rollover_of names the running session this one takes over from."""
  import live_session,live_moments,llm,smart
  global MOMENTS_BOARD
  with LIVE_LOCK:
-  if any(s_.state['status'] in ('starting','recording') for s_ in LIVE.values()):raise RuntimeError('A live session is already running. Stop it first.')
+  if any(s_.state['status'] in ('starting','recording') and s_.id!=rollover_of for s_ in LIVE.values()):raise RuntimeError('A live session is already running. Stop it first.')
   clip_every=live_session.clip_interval(opts.get('clip_every',0))
   language=live_session.live_language(opts.get('live_language') if creator is not None else opts.get('language'))
   sess=live_session.LiveSession(target,DATA,live_render,before,after)
   sess.creator=creator;sess.auto=bool(creator);sess.max_seconds=LIVE_AUTO_HOURS*3600 if creator else None
   sess.clip_every=clip_every;sess.transcriber=None
+  def roll(old):      # a failed hand-over leaves the old session to end at its limit as before
+   try:start_live((old.kind,old.ref,old.url),opts,creator,before,after,rollover_of=old.id)
+   except Exception as e:report.log_error('live rollover',type(e).__name__)
+  if creator:sess.on_rollover=roll
   sess.opts={'layout':opts.get('layout','blur'),'caption_style':opts.get('caption_style',captions.DEFAULT_STYLE),'language':language,
              'cam':opts.get('cam') or {'x':0,'y':0,'w':.25,'h':.3},'game':opts.get('game') or {'x':.25,'y':0,'w':.75,'h':1},
              'aspect':opts.get('aspect','vertical'),'resolution':opts.get('resolution',1080),'fps':opts.get('fps',0),'top':opts.get('top') if isinstance(opts.get('top'),(int,float)) else .32,'creator':creator,
@@ -935,12 +940,16 @@ def start_live(target,opts,creator=None,before=24,after=14):
    'detectors':{k:detectors.get(k,d) is True for k,d in live_moments.DEFAULT_DETECTORS.items()},
    'keywords':[str(k) for k in stored('live_keywords',list,live_moments.DEFAULT_KEYWORDS)],'supersede':lambda cid:live_call('mark_superseded',cid)},
    MOMENTS_BOARD,model=lambda:llm.model_name() or smart._model(False))
+  old=LIVE.get(rollover_of) if rollover_of else None
+  if old is not None:old._set(next=sess.id);old.next_session=sess;sess._set(previous=old.id)
   prune_live();sess.state['transcript']=None;LIVE[sess.id]=sess;sess.start()      # the key is there before a poll can see the session
   if live_store_handle() and live_call('get_setting','live_transcript')!='off':
    import live_transcript
    sess.transcriber=live_transcript.Transcriber(sess,DATA,language,live_call('get_setting','live_model') or None).start()
   sess.moments.start()      # outside the check above: Clip now and the timer go through the finder even without a transcript
-  return sess.id
+ follow=getattr(WATCHER,'follow',None)      # after the lock: the watcher holds its own lock while it starts a session
+ if creator and follow:follow(creator,sess.id)
+ return sess.id
 
 @app.post('/live/start')
 def live_start(b:dict):
@@ -953,10 +962,9 @@ def live_start(b:dict):
 
 @app.get('/live-active')
 def live_active():
- """The running live session, if any, so the page can re-attach to it after a reload."""
- for s_ in LIVE.values():
-  if s_.state['status'] in ('starting','recording'):return {'live':s_.id}
- return {'live':None}
+ """The running live session, if any (the newest while one hands over to the next), so the page can re-attach to it after a reload."""
+ running=[s_ for s_ in list(LIVE.values()) if s_.state['status'] in ('starting','recording')]
+ return {'live':max(running,key=lambda s_:getattr(s_,'created',0)).id if running else None}
 
 SPEED={'running':False,'last':None,'error':None}
 SPEED_MODELS=('tiny','base','small','medium','large-v3','large-v3-turbo','default')

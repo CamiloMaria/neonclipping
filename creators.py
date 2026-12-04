@@ -127,10 +127,9 @@ def attach(app, data, live, start_live):
         return counts
 
     def session_of(cid):
-        for s in live.values():
-            if getattr(s, 'creator', None) == cid and s.state['status'] in ('starting', 'recording'):
-                return s
-        return None
+        """The creator's newest running session: while one hands over to the next, both run."""
+        running = [s for s in list(live.values()) if getattr(s, 'creator', None) == cid and s.state['status'] in ('starting', 'recording')]
+        return max(running, key=lambda s: getattr(s, 'created', 0)) if running else None
 
     def anything_running():
         return any(s.state['status'] in ('starting', 'recording') for s in live.values())
