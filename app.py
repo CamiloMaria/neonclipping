@@ -993,6 +993,28 @@ def live_speed_start(b:dict=None):
 def live_speed_state():
  return dict(SPEED)
 
+import live_health
+ALERTS=None      # the phone-alert sender, made on first use (never at import)
+def alerts():
+ global ALERTS
+ if ALERTS is None:ALERTS=live_health.Alerts(DATA)
+ return ALERTS
+@app.get('/live/alerts')
+def live_alerts():return alerts().setup()
+@app.post('/live/alerts/code')
+def live_alerts_code(b:dict):
+ """The topic is a secret; this desktop-only POST is the one place it is shown, so no GET can cache or prefetch it."""
+ topic=alerts().topic(create=True);link='ntfy://ntfy.sh/'+topic
+ return {'topic':topic,'link':link,'qr':live_health.qr_svg(link)}
+@app.post('/live/alerts/test')
+def live_alerts_test(b:dict):
+ alerts().test();return alerts().setup()
+@app.post('/live/alerts/received')
+def live_alerts_received(b:dict):
+ alerts().received();return alerts().setup()
+@app.get('/alerts')
+def alerts_page():return HTMLResponse((ROOT/'alerts.html').read_text(encoding='utf-8'))
+
 @app.get('/live/{lid}')
 def live_state(lid:str):
  if lid not in LIVE:raise HTTPException(404,'Live session not found (the app was restarted).')

@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Avisos al teléfono</title>
+<style>
+ :root { color-scheme: light dark; }
+ body { font: 16px/1.5 system-ui, sans-serif; max-width: 34rem; margin: 2rem auto; padding: 0 1rem; }
+ button { font: inherit; padding: .5rem 1rem; margin: .25rem .25rem .25rem 0; cursor: pointer; }
+ #qr svg { width: 14rem; height: 14rem; background: #fff; padding: .5rem; }
+ #topic { font-family: monospace; font-size: 1.1rem; word-break: break-all; user-select: all; }
+ .note { opacity: .75; }
+</style>
+</head>
+<body>
+<h1>Avisos al teléfono</h1>
+<p>1. Instala ntfy. 2. Escanea este código. 3. Enviar aviso de prueba</p>
+<p><button id="show">Mostrar código</button></p>
+<div id="code" hidden>
+ <div id="qr"></div>
+ <p>Si no puedes escanear, en ntfy suscríbete al tema: <span id="topic"></span></p>
+ <p class="note">En iPhone escribe el tema a mano; en Android el código abre la aplicación.</p>
+</div>
+<p><button id="test">Enviar aviso de prueba</button><button id="got">Me llegó</button></p>
+<p id="state"></p>
+<p class="note">Si la PC se apaga, no llegan avisos</p>
+<script>
+const $ = id => document.getElementById(id);
+// One fetch for every call; the POSTs carry a JSON body or the server answers 422.
+async function api(path, post) {
+  const r = await fetch(path, post ? {method: 'POST', headers: {'Content-Type': 'application/json'}, body: '{}'} : {});
+  if (!r.ok) throw new Error('HTTP ' + r.status);
+  return r.json();
+}
+function paint(s) { $('state').textContent = s.text; }
+async function refresh() { try { paint(await api('/live/alerts', false)); } catch (e) { $('state').textContent = 'No se pudo leer el estado'; } }
+async function act(path) { try { paint(await api(path, true)); } catch (e) { $('state').textContent = 'No se pudo completar la acción'; } }
+$('show').onclick = async () => {
+  try {
+    const c = await api('/live/alerts/code', true);
+    $('qr').innerHTML = c.qr || '';      // the SVG comes from the server's segno output
+    $('topic').textContent = c.topic;
+    $('code').hidden = false;
+  } catch (e) { $('state').textContent = 'No se pudo mostrar el código'; }
+};
+$('test').onclick = () => act('/live/alerts/test');
+$('got').onclick = () => act('/live/alerts/received');
+refresh();
+setInterval(refresh, 3000);
+</script>
+</body>
+</html>
