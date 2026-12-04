@@ -74,7 +74,7 @@ body:has(#clip-editor-view:not([hidden])) :is(main > header,main > footer,#readi
 .ed-note{color:var(--brand-text)}
 .ed-fixask{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:0 0 10px;padding:8px 12px;border-radius:12px;background:var(--brand-soft);border:1px solid var(--brand)}
 .ed-fixask s,.ed-gloss s{color:var(--text-muted)}.ed-fixask b{color:var(--brand-text)}.ed-fixask small{color:var(--text-muted)}
-html body .ed-fixask .mini-btn.hot,html body .ed-gloss-add .mini-btn{background:var(--brand)!important;border-color:var(--brand)!important;color:var(--brand-ink)!important;font-weight:600}
+html body .ed-fixask .mini-btn.hot,html body .ed-gloss-add .mini-btn{border-color:var(--brand)!important;font-weight:600}  /* outlined: Export changes is the view's one filled button */
 .ed-gloss{margin-top:14px;padding-top:12px;border-top:1px solid var(--hairline)}
 .ed-gloss-head{display:flex;align-items:baseline;gap:10px;margin-bottom:8px}.ed-gloss-head small{color:var(--text-muted)}
 .ed-gloss-list{display:flex;flex-wrap:wrap;gap:6px;max-height:120px;overflow:auto}

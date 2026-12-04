@@ -207,7 +207,8 @@ JS_PRIMARIES = r"""
   // Before the brand token exists the current accent is --pink.
   const token = rootStyle.getPropertyValue('--brand').trim() ? '--brand' : '--pink';
   const want = rgba(rootStyle.getPropertyValue(token).trim()).map(Math.round).join();
-  const els = [...root().querySelectorAll('*')].filter(e => shown(e) && e.getBoundingClientRect().width > 0
+  // Only things a person can press: a progress fill, a score bar or the barcode is brand-coloured data, not a second primary.
+  const els = [...root().querySelectorAll('button, a[href], [role=button], input[type=submit], input[type=button]')].filter(e => shown(e) && e.getBoundingClientRect().width > 0
     && rgba(getComputedStyle(e).backgroundColor).map(Math.round).join() === want);
   return { token, count: els.length, elements: els.slice(0, 20).map(hint), ids: els.slice(0, 20).map(e => e.id || hint(e)) };
 }
@@ -862,8 +863,9 @@ def check_crawl(args):
 def check_primaries(args):
     res = run(args, lambda pg, s, t, w: tag(s, t, w, **pg.evaluate(JS_PRIMARIES)), args.themes or ("dark",), widths=(1440,))
     worst = max(r["count"] for r in res)
-    ok = args.max_primaries is None or worst <= args.max_primaries
-    return ok, {"token": res[0]["token"], "max_per_state": worst, "limit": args.max_primaries,
+    limit = 1 if args.max_primaries is None else args.max_primaries  # one primary per state unless a run asks for another bound
+    ok = worst <= limit
+    return ok, {"token": res[0]["token"], "max_per_state": worst, "limit": limit,
                 "total_across_states": sum(r["count"] for r in res), "states": res}
 
 
@@ -1201,6 +1203,19 @@ def editor_page(browser, args, width=1440, readiness=None, theme="dark"):
     return ctx, page
 
 
+def advanced_tab(page, key, panels=False):
+    """Open the Advanced section on one tab (and its collapsed panels), so the buttons of that pane are on screen."""
+    if page.get_attribute(ADV_TOGGLE, "aria-expanded") != "true":
+        page.click(ADV_TOGGLE)
+        page.wait_for_timeout(300)
+    tab = f'#adv .tab[data-key="{key}"]'
+    if page.get_attribute(tab, "aria-selected") != "true":
+        page.click(tab)
+        page.wait_for_timeout(300)
+    if panels:
+        page.evaluate("document.querySelectorAll('#adv details').forEach(d => { d.open = true; })")
+
+
 def check_primaries_by_state(args):
     """Each state of Create clips has at most one filled primary, and it is the expected button."""
     failures, seen = [], []
@@ -1228,8 +1243,22 @@ def check_primaries_by_state(args):
         expect(page, "video, with a link", ["make"])
         page.fill("#url", "")
         expect(page, "video, link removed", [])
+        # the actions inside Advanced (Export clip, Split, Save) are secondary: no source leaves no filled button, a source leaves only its own
+        advanced_tab(page, "frame")
+        expect(page, "video, no link, Frame & layout open", [])
+        page.fill("#url", "https://example.com/watch?v=1")
+        expect(page, "video, with a link, Frame & layout open", ["make"])
+        advanced_tab(page, "tools", panels=True)
+        expect(page, "video, with a link, tools open", ["make"])
+        page.fill("#url", "")
+        page.click(ADV_TOGGLE)
         page.click('#input-seg [data-mode="live"]')
         expect(page, "live, idle", ["live-start"])
+        advanced_tab(page, "frame")
+        expect(page, "live, idle, Frame & layout open", ["live-start"])
+        advanced_tab(page, "tools", panels=True)
+        expect(page, "live, idle, tools open", ["live-start"])
+        page.click(ADV_TOGGLE)
         page.fill("#live-url", "https://twitch.tv/somebody")
         page.click("#live-start")
         page.wait_for_selector("#live-now:not([hidden])", state="visible", timeout=8000)
@@ -1248,6 +1277,28 @@ def check_primaries_by_state(args):
         expect(page, "video, file uploaded and no link", ["make"])
         for state in empty_states(page):  # one filled element in each empty and loading state of the other views
             expect(page, state, EMPTY_PRIMARIES[state])
+        # editing a saved clip: its Apply button sits in the pane beside the screen's source action and is not filled
+        page.route(re.compile(r"/library$"), lambda r: r.fulfill(json=walker_clips()))
+        page.route(re.compile(r"/clips/[0-9a-f]{32}/edit$"), lambda r: r.fulfill(json=walker_clip_edit(r.request.url.split("/")[-2])))
+        page.click('#input-seg [data-mode="live"]')
+        side_click(page, '[data-view="library"]')
+        page.wait_for_selector("#library .clip-card .menu-trigger")
+        page.locator("#library .clip-card .menu-trigger").first.click()
+        page.locator("#library .menu [role=menuitem]", has_text="Editar clip").first.click()
+        page.wait_for_selector("#saved-edit:not([hidden])", state="visible", timeout=8000)
+        expect(page, "editing a saved clip, live source", ["live-start"])
+        page.click('#input-seg [data-mode="video"]')
+        expect(page, "editing a saved clip, video source", ["make"])
+        # the clip editor: nothing to export yet, then Export changes is its one filled button
+        page.click(CLIP_EDITOR_NAV)
+        page.locator(".ed-clip").first.click()
+        page.wait_for_function("document.querySelector('#ed-count')?.textContent.trim() === '(2)' && document.querySelectorAll('.ed-swatch').length > 0", timeout=8000)
+        expect(page, "clip editor, no changes", [])
+        page.locator(".ed-tabs button", has_text="Subtítulos").click()
+        page.locator(".ed-style:not(.on)").first.click()
+        page.wait_for_function("!document.getElementById('ed-export').disabled", timeout=5000)
+        expect(page, "clip editor, a change to export", ["ed-export"])
+        page.unroute_all()
         # the update banner is chrome: with an update on offer the screen keeps exactly its own primary
         side_click(page, '[data-view="editor"]')
         offer_update(page)
@@ -2603,7 +2654,7 @@ def main():
     ap.add_argument("--strict", action="store_true", help="crawl: fail on untranslated strings even when no translator is loaded")
     ap.add_argument("--allow-unresolved", action="store_true", help="contrast: do not fail on text over unmeasurable backgrounds")
     ap.add_argument("--allow-unthemed", action="store_true", help="accept a page with no data-theme at all (app before the theme switch)")
-    ap.add_argument("--max-primaries", type=int, help="primaries: fail above this count in any state")
+    ap.add_argument("--max-primaries", type=int, help="primaries: fail above this count in any state (default 1)")
     ap.add_argument("checks", nargs="+", choices=sorted(CHECKS))
     args = ap.parse_args()
     args.base = args.base.rstrip("/")

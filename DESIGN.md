@@ -215,8 +215,10 @@ spike detector uses, so what the card shows is what the detector sees.
 
 ## Components
 
-- **Primary button.** One filled `primary` per state, ink `on-primary`, 40px, radius 10px. Secondary buttons are outlined; text buttons
-  are underlined. Every interactive part has hover, active, focus (a 2px `focus` ring with offset), disabled and loading states.
+- **Primary button.** One filled `primary` per state, ink `on-primary`, 40px, radius 10px. It is the screen's source action (Start live
+  clipping, Make clips); the actions of the panes under it (Export clip, Apply to this clip, Split, Save) are secondary, and in the clip
+  editor Export changes is the one filled button. Score bars, progress fills and the barcode are data, not buttons. Secondary buttons are
+  outlined; text buttons are underlined. Every interactive part has hover, active, focus (a 2px `focus` ring with offset), disabled and loading states.
 - **Status pill.** A dot plus a word, a tinted fill and a 1px tinted border, 22px high, radius 6px.
 - **Segmented control.** Buttons with `aria-pressed`; the open one sits on `panel` with a ring.
 - **Navigation.** 36px items with a hue-coloured icon and a mono group label; the active item lifts onto `panel` with a hairline.
