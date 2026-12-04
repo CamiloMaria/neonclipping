@@ -220,10 +220,11 @@ document.querySelectorAll('[data-view]').forEach(button => {
   button.onclick = () => {
     const view = button.dataset.view;
     document.querySelectorAll('[data-view]').forEach(nav => nav.classList.toggle('active', nav === button));
-    lightLiveNav(false);
+    $('side-live')?.classList.remove('active');
     for (const key of ['editor', 'library', 'youtube', 'creators']) {
       $(key + '-view').hidden = key !== view;
     }
+    lightLiveNav();
     if (view === 'library') refreshLibrary().catch(failLibrary);
     if (view === 'creators') loadCreators(true).catch(error => showError($('creator-note'), error));
     if (view === 'youtube' || view === 'creators') window.scrollTo(0, 0);
@@ -598,14 +599,16 @@ function setInputMode(next) {
   $('input-seg').querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', b.dataset.mode === inputMode));
   $('video-input').hidden = inputMode !== 'video';
   $('live-panel').hidden = inputMode !== 'live';
-  if (inputMode !== 'live' && $('side-live')?.classList.contains('active')) { lightLiveNav(false); document.querySelector('[data-view=editor]').classList.add('active'); }
+  lightLiveNav();
   updatePrimary();
 }
-// The sidebar Live item is lit instead of Create clips while the person is in live mode through it.
-function lightLiveNav(on) {
-  const live = $('side-live'); if (!live) return;
-  live.classList.toggle('active', on);
-  if (on) document.querySelector('[data-view=editor]').classList.remove('active');
+// While Create clips is on screen, the sidebar item of the source shown is the lit one: Live for the live source, Create clips for a video.
+// Every way into a source goes through setInputMode or the view buttons, so this is the one place that decides.
+function lightLiveNav() {
+  const live = $('side-live'), editor = document.querySelector('[data-view=editor]');
+  if (!live || !editor || $('editor-view').hidden) return;
+  live.classList.toggle('active', inputMode === 'live');
+  editor.classList.toggle('active', inputMode !== 'live');
 }
 // One filled primary per state: primaryFor says which of the four buttons, the others become secondary.
 function updatePrimary() {

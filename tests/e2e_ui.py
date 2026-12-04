@@ -1346,9 +1346,9 @@ def check_live_panel(args):
     with sync_playwright() as p:
         browser = p.chromium.launch(executable_path=args.chromium or chromium_path(), headless=True)
         ctx, page = editor_page(browser, args)
-        expect(page, "first load", visible=True, pane=False, urlVisible=False, pressed=["live"])
+        expect(page, "first load", visible=True, pane=False, urlVisible=False, pressed=["live"], nav=["side-live"])  # the live source is on screen: its sidebar item is the lit one
         page.click('#input-seg [data-mode="video"]')
-        expect(page, "video", visible=False, urlVisible=True, pressed=["video"], stored="video", speed="fast")  # the speed select is not the input switch
+        expect(page, "video", visible=False, urlVisible=True, pressed=["video"], stored="video", speed="fast", nav=["editor"])  # the speed select is not the input switch
         layout = page.evaluate("""() => { const top = id => document.getElementById(id).getBoundingClientRect(), label = document.querySelector('label[for=url]').getBoundingClientRect(),
           qs = document.getElementById('quick-start'), up = top('upload-video'), queue = document.querySelector('.queue-add-link').getBoundingClientRect();
           return { bannerAbove: !qs || qs.getBoundingClientRect().bottom <= label.top + 1, labelOverInput: top('url').top - label.bottom < 16, sameLine: Math.abs(up.top - queue.top) < 1.5 }; }""")
@@ -1365,7 +1365,7 @@ def check_live_panel(args):
         focus = page.evaluate("document.activeElement.dataset.mode")
         if focus != "live":
             failures.append({"step": "focus after Enter", "expected": "live", "observed": focus})
-        expect(page, "live again", visible=True, pane=False, urlVisible=False, pressed=["live"], stored="live")
+        expect(page, "live again", visible=True, pane=False, urlVisible=False, pressed=["live"], stored="live", nav=["side-live"])
         page.click('#input-seg [data-mode="video"]')
         side_click(page, '[data-view="library"]')
         side_click(page, '[data-view="editor"]')
@@ -1386,7 +1386,17 @@ def check_live_panel(args):
         page.reload()
         settle(page)
         page.evaluate(JS_LIB)
-        expect(page, "after reload", urlVisible=True, pressed=["video"])
+        expect(page, "after reload", urlVisible=True, pressed=["video"], nav=["editor"])
+        # live is remembered: coming back to Create clips, and loading the page again, both show the live source with its item lit
+        page.click('#input-seg [data-mode="live"]')
+        side_click(page, '[data-view="library"]')
+        expect(page, "another view lights its own item", nav=["library"])
+        side_click(page, '[data-view="editor"]')
+        expect(page, "Create clips in live mode", visible=True, pressed=["live"], nav=["side-live"])
+        page.reload()
+        settle(page)
+        page.evaluate(JS_LIB)
+        expect(page, "reload in live mode", visible=True, pressed=["live"], nav=["side-live"])
         ctx.close()
         browser.close()
     failures += touch_targets(args)

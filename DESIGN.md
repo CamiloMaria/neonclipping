@@ -221,7 +221,7 @@ spike detector uses, so what the card shows is what the detector sees.
   outlined; text buttons are underlined. Every interactive part has hover, active, focus (a 2px `focus` ring with offset), disabled and loading states.
 - **Status pill.** A dot plus a word, a tinted fill and a 1px tinted border, 22px high, radius 6px.
 - **Segmented control.** Buttons with `aria-pressed`; the open one sits on `panel` with a ring.
-- **Navigation.** 36px items with a hue-coloured icon and a mono group label; the active item lifts onto `panel` with a hairline.
+- **Navigation.** 36px items with a hue-coloured icon and a mono group label; the active item lifts onto `panel` with a hairline. While Create clips shows the live source, En vivo is the active item; with a video, Crear clips is.
 - **Menu and toast.** `panel` with a hairline and the stronger shadow.
 - **Errors.** An icon, the text and, when there is detail, a disclosure; never colour alone.
 
