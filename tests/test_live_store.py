@@ -1,4 +1,5 @@
 """The live clip store: a clip's state, its place in the recording, review transitions and the deletion log."""
+import os
 import sqlite3
 import sys
 import tempfile
@@ -290,9 +291,14 @@ class OpenFailure(unittest.TestCase):
     def opened(self, data):
         seen = []
         real = live_store.sqlite3.connect
+        target = (Path(data) / 'live.db').resolve()
         def connect(*a, **k):
-            seen.append(real(*a, **k))
-            return seen[-1]
+            db = real(*a, **k)
+            name = a[0] if a else k.get('database')
+            # Other threads of the process also use sqlite3.connect: count only this test's file.
+            if isinstance(name, (str, bytes, os.PathLike)) and Path(os.fsdecode(name)).resolve() == target:
+                seen.append(db)
+            return db
         with patch.object(live_store.sqlite3, 'connect', connect):
             with self.assertRaises(Exception):
                 live_store.open_store(data)
