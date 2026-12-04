@@ -147,6 +147,7 @@ WARM_LOCK=threading.Lock()
 def warm(spec,data=None):
     """Load the speech model into MODELS when it is not there yet (it may download), so a caller can do that before it
     takes the gate or starts a timer."""
+    if spec in MODELS:return      # no lock: a clip holding the gate must not wait behind another thread's download
     with WARM_LOCK:
         if spec not in MODELS:
             from faster_whisper import WhisperModel

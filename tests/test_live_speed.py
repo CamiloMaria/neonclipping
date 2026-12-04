@@ -142,6 +142,21 @@ class Warm(unittest.TestCase):
         self.assertEqual(load.call_args.args[1:], ('tiny', Path('d')))
 
 
+    def test_a_loaded_model_does_not_wait_for_another_download(self):
+        load = Mock()
+        for p in (patch.dict(captions.MODELS, {'tiny': 'model'}, clear=True), patch.object(captions, '_load', load)):
+            p.start()
+            self.addCleanup(p.stop)
+        done = threading.Event()
+        worker = threading.Thread(target=lambda: (captions.warm('tiny', Path('d')), done.set()), daemon=True)
+        captions.WARM_LOCK.acquire()      # another thread is downloading a different model
+        self.addCleanup(worker.join, WAIT)      # cleanups run last-in first: the lock goes before the join, and the patches outlive both
+        self.addCleanup(lambda: captions.WARM_LOCK.locked() and captions.WARM_LOCK.release())
+        worker.start()
+        self.assertTrue(done.wait(WAIT))
+        load.assert_not_called()
+
+
 class Wired(unittest.TestCase):
     """The app with a temporary data folder and clip database; a phone and the PC both reach it."""
     @classmethod
@@ -232,6 +247,31 @@ class SpeedRoutes(Wired):
         self.assertEqual(r.status_code, 409)
         spy.assert_not_called()
         self.assertFalse(self.A.SPEED['running'])
+
+    def test_speed_test_refused_while_a_video_export_runs(self):
+        self.recording('live_a')
+        spy = Mock(return_value=result(True))
+        with patch.object(self.A, '_dur', return_value=130.0), patch.dict(self.A.state, {'e' * 32: {'status': 'running'}}), patch('live_transcript.speed_test', spy):
+            r = self.pc.post('/live/speed-test', json={})
+        self.assertEqual(r.status_code, 409)
+        self.assertEqual(r.json()['detail'], 'Clips are being made. Try again when they finish.')
+        spy.assert_not_called()
+        self.assertFalse(self.A.SPEED['running'])
+
+    def test_a_video_export_started_meanwhile_voids_the_result(self):
+        self.recording('live_a')
+        job = 'f' * 32
+
+        def late(*a, **kw):
+            self.A.state[job] = {'status': 'running'}      # an export starts while the test runs
+            return result(False)
+
+        self.addCleanup(self.A.state.pop, job, None)
+        with patch.object(self.A, '_dur', return_value=130.0), patch('live_transcript.speed_test', Mock(side_effect=late)):
+            self.pc.post('/live/speed-test', json={})
+            done = self.wait_idle()
+        self.assertTrue(done['last']['void'])
+        self.assertIsNone(self.store.get_setting('live_transcript'))      # kept, but it does not switch rolling transcription off
 
     def test_speed_test_needs_a_recording(self):
         spy = Mock()

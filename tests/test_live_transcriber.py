@@ -292,6 +292,20 @@ class AppWiring(AppRig):
         sid = A.start_live(TARGET, {})
         self.assertIsNone(A.LIVE[sid].transcriber)
 
+    def test_the_transcript_key_exists_when_the_session_becomes_visible(self):
+        A = self.A
+        seen = []
+
+        class Watching(dict):
+            def __setitem__(self, key, sess):
+                seen.append('transcript' in sess.state)
+                super().__setitem__(key, sess)
+
+        self.store.set_setting('live_transcript', 'off')      # the key must not depend on the transcriber starting
+        with patch.object(A, 'LIVE', Watching()):
+            A.start_live(TARGET, {})
+        self.assertEqual(seen, [True])
+
     def test_janitor_prune_hook_removes_old_transcripts(self):
         from fastapi.testclient import TestClient
         A = self.A

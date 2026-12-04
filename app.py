@@ -868,7 +868,7 @@ def start_live(target,opts,creator=None,before=24,after=14):
   for k in styling.KEYS+brands.KEYS+hooks.KEYS:
    if opts.get(k) not in (None,''):sess.opts[k]=opts[k]
   live_call('session_started',sess.id,sess.dir.name,bool(creator));sess.on_end=lambda s_:live_call('session_ended',s_.id)
-  prune_live();LIVE[sess.id]=sess;sess.start()
+  prune_live();sess.state['transcript']=None;LIVE[sess.id]=sess;sess.start()      # the key is there before a poll can see the session
   if live_store_handle() and live_call('get_setting','live_transcript')!='off':
    import live_transcript
    sess.transcriber=live_transcript.Transcriber(sess,DATA,language,live_call('get_setting','live_model') or None).start()
@@ -907,7 +907,7 @@ def speed_run(src,model):
  import live_transcript
  try:
   res=live_transcript.speed_test(src,DATA,None if model=='default' else model,store=live_store_handle())
-  void=live_busy()      # a session that started meanwhile shared the machine: the numbers are kept but prove nothing
+  void=busy()      # a session or an export that ran meanwhile shared the machine: the numbers are kept but prove nothing
   if void:res=dict(res,void=True)
   live_call('set_setting','speed_test:'+model,json.dumps(res))
   if not res['ok'] and not void and (live_call('get_setting','live_model') or 'default')==model:live_call('set_setting','live_transcript','off')    # rolling transcription would fall behind on this PC
@@ -921,6 +921,7 @@ def live_speed_start(b:dict=None):
  model=(b or {}).get('model','default')
  if model not in SPEED_MODELS:raise HTTPException(400,'Unknown model.')
  if live_busy():raise HTTPException(409,'A live session is running. Try again when it ends.')
+ if busy():raise HTTPException(409,'Clips are being made. Try again when they finish.')
  src=speed_source()      # ffprobe runs before the lock, so a slow one cannot block the next request
  if not src:raise HTTPException(400,'Record a live session of at least 2 minutes first.')
  with SPEED_LOCK:
