@@ -7,6 +7,7 @@ from unittest.mock import Mock, patch
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(ROOT / 'tests'))      # the wiring module is imported by name, also when this one runs as tests.test_live_judge
 
 import test_live_store_wiring as wiring
 
@@ -64,7 +65,7 @@ class LiveJudge(Judged):
         self.assertEqual(body['description'], 'Se pelean por una arepa.')
         self.assertEqual(body['hashtags'], ['arepa', 'pelea', 'casa', 'humor', 'viral'])
         self.assertEqual(body['punch_words'], ['uno', 'tres'])
-        self.assertIn('Pelea por la arepa', body['post_caption'])
+        self.assertEqual(body['post_caption'], 'Pelea por la arepa\n\nSe pelean por una arepa.\n\n#arepa #pelea #casa #humor #viral')
         prompt = self.complete.call_args.args[1]['prompt']
         self.assertIn('CATEGORY:', prompt)
         self.assertIn('Spanish', prompt)
@@ -106,6 +107,13 @@ class LiveJudge(Judged):
         out, _ = self.render()
         self.assertNotIn('http', out['title'])
         self.assertNotIn('http', self.export.call_args.args[0]['title'])
+        self.complete.return_value = answer(title='mira https://a.b/c esto')
+        self.assertEqual(self.render()[0]['title'], 'mira esto')
+        self.complete.return_value = answer(title='https://a.b/c')      # nothing left of the judge's title: the key line stands in
+        out, row = self.render({'why': 'una razón clara'})
+        self.assertEqual((out['title'], row['provisional']), ('una razón clara', 0))
+        self.complete.side_effect = RuntimeError('boom')
+        self.assertEqual(self.render({'why': 'mira https://a.b/c esto'})[0]['title'], 'mira esto')
 
 
 if __name__ == '__main__':

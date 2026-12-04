@@ -801,8 +801,8 @@ def live_judge(text,language,key,allowed=True):
    elif len(text.split())<4:error='short'
    else:out=smart._judge(m,text,language=language,categories=live_store.CATEGORIES)
   except Exception as e:error=type(e).__name__;report.log_error('live judge',error)
- title=smart._LINKS.sub('',str(out.get('title') or '')).strip()
- if not out or not title:title=smart._LINKS.sub('',cut_words(key,60)).strip() or 'Clip en vivo'
+ title=' '.join(smart._LINKS.sub('',str(out.get('title') or '')).split())
+ if not out or not title:title=cut_words(smart._LINKS.sub('',key),60) or 'Clip en vivo'
  return {'title':title,'hook':out.get('hook',''),'description':out.get('description',''),'hashtags':out.get('hashtags',[]),'highlight_words':out.get('highlight_words',[]),
          'category':out.get('category'),'llm':out['score']/10 if out else None,'provisional':not out,'error':error}
 
