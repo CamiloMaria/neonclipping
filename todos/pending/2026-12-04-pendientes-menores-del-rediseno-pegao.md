@@ -20,6 +20,11 @@ Diseño:
 - La página `/m` es solo oscura por diseño, y muestra a la vez varios rellenos naranja (duración elegida, "Cortar ahora", "Guardar"). El control `primaries-by-state` no la cubre.
 - No hay tarjetas de KPI ni nota de datos ficticios: la aplicación muestra datos del propio usuario.
 
+Comprobaciones del navegador sensibles al reloj (`tests/e2e_ui.py`), sin arreglar:
+
+- `live-card`, paso "retry pauses": exige que la segunda pausa entre reintentos sea al menos 1,5 veces la primera. En una corrida completa sobre un directorio vacío midió 3,6 s y 3,9 s y falló; la misma comprobación sola, un minuto después, pasó. Es una medida de tiempo real, no un defecto de la pantalla.
+- `live-panel` espera 3 s el selector de archivos y `i18n` espera 12 s la actividad; no fallaron en esta corrida, pero dependen del mismo reloj.
+
 Preguntas para el dueño (nada de esto es texto de la interfaz que se renderiza, por eso no se tocó):
 
 - `report.py:149-150`: el cuerpo prellenado del issue de GitHub sigue bilingüe inglés y hindi ("What happened / क्या हुआ"). Se ve en la página de GitHub, no en la aplicación.
