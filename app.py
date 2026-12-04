@@ -35,6 +35,7 @@ def quiet_resets(loop,context):
  loop.default_exception_handler(context)
 @asynccontextmanager
 async def lifespan(application):
+ global HEALTH
  asyncio.get_running_loop().set_exception_handler(quiet_resets)
  import llm;llm.METER=live_meter
  lock_=None
@@ -42,6 +43,7 @@ async def lifespan(application):
   import live_store
   lock_=live_store.acquire_lock(DATA)      # a second copy on this folder must not settle the first copy's clip in progress
   s_=live_store_handle() if lock_ else None
+  if lock_:HEALTH=live_health.Health(DATA,lambda:list(LIVE.values()),live_call,WATCHER,alerts(),ai_limited).start()      # one period passes before its first look
   if not lock_:report.log_error('live store','another copy of NeonClipping is using this data folder; it settles interrupted clips and removes old ones')
   if s_:
    import live_transcript
@@ -56,6 +58,8 @@ async def lifespan(application):
  try:yield
  finally:
   llm.METER=None
+  if HEALTH:HEALTH.stop()
+  HEALTH=None
   application.processing_queue.close()
   if lock_:live_store.release_lock(lock_)
 
@@ -995,6 +999,7 @@ def live_speed_state():
 
 import live_health
 ALERTS=None      # the phone-alert sender, made on first use (never at import)
+HEALTH=None      # the app-wide health loop, started with the lifespan and stopped with it
 ALERTS_LOCK=threading.Lock()
 def alerts():
  global ALERTS
@@ -1014,6 +1019,8 @@ def live_alerts_test(b:dict):
 @app.post('/live/alerts/received')
 def live_alerts_received(b:dict):
  alerts().received();return alerts().setup()
+@app.get('/live/health')
+def live_health_status():return HEALTH.status() if HEALTH else live_health.idle_status()
 @app.get('/alerts')
 def alerts_page():return HTMLResponse((ROOT/'alerts.html').read_text(encoding='utf-8'))
 
