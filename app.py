@@ -798,7 +798,7 @@ def live_clip(sess,start,dur,why,chat_feature,clip_id,name):
  real=_dur(out);lap('cut');live_call('update_clip_end',clip_id,start+real)
  lang=o['language'];want_caps=o.get('captions',True) is not False
  if want_caps:
-  res=transcribe(out,0,real,DATA,lambda m:None,('hinglish' if lang=='hinglish' else lang))   # app default (large-v3-turbo): 'base' garbled Dominican Spanish
+  res=transcribe(out,0,real,DATA,lambda m:None,('hinglish' if lang=='hinglish' else lang),label='live clip')   # app default (large-v3-turbo): 'base' garbled Dominican Spanish
   words=res['words']
   if res.get('language')=='hi' and lang in (None,'hinglish'):
    words=[dict(w,text=to_hinglish(w['text'])) for w in words]
