@@ -247,9 +247,9 @@ class LiveRender(Wired):
 class StartLive(Wired):
     def setUp(self):
         super().setUp()
-        p = patch.object(live_session.LiveSession, 'start', lambda self: None)
-        p.start()
-        self.addCleanup(p.stop)
+        for p in (patch.object(live_session.LiveSession, 'start', lambda self: None), patch('live_moments.Moments.start')):      # no recorder, no finder thread
+            p.start()
+            self.addCleanup(p.stop)
         self.store.set_setting('live_transcript', 'off')      # no rolling transcriber thread here
 
     def test_start_live_records_the_session(self):

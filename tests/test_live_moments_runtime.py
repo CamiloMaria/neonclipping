@@ -189,6 +189,16 @@ class MomentsTests(unittest.TestCase):
         loud, chat = spy.call_args_list[1].kwargs['loud'], spy.call_args_list[1].kwargs['chat']      # shifted to the span's start at 260
         self.assertEqual((len(loud), loud[39], loud[40], loud[41]), (340, 0.0, 1.0, 0.0))
         self.assertEqual((chat[139], chat[140:150], chat[150]), (0.0, [1.0] * 10, 0.0))
+
+        # a session that does not start on a multiple of 10 s keeps its buckets where they were noted
+        g = self.rig()
+        for k in range(15):
+            if k != 5:      # a quiet bucket the session never reported
+                g.m.note_bucket(3.0 + k * 10, 40 if k == 9 else 10, 5, 0)
+        series = g.m._buckets(0.0, 200.0)
+        self.assertEqual((series[0], series[5], len(series)), ((3.0, 10), (53.0, 0), 15))
+        heat = live_moments.chat_heat(series, 200)
+        self.assertEqual((heat[92], heat[93:103], heat[103]), (0.0, [1.0] * 10, 0.0))
         r.m._tick()
         self.assertEqual(len(r.sess.launches), 2)
         for h in r.sess.launches:
@@ -445,6 +455,13 @@ class MomentsTests(unittest.TestCase):
         self.assertEqual([h.start for h in r.sess.launches if h.meta['origin'] == 'timer'], [395.0])
         self.assertEqual(r.state['unsnapped'], 1)
         self.assertEqual(r.sess.state['held'], 0)
+
+        # a stream that never started has nothing to read: no pass, no model call, no fallback mode
+        asked = []
+        r = self.rig(wholepass=True, model=lambda: asked.append(1) or 'cloud:x')
+        r.sess.t0 = None
+        r.m.drain(timeout=60.0)
+        self.assertEqual((asked, r.state['producer'], r.state['fallback']), ([], 'whole', False))
 
         # renders that never end hold the drain until its timeout, then nothing stays in the cap and the thread is gone
         r = self.rig(moments_clock=StepClock(100.0))

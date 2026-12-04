@@ -90,6 +90,10 @@ class Buckets(unittest.TestCase):
         with patch('report.log_error') as log:
             self.assertEqual(s._bucket(self.done, -1e9), -1e9)
         log.assert_called_once_with('live moments', 'RuntimeError')
+        with patch('report.log_error') as log:      # the same failure on the next buckets is not logged again
+            s._bucket(self.done, -1e9)
+            s._bucket(self.done, -1e9)
+        log.assert_not_called()
 
     def test_spanish_reactions_count_as_funny(self):
         s = self.s
@@ -98,6 +102,16 @@ class Buckets(unittest.TestCase):
             s._note_chat('u', text)
             self.assertEqual(sum(r['funny'] for r in s.reactions.values()), 1, text)
         self.assertIsNone(chat_replay.KINDS['funny'].search('jajajaja diablo'))
+        for text, kind in (('js', 'funny'), ('jss', 'funny'), ('jajsjs', 'funny'), ('jajajaja', 'funny'), ('💀', 'funny'), (':skull:', 'funny'),
+                           ('woooow', 'hype'), ('waooo', 'hype'), ('wow', 'hype'), ('diablos', 'hype'), ('qué lo qué', 'hype'), ('se armó', 'hype')):
+            s.reactions.clear()
+            s._note_chat('u', text)
+            self.assertEqual(sum(r[kind] for r in s.reactions.values()), 1, text)
+        for text in ('trabajaja', 'node js', 'ja'):
+            s.reactions.clear()
+            s._note_chat('u', text)
+            self.assertEqual(sum(sum(r.values()) for r in s.reactions.values()), 0, text)
+        s.reactions.clear()
         s.reactions.clear()
         s._note_chat('u', 'diablo')
         self.assertEqual(sum(r['hype'] for r in s.reactions.values()), 1)
@@ -193,22 +207,31 @@ class Running(wiring.Wired):
     def test_start_live_attaches_a_clip_finder_with_stored_settings(self):
         A = self.A
         self.store.set_setting('live_keywords', '["boda"]')
-        self.store.set_setting('live_detectors', '{"keywords": true}')
-        sess = A.LIVE[A.start_live(wiring.TARGET, {})]
+        self.store.set_setting('live_detectors', '{"keywords": true, "chat": true}')
+        with patch('llm.model_name', return_value='cloud:x'):
+            sess = A.LIVE[A.start_live(wiring.TARGET, {})]
+            self.assertEqual(sess.moments.model(), 'cloud:x')
         settings = sess.moments.settings
         self.assertEqual(settings['keywords'], ['boda'])
-        self.assertEqual(settings['detectors'], live_moments.DEFAULT_DETECTORS)
+        self.assertEqual(settings['detectors'], {**live_moments.DEFAULT_DETECTORS, 'chat': True})
         self.assertIs(settings['wholepass'], True)
         self.assertEqual(settings['clip_every'], 0)
         self.assertIs(sess.moments.board, A.MOMENTS_BOARD)
+        cid = 'c' * 32      # a finder replacing an earlier clip flags the store row that was reserved for it
+        self.store.reserve_clip(cid, sess.id, None, 'live_x/recording.ts', 0, 20, 'd' * 32)
+        self.assertTrue(settings['supersede'](cid))
+        self.assertEqual(self.store.clip(cid)['superseded'], 1)
         sess.moments.stop()
-        A.LIVE.clear()
-        for key, value in (('live_keywords', 'not json'), ('live_detectors', '[1]'), ('live_wholepass', 'off')):      # unusable values fall back
-            self.store.set_setting(key, value)
-        sess = A.LIVE[A.start_live(wiring.TARGET, {'clip_every': 5})]
-        settings = sess.moments.settings
-        self.assertEqual((settings['keywords'], settings['detectors'], settings['wholepass'], settings['clip_every']),
-                         (live_moments.DEFAULT_KEYWORDS, live_moments.DEFAULT_DETECTORS, False, 5))
+        for key, value, detectors in (('live_detectors', '[1]', live_moments.DEFAULT_DETECTORS),      # unusable values fall back
+                                      ('live_detectors', '{"keywords": "false", "paid": 1}', {**live_moments.DEFAULT_DETECTORS, 'keywords': False})):
+            A.LIVE.clear()
+            for k, v in (('live_keywords', 'not json'), ('live_wholepass', 'off'), (key, value)):
+                self.store.set_setting(k, v)
+            sess = A.LIVE[A.start_live(wiring.TARGET, {'clip_every': 5})]
+            settings = sess.moments.settings
+            self.assertEqual((settings['keywords'], settings['detectors'], settings['wholepass'], settings['clip_every']),
+                             (live_moments.DEFAULT_KEYWORDS, detectors, False, 5))
+            sess.moments.stop()
 
     def test_finder_runs_without_store_or_transcription(self):
         A = self.A

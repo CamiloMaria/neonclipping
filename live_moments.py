@@ -369,7 +369,7 @@ class Moments:
             if tr is not None:
                 tr.join(max(0.0, end - self.clock()))
             self._final = True
-            if self.settings.get('wholepass'):
+            if self.settings.get('wholepass') and self.sess.t0:      # a stream that never started has nothing to read
                 self._pass(max(0.0, end - self.clock()))
             while self.clock() < end:
                 self._tick()
@@ -738,12 +738,17 @@ class Moments:
             self.offer('whole', a + p['start'], p['end'] - p['start'], p['why'], meta={'category': p['category'], 'why': p['why']})
 
     def _buckets(self, a, b):
-        """Chat counts of the 10 s buckets from 5 minutes before a up to b, without gaps and shifted to start at a."""
+        """Chat counts of the 10 s buckets from 5 minutes before a up to b, without gaps and shifted to start at a.
+
+        The session's buckets start at its own offset (the recording does not begin on a multiple of 10 s), so each one keeps
+        the time it was noted at and the gaps are filled at a 10 s step from the first."""
         with self._lock:
-            counts = {int(t // 10): c for t, c, _, _ in self._chat if a - 300 <= t < b}
-        if not counts:
+            rows = [(t, c) for t, c, _, _ in self._chat if a - 300 <= t < b]
+        if not rows:
             return []
-        return [(k * 10 - a, counts.get(k, 0)) for k in range(min(counts), max(counts) + 1)]
+        first = min(t for t, _ in rows)
+        counts = {round((t - first) / 10): c for t, c in rows}
+        return [(first + n * 10 - a, counts.get(n, 0)) for n in range(max(counts) + 1)]
 
     def _window(self, a, b, words, status, info=None):
         info = info or {}

@@ -347,7 +347,7 @@ class AppRig(unittest.TestCase):
         self.store = live_store.open_store(self.data)
         self.addCleanup(self.store.close)
         for p in (patch.object(A, 'DATA', self.data), patch.object(A, 'STORE', self.store), patch.object(A, 'STORE_TRIED', False),
-                  patch('report.log_error'), patch.object(live_session.LiveSession, 'start', lambda self: None)):
+                  patch('report.log_error'), patch.object(live_session.LiveSession, 'start', lambda self: None), patch('live_moments.Moments.start')):
             p.start()
             self.addCleanup(p.stop)
         A.LIVE.clear()

@@ -907,7 +907,7 @@ def start_live(target,opts,creator=None,before=24,after=14):
   detectors=stored('live_detectors',dict,{})
   if MOMENTS_BOARD is None:MOMENTS_BOARD=live_moments.Board()
   sess.moments=live_moments.Moments(sess,{'wholepass':live_call('get_setting','live_wholepass')!='off','language':language,'clip_every':clip_every if clip_every>0 else 0,
-   'detectors':{k:bool(detectors.get(k,d)) for k,d in live_moments.DEFAULT_DETECTORS.items()},
+   'detectors':{k:detectors.get(k,d) is True for k,d in live_moments.DEFAULT_DETECTORS.items()},
    'keywords':[str(k) for k in stored('live_keywords',list,live_moments.DEFAULT_KEYWORDS)],'supersede':lambda cid:live_call('mark_superseded',cid)},
    MOMENTS_BOARD,model=lambda:llm.model_name() or smart._model(False))
   prune_live();sess.state['transcript']=None;LIVE[sess.id]=sess;sess.start()      # the key is there before a poll can see the session

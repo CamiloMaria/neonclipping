@@ -47,9 +47,9 @@ class LiveBusy(unittest.TestCase):
                   patch('storage.save_folder', self.save_folder), patch('threading.Timer', Mock()), patch('updater.threading', Mock())):
             p.start()
             self.addCleanup(p.stop)
-        p = patch('live_transcript.Transcriber')      # start_live must not leave a rolling transcriber thread behind
-        p.start()
-        self.addCleanup(p.stop)
+        for p in (patch('live_transcript.Transcriber'), patch('live_moments.Moments.start')):      # start_live must not leave a transcriber or finder thread behind
+            p.start()
+            self.addCleanup(p.stop)
         self.A.LIVE.clear()
         self.addCleanup(self.A.LIVE.clear)
 

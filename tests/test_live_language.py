@@ -74,7 +74,7 @@ class StartLive(unittest.TestCase):
         cls.tmp.cleanup()
 
     def setUp(self):
-        for p in (patch.object(live_session.LiveSession, 'start', lambda self: None), patch('live_transcript.Transcriber')):
+        for p in (patch.object(live_session.LiveSession, 'start', lambda self: None), patch('live_transcript.Transcriber'), patch('live_moments.Moments.start')):
             p.start()
             self.addCleanup(p.stop)
         self.A.LIVE.clear()

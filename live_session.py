@@ -39,8 +39,9 @@ CHATLOG_DAYS = 7
 CHAT_KINDS = {'textMessage': 'text', 'superChat': 'superchat', 'superSticker': 'sticker', 'newSponsor': 'member'}
 PAID_KINDS = frozenset(CHAT_KINDS.values()) - {'text'}
 # Spanish chat reactions, counted on top of chat_replay.KINDS (which stays as the VOD flow uses it)
-LIVE_REACTIONS = {'funny': re.compile(r'\bjaja+|\bj(?:s+j)+s*', re.I),
-                  'hype': re.compile(r'\b(?:diablo|wao|wow+|qu[eé] lo qu[eé]|tremendo|se arm[oó]|pelea)\b', re.I)}
+# a bare 'js' counts only as the whole message, so "node js" does not
+LIVE_REACTIONS = {'funny': re.compile(r'\b(?:ja){2,}a*\b|^\W*js+j*\W*$|\b(?:ja)*j+s[js]+\b|💀|:skull:', re.I),
+                  'hype': re.compile(r'\b(?:diablos?|wa+o+|wo+w+|qu[eé] lo qu[eé]|tremendo|se arm[oó]|pelea)\b', re.I)}
 
 
 def recorder_cmd(url):
@@ -167,6 +168,7 @@ class LiveSession:
         self.max_seconds = None
         self.clip_every = 0
         self.moments = None          # the clip finder, when the app attached one
+        self._moments_logged = set()
         self.chat_at = 0.0           # wall time of the last chat message
         self.counts = collections.Counter()
         self.paid = collections.Counter()
@@ -307,9 +309,16 @@ class LiveSession:
                 try:
                     done(clip)
                 except Exception as e:             # a failing callback never changes how the cut ended
-                    report.log_error('live moments', type(e).__name__)
+                    self._moments_error(e)
             with self.lock:
                 self.state['pending'] = max(0, self.state['pending'] - 1)
+
+    def _moments_error(self, e):
+        """Logs an error from the clip finder's side once per type; a failure that repeats every bucket must not fill the log."""
+        name = type(e).__name__
+        if name not in self._moments_logged:
+            self._moments_logged.add(name)
+            report.log_error('live moments', name)
 
     def launch(self, start, dur, why, feature, meta=None, done=None):
         self._schedule_cut(start, dur, why, feature, 0, meta, done)
@@ -438,7 +447,7 @@ class LiveSession:
             try:
                 self.moments.note_bucket(done_bucket * BUCKET - self.t0, c, people, paid)   # the bucket start, in session seconds
             except Exception as e:                 # the finder never ends the session
-                report.log_error('live moments', type(e).__name__)
+                self._moments_error(e)
         if len([h for h in hist if h]) < 6:
             return last_clip                               # not enough chat history yet
         mu = statistics.mean(hist)
@@ -534,7 +543,7 @@ class LiveSession:
                 try:
                     self.moments.drain()
                 except Exception as e:   # the held clips are lost, but on_end below still runs
-                    report.log_error('live moments', type(e).__name__)
+                    self._moments_error(e)
             if self.on_end:
                 try:
                     self.on_end(self)
