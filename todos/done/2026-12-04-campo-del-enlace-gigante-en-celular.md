@@ -7,6 +7,8 @@ prioridad: P2
 archivos:
   - "composer.css:3 (el campo `#url` usa `flex:1 1 360px`)"
   - "style.css:95 (a 760 px o menos `.url-row` pasa a `flex-direction:column`)"
+cerrado: 2026-12-04
+estado: "completado — en 02b7032 el ancho base de 360 px de `#url` solo aplica desde 761 px (`composer.css:5`) y a 760 px o menos usa `flex:none` (`composer.css:6`); el control create-order de `tests/e2e_ui.py` exige 30 < alto <= 100 px a 390 y 760 px y pasó en b63ceea sobre datos vacíos y con datos"
 ---
 
 ## Problema
