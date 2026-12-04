@@ -339,7 +339,8 @@ function showResultsOverview(batch, job) {
   overview.append(list);
 }
 async function showMake(resumeId){const url=$('url').value.trim();if(!resumeId&&!url&&!id){status('Paste a video link or upload a file first.');return;}
- const b=$('make');b.disabled=true;updatePrimary();$('make-results').hidden=false;$('make-grid').replaceChildren();$('make-overview').hidden=true;$('make-progress').style.width='2%';$('make-steps').innerHTML=makeStepsMarkup('source');
+ const b=$('make');const held=[b,$('resume-make')].includes(document.activeElement);b.disabled=true;updatePrimary();$('make-results').hidden=false;if(held)$('make-results').focus({preventScroll:true});   // the button that started the batch is disabled or hidden now: keep a keyboard user's place at the results
+ $('make-grid').replaceChildren();$('make-overview').hidden=true;$('make-progress').style.width='2%';$('make-steps').innerHTML=makeStepsMarkup('source');
  try{const {job}=resumeId?await request('/make/'+resumeId+'/resume',{}):await request('/make',{...(url?{url}:{id}),count:Number($('count').value),mode:$('mode').value,source_height:Number(($('srcq')||{}).value)||1080,accurate:$('accurate').value,min_len:Number($('minlen').value),max_len:Number($('length').value),layout:makeLayout(),aspect:$('aspect').value,resolution:Number($('resolution').value),fps:Number($('fps').value),cam:rect.cam,game:rect.game,top:Number($('top').value)/100,caption_style:style,language:$('language').value==='auto'?'':$('language').value,...(()=>{const pe=$('part-end')&&$('part-end').value.trim();if(!pe)return {};const a0=hms($('part-start').value||'0'),b0=hms(pe);return b0>a0?{from_s:a0,to_s:b0}:{};})()});
   localStorage.setItem('neon-last-make',job);refreshResume();
   const shown=new Set();
@@ -452,7 +453,11 @@ const liveClock=sec=>{const h=Math.floor(sec/3600),m=String(Math.floor(sec%3600/
 const setText=(el,text)=>{if((window.I18n?I18n.original(el):el.textContent)!==text)el.textContent=text;};
 // the window of a clip is [start, end] in session seconds; its mark goes in the middle, between the chat peak and the end of the clip
 const clipMoment=c=>c.start!=null&&c.end!=null?(c.start+c.end)/2:c.at!=null?c.at:c.start;
+// a live button that disables itself while it has focus would drop a keyboard user at the top of the page: focus moves to the card, so the next Tab reaches the live buttons
+const liveHeld=()=>{const a=document.activeElement;return !!(a&&a!==document.body&&a.closest&&a.closest('#live-panel'));};
+const liveKeepFocus=held=>{const a=document.activeElement;if(held&&(a===document.body||a.disabled))$('live-card').focus({preventScroll:true});};
 function renderLive(s){
+ const held=liveHeld();
  liveStartingSince=s&&s.status==='starting'?liveStartingSince||Date.now():null;
  // one sample per completed server bucket; buckets the page missed while the tab slept stay gaps
  const last=liveSamples[liveSamples.length-1];
@@ -476,6 +481,7 @@ function renderLive(s){
  setText($('lv-cutting'),s&&s.pending?'Cutting '+s.pending+'…':'');
  $('live-now').disabled=!LIVE_CUTTABLE.includes(view.phase);
  $('live-stop').disabled=view.phase==='idle'||LIVE_OVER.includes(view.phase);
+ liveKeepFocus(held);
 }
 // an error shows once per distinct message until a new session starts, so a poll does not re-open a box the person closed
 function liveFail(e){const key=String(e&&e.message||e);if(key===liveErrorKey)return;liveErrorKey=key;showError($('live-error'),e);}
@@ -493,7 +499,7 @@ function stopLivePolling(){clearInterval(liveTimer);liveTimer=null;clearTimeout(
 // After the session ends or the app forgets it, wait for the next one (the app restarted, or a creator went live) and attach to it.
 function liveFollow(){stopLivePolling();liveTimer=setInterval(async()=>{try{const r=await request('/live-active');if(r.live&&r.live!==liveId)attachLive(r.live,false);}catch(e){}},10000);}
 function startLivePolling(){stopLivePolling();liveFails=0;liveTimer=setInterval(livePoll,2000);livePoll();}
-function attachLive(id,show){if(show)setInputMode('live');if(liveId===id)return;liveId=id;liveReset();$('live-box').hidden=false;$('live-start').disabled=true;setLiveDot(true);startLivePolling();}
+function attachLive(id,show){const held=liveHeld();if(show)setInputMode('live');if(liveId===id)return;liveId=id;liveReset();$('live-box').hidden=false;$('live-start').disabled=true;liveKeepFocus(held);setLiveDot(true);startLivePolling();}
 async function livePoll(){const id=liveId;if(!id)return;
  try{const s=await request('/live/'+id);if(id!==liveId)return;
   if(liveFails){liveFails=0;if(!liveTimer)liveTimer=setInterval(livePoll,2000);}

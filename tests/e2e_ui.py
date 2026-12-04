@@ -2342,6 +2342,35 @@ def check_keyboard(args):
                     fail(f"focus from {where} is not lost to the page body after resizing to {width} px", got=d)
             if page.evaluate(JS_DRAWER_STATE)["expanded"] != "false":
                 fail("the drawer is closed after the round trip", got=page.evaluate(JS_DRAWER_STATE))
+        # Start live clipping by keyboard: the button disables itself, and focus must land on the live card instead of falling to the page body
+        LIVE_MOCK.attach(ctx)
+        LIVE_MOCK.use(LIVE_CARD_STATES["recording"][1], series=True, active=False)
+        page.reload()
+        settle(page)
+        page.evaluate(JS_LIB)
+        page.fill("#live-url", "https://www.youtube.com/watch?v=Dxi1CRQMQZo")
+        page.focus("#live-start")
+        page.keyboard.press("Enter")
+        located(page, "wait_for_selector", '#live-card:not([data-phase="idle"])', state="attached")
+        page.wait_for_timeout(300)
+        active = page.evaluate("document.activeElement && document.activeElement.id")
+        if active != "live-card":
+            fail("after Enter on Start live clipping focus moves to the live card", active=active)
+        LIVE_MOCK.off()
+        # Make clips by keyboard: the button is disabled while the batch runs, and focus must land on the results instead of the page body
+        page.route(re.compile(r"/make$"), lambda r: r.fulfill(json={"job": MAKE_JOB}) if r.request.method == "POST" else r.fallback())
+        page.route(re.compile(rf"/make/{MAKE_JOB}$"), lambda r: r.fulfill(json=walker_make_done()))
+        page.reload()
+        settle(page)
+        page.evaluate(JS_LIB)
+        page.click(f'{INPUT_SEG} [data-mode="video"]')
+        page.fill("#url", "https://www.youtube.com/watch?v=AAAAAAAAAAA")
+        page.focus("#make")
+        page.keyboard.press("Enter")
+        located(page, "wait_for_selector", "#make-overview .result-marker", timeout=8000)
+        active = page.evaluate("document.activeElement && document.activeElement.id")
+        if active != "make-results":
+            fail("after Enter on Make clips focus moves to the results", active=active)
         ctx.close()
         browser.close()
     return not failures, {"failures": failures}
