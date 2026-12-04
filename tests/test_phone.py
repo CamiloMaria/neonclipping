@@ -44,7 +44,8 @@ class PhoneGate(unittest.TestCase):
         cls.guards = [patch('updater.is_checkout', return_value=True), patch('updater.latest', return_value='f' * 40),
                       patch('updater._install', Mock(side_effect=AssertionError('must not run'))),
                       patch('updater.restart', Mock(side_effect=AssertionError('must not run'))),
-                      patch('storage.save_folder', Mock(side_effect=AssertionError('must not run')))]
+                      patch('storage.save_folder', Mock(side_effect=AssertionError('must not run'))),
+                      patch('live_health._post', Mock(side_effect=AssertionError('must not run')))]
         for g in cls.guards:
             g.start()
         cls.phone = TestClient(A.app, client=('192.168.1.50', 40000), base_url=WIFI)      # a phone on the Wi-Fi

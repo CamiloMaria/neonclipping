@@ -8,7 +8,7 @@
  :root { color-scheme: light dark; }
  body { font: 16px/1.5 system-ui, sans-serif; max-width: 34rem; margin: 2rem auto; padding: 0 1rem; }
  button { font: inherit; padding: .5rem 1rem; margin: .25rem .25rem .25rem 0; cursor: pointer; }
- #qr svg { width: 14rem; height: 14rem; background: #fff; padding: .5rem; }
+ #qr svg { max-width: 100%; height: auto; background: #fff; padding: .5rem; }
  #topic { font-family: monospace; font-size: 1.1rem; word-break: break-all; user-select: all; }
  .note { opacity: .75; }
 </style>
@@ -23,7 +23,7 @@
  <p class="note">En iPhone escribe el tema a mano; en Android el código abre la aplicación.</p>
 </div>
 <p><button id="test">Enviar aviso de prueba</button><button id="got">Me llegó</button></p>
-<p id="state"></p>
+<p id="state" aria-live="polite"></p>
 <p class="note">Si la PC se apaga, no llegan avisos</p>
 <script>
 const $ = id => document.getElementById(id);

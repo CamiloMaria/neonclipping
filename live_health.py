@@ -7,6 +7,7 @@ import json
 import os
 import re
 import secrets
+import tempfile
 import threading
 import time
 import urllib.error
@@ -47,28 +48,29 @@ class Alerts:
         self.path = Path(data) / 'ntfy.json'
         self._post, self._clock, self._sleep, self._url = post or _post, clock, sleep, url
         self._lock = threading.Lock()
+        self._topic_lock = threading.Lock()
         self._delivered, self._pending, self._failed = set(), {}, {}      # kind -> sent / in-flight token / time of last failure
         self._test = {'state': 'none', 'error': None, 'sent_at': None}
         self._last_failure = None
         self.thread = None      # the newest send, so a test can wait for it
 
     def topic(self, create=False):
-        try:
-            t = json.loads(self.path.read_text(encoding='utf-8')).get('topic')
-            if isinstance(t, str) and _TOPIC.fullmatch(t):
-                return t
-        except (OSError, ValueError, AttributeError):
-            pass
-        if not create:
-            return None
-        t = secrets.token_urlsafe(16)
-        self.path.parent.mkdir(parents=True, exist_ok=True)
-        tmp = self.path.with_name(self.path.name + '.tmp')
-        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-        with os.fdopen(fd, 'w', encoding='utf-8') as f:
-            json.dump({'topic': t}, f)
-        os.replace(tmp, self.path)
-        return t
+        with self._topic_lock:      # two callers creating at once must agree on one topic
+            try:
+                t = json.loads(self.path.read_text(encoding='utf-8')).get('topic')
+                if isinstance(t, str) and _TOPIC.fullmatch(t):
+                    return t
+            except (OSError, ValueError, AttributeError):
+                pass
+            if not create:
+                return None
+            t = secrets.token_urlsafe(16)
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+            fd, tmp = tempfile.mkstemp(dir=self.path.parent, prefix='ntfy-', suffix='.tmp')      # unique and 0600
+            with os.fdopen(fd, 'w', encoding='utf-8') as f:
+                json.dump({'topic': t}, f)
+            os.replace(tmp, self.path)
+            return t
 
     def setup(self):
         with self._lock:
@@ -80,9 +82,7 @@ class Alerts:
 
     def _send(self, title, message):
         """Both tries; returns None when delivered, else '<HTTP code or exception type>'. The topic never leaves this frame."""
-        topic = self.topic()
-        if topic is None:
-            return 'sin código'
+        topic = self.topic()      # callers checked that one exists
         body = json.dumps({'topic': topic, 'title': report.redact(title), 'message': report.redact(message), 'priority': 4,
                            'tags': ['warning']}).encode('utf-8')
         failure = None
@@ -104,6 +104,10 @@ class Alerts:
         self.thread.start()
 
     def test(self):
+        if self.topic() is None:      # nothing was attempted, so last_failure stays as it was
+            with self._lock:
+                self._test = {'state': 'failed', 'error': 'sin código', 'sent_at': None}
+            return
         with self._lock:
             if self._test['state'] == 'sending':
                 return

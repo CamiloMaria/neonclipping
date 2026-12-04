@@ -995,10 +995,12 @@ def live_speed_state():
 
 import live_health
 ALERTS=None      # the phone-alert sender, made on first use (never at import)
+ALERTS_LOCK=threading.Lock()
 def alerts():
  global ALERTS
- if ALERTS is None:ALERTS=live_health.Alerts(DATA)
- return ALERTS
+ with ALERTS_LOCK:
+  if ALERTS is None:ALERTS=live_health.Alerts(DATA)
+  return ALERTS
 @app.get('/live/alerts')
 def live_alerts():return alerts().setup()
 @app.post('/live/alerts/code')

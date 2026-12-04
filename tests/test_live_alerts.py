@@ -1,6 +1,7 @@
 """Phone alerts: the ntfy topic is a secret, one alert goes out per trigger, and a failed send is tried again later."""
 import http.server
 import importlib
+import importlib.util
 import json
 import os
 import re
@@ -48,9 +49,10 @@ class Base(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.addCleanup(self.tmp.cleanup)
         self.clock = Clock()
+        self.sleeps = []
 
     def alerts(self, post, **kw):
-        return Alerts(self.tmp.name, post=post, clock=self.clock, sleep=lambda s: None, **kw)
+        return Alerts(self.tmp.name, post=post, clock=self.clock, sleep=self.sleeps.append, **kw)
 
 
 class Sending(Base):
@@ -63,12 +65,40 @@ class Sending(Base):
         self.assertTrue(re.fullmatch(r'[A-Za-z0-9_-]{22}', topic))
         self.assertTrue(self.alerts(post).topic() == topic)
         self.assertTrue(a.topic(create=True) == topic)
-        self.assertTrue(a.raise_('chat', 'Chat caído', 'sin mensajes'))
+        self.assertTrue(a.raise_('chat', 'Caído https://example.com/live/abc?x=1 en /home/camilo/clips',
+                                 'Ver /home/camilo/clips/a.ts y https://youtube.com/watch?v=zzz'))
         a.thread.join(5)
         url, body, timeout = post.call_args.args
+        sent = json.loads(body)
         self.assertTrue(url == 'https://ntfy.sh/')
-        self.assertTrue(json.loads(body)['topic'] == topic)
+        self.assertTrue(sent['topic'] == topic)
         self.assertFalse(leaked(topic, url, json.dumps(a.setup()), a.active()))
+        self.assertEqual((timeout, sent['priority'], sent['tags']), (live_health.SEND_TIMEOUT, 4, ['warning']))
+        self.assertEqual(live_health.SEND_TIMEOUT, 10)
+        # links and user names are redacted, in the title and in the message, before anything leaves the PC
+        self.assertEqual(sent['title'], 'Caído <link:example.com> en /home/<user>/clips')
+        self.assertEqual(sent['message'], 'Ver /home/<user>/clips/a.ts y <link:youtube.com>')
+        self.assertFalse(any(raw in body.decode() for raw in ('https://', 'camilo', 'zzz')))
+        self.two_callers_create_one_topic()
+
+    def two_callers_create_one_topic(self):
+        for i in range(100):
+            a = Alerts(Path(self.tmp.name) / f'race{i}')
+            gate, got, errors = threading.Barrier(2), [], []
+
+            def create():
+                gate.wait()
+                try:
+                    got.append(a.topic(create=True))
+                except Exception as e:
+                    errors.append(type(e).__name__)
+            threads = [threading.Thread(target=create) for _ in range(2)]
+            for t in threads:
+                t.start()
+            for t in threads:
+                t.join(5)
+            self.assertEqual(errors, [])
+            self.assertTrue(len(got) == 2 and got[0] == got[1] == a.topic())
 
     def test_one_alert_per_trigger_until_clear(self):
         post = Mock(return_value=200)
@@ -92,6 +122,8 @@ class Sending(Base):
         self.assertTrue(a.raise_('chat', 't', 'm'))
         a.thread.join(5)
         self.assertEqual(post.call_count, live_health.SEND_TRIES)
+        self.assertEqual(self.sleeps, [live_health.SEND_GAP])
+        self.assertEqual(live_health.SEND_GAP, 5)
         self.assertEqual(a.active(), set())
         self.clock.now += 30
         self.assertFalse(a.raise_('chat', 't', 'm'))
@@ -139,6 +171,9 @@ class Sending(Base):
         post = Mock(return_value=200)
         a = self.alerts(post)
         self.assertFalse(a.raise_('chat', 't', 'm'))
+        a.test()
+        state = a.setup()
+        self.assertEqual((state['state'], state['text'], state['last_failure']), ('failed', 'No se pudo enviar: sin código', None))
         post.assert_not_called()
 
 
@@ -222,14 +257,22 @@ class Wired(Base):
 
     def setUp(self):
         super().setUp()
-        for p in (patch.object(self.A, 'DATA', Path(self.tmp.name)), patch.object(self.A, 'ALERTS', None)):
+        self.net = Mock(side_effect=AssertionError('a test must never reach ntfy.sh'))
+        for p in (patch.object(self.A, 'DATA', Path(self.tmp.name)), patch.object(self.A, 'ALERTS', None),
+                  patch('live_health._post', self.net)):
             p.start()
             self.addCleanup(p.stop)
+        self.addCleanup(lambda: self.net.assert_not_called())
 
     def test_qr_without_segno_shows_the_topic(self):
         with patch.dict(sys.modules, {'segno': None}):
             self.assertIsNone(live_health.qr_svg('ntfy://ntfy.sh/x'))
             r = self.pc.post('/live/alerts/code', json={})
+            # segno is imported inside qr_svg only: a fresh copy of the module still loads and works without it
+            spec = importlib.util.spec_from_file_location('live_health_probe', ROOT / 'live_health.py')
+            probe = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(probe)
+            self.assertTrue(probe.Alerts(Path(self.tmp.name) / 'probe').topic(create=True))
         self.assertEqual(r.status_code, 200)
         j = r.json()
         self.assertIsNone(j['qr'])
