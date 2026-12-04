@@ -82,8 +82,7 @@
 .campaign-deal h4 { margin:4px 0 0; font-size:.9rem; line-height:1.3; overflow-wrap:anywhere; }
 .campaign-deal p { color:var(--text-muted); font-size:.82rem; margin:0; }
 .campaign-deal-actions { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:6px; margin-top:4px; }
-.campaign-featured-action .campaign-join { white-space:nowrap; background:var(--brand); color:var(--brand-ink); }
-.campaign-featured-action .campaign-join:hover { filter:brightness(.94); }
+.campaign-featured-action .campaign-join { white-space:nowrap; }
 @media (max-width: 700px) {
   .campaign-deal-grid { grid-template-columns:minmax(0, 1fr); }
   .campaign-featured-header { flex-wrap:wrap; }
@@ -97,8 +96,8 @@ html body .campaign-filter {
   font-size:.82rem !important;
 }
 html body .campaign-filter[aria-pressed="true"] {
-  color:var(--brand-ink) !important;
-  background:var(--brand) !important;
+  color:var(--brand-text) !important;
+  background:var(--brand-soft) !important;
   border-color:var(--brand) !important;
 }
 .campaign-grid {
@@ -140,12 +139,13 @@ html body .campaign-filter[aria-pressed="true"] {
   margin-left:auto;
   padding:8px 15px;
   border-radius:8px;
-  color:var(--brand-ink);
-  background:var(--brand);
+  color:var(--text);
+  background:transparent;
+  border:1px solid var(--line-strong);
   text-decoration:none;
   font-weight:600;
 }
-.campaign-join:hover { filter:brightness(.94); color:var(--brand-ink); }
+.campaign-join:hover { background:var(--raised); border-color:var(--brand); color:var(--text); }
 .campaign-join:focus-visible { outline:2px solid var(--brand); outline-offset:3px; }
 .campaign-feedback:not(:empty) { margin-top:12px; }
 @media (max-width: 520px) {

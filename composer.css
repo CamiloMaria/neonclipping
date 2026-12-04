@@ -1,6 +1,9 @@
 /* composer: link box first, everything else behind tabs */
 .import-panel .url-row{align-items:stretch;flex-wrap:wrap}
-.import-panel .url-row input#url{flex:1 1 360px;min-width:0}
+.import-panel .url-row input#url{min-width:0}
+/* the 360px basis is the field's width in a row; at 760px or less the row is a column and the basis would be its height */
+@media(min-width:761px){.import-panel .url-row input#url{flex:1 1 360px}}
+@media(max-width:760px){.import-panel .url-row input#url{flex:none}}
 .import-panel #make,.import-panel #resume-make{order:1}
 .import-panel .srcq-inline{order:2}
 .import-panel #link{order:3}

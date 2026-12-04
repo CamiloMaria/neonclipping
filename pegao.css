@@ -84,6 +84,8 @@ table,td,th,output,.num,.count{font-variant-numeric:tabular-nums}
 ::placeholder{color:var(--text-muted);opacity:1}
 dialog{color:var(--text)}
 dialog::backdrop{background:var(--overlay)}
+/* a label that wraps a checkbox or radio is a row: the box beside its text, whatever column layout the plain label rule gives other fields */
+label:has(>input:is([type=checkbox],[type=radio])){flex-direction:row;align-items:center}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.01ms!important;animation-delay:0s!important;animation-iteration-count:1!important;transition-duration:.01ms!important;scroll-behavior:auto!important}}
 
 /* shell: sidebar on --shell, the work area is an inset panel */

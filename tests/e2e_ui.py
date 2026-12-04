@@ -507,6 +507,35 @@ def activity_state(page):
     page.evaluate(JS_LIB)
 
 
+UPDATE_OFFERED = {"current": "aaaaaaa", "latest": "bbbbbbb", "available": True, "can_update": True, "checkout": False, "busy": False,
+                  "stage": "", "error": None, "running": False, "done": False}
+
+
+def offer_update(page):
+    """Make the page see an update on offer, as a copy from a zip or the installer does (a git checkout never offers one), and load it again.
+    Applying is refused, so nothing can ever update the app under test."""
+    page.route(re.compile(r"/update/status$"), lambda r: r.fulfill(json=UPDATE_OFFERED))
+    page.route(re.compile(r"/update/apply$"), lambda r: r.abort())
+    page.reload()
+    settle(page)
+    page.evaluate(JS_LIB)
+    located(page, "wait_for_selector", "#update-bar:not([hidden])", state="visible")
+    page.wait_for_timeout(200)
+
+
+def update_states(page):
+    """The update banner on screen, over the video block (no source) and over the live block."""
+    offer_update(page)
+    for mode in ("video", "live"):
+        page.click(f'{INPUT_SEG} [data-mode="{mode}"]')
+        page.wait_for_timeout(250)
+        yield f"view:editor/update/{mode}"
+    page.unroute_all()
+    page.reload()
+    settle(page)
+    page.evaluate(JS_LIB)
+
+
 def states(page):
     """Visit every sidebar view with its Advanced tabs, then every sidebar dialog with its tabs."""
     views = page.eval_on_selector_all("[data-view]", "els => els.map(e => e.dataset.view)")
@@ -542,6 +571,7 @@ def states(page):
                     yield from results_state(page)
             yield from live_card_states(page)
             yield from activity_state(page)
+            yield from update_states(page)
         yield from advanced_states(page, f"view:{view}")
     yield from empty_states(page)
     located(page, "wait_for_selector", CLIP_EDITOR_NAV, state="attached", timeout=8000)  # its script adds the button after load; never skip the view when it is late
@@ -1218,6 +1248,30 @@ def check_primaries_by_state(args):
         expect(page, "video, file uploaded and no link", ["make"])
         for state in empty_states(page):  # one filled element in each empty and loading state of the other views
             expect(page, state, EMPTY_PRIMARIES[state])
+        # the update banner is chrome: with an update on offer the screen keeps exactly its own primary
+        side_click(page, '[data-view="editor"]')
+        offer_update(page)
+        page.click('#input-seg [data-mode="video"]')
+        expect(page, "video, update on offer, no source", [])
+        page.click('#input-seg [data-mode="live"]')
+        expect(page, "live, update on offer", ["live-start"])
+        got = page.evaluate("getComputedStyle(document.getElementById('update-auto').closest('label')).flexDirection")
+        if got != "row":
+            failures.append({"state": "update on offer", "expected": "the checkbox beside its text (flex-direction row)", "observed": got})
+        page.unroute_all()
+        # the report dialog keeps one filled action, and its consent box sits beside its text; the campaigns dialog has none
+        page.reload()
+        settle(page)
+        page.evaluate(JS_LIB)
+        for opener, state, want in (("#report-side", "dialog:report-side", ["a.rp-a"]), ("#side-campaigns", "dialog:side-campaigns", [])):
+            side_click(page, opener)
+            page.wait_for_selector("dialog[open]", state="visible")
+            expect(page, state, want)
+            if opener == "#report-side":
+                row = page.evaluate("getComputedStyle(document.getElementById('rp-consent').closest('label')).flexDirection")
+                if row != "row":
+                    failures.append({"state": state, "expected": "the consent checkbox beside its text (flex-direction row)", "observed": row})
+            close_dialogs(page)
         ctx.close()
         browser.close()
     return not failures, {"failures": failures, "states": seen}
@@ -2383,6 +2437,15 @@ def check_create_order(args):
                   return { mode: t('#input-seg'), action: t(a), preview: t('#right-bar .rb-stage'), settings: t('#adv') }; }""", [action])
                 if not tops["mode"] < tops["action"] < tops["preview"] < tops["settings"]:
                     failures.append({"theme": theme, "step": f"{mode}: input mode, then state and action, then preview, then settings", "tops": tops})
+                if mode == "video":  # the link field is one line high where the row is a column (it was 360 px tall)
+                    for width in (390, 760):
+                        page.set_viewport_size({"width": width, "height": 844})
+                        page.wait_for_timeout(250)
+                        height = page.evaluate("document.getElementById('url').getBoundingClientRect().height")
+                        if not 30 < height <= 100:
+                            failures.append({"theme": theme, "step": f"the link field at {width} px is one line high", "height": height})
+                    page.set_viewport_size({"width": 390, "height": 844})
+                    page.wait_for_timeout(250)
             rail = page.evaluate("""() => { const r = document.querySelector('#right-bar'), m = document.querySelector('main').getBoundingClientRect(), b = r.getBoundingClientRect(),
               t = document.querySelector('#rb-toggle'); return { position: getComputedStyle(r).position, wide: b.width >= m.width - 60, inside: b.left >= 0 && b.right <= innerWidth,
               toggleShown: !!t && t.checkVisibility({ checkVisibilityCSS: true }) }; }""")
