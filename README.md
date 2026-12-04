@@ -185,6 +185,18 @@ There is also a command-line version in `live/live_clip.py`.
 
 During a live session NeonClipping also transcribes the stream in small chunks as it records, so a clip reuses those words instead of transcribing again. This is on by default and uses the CPU or GPU while the session runs. It pauses itself when it falls more than 5 minutes behind the recording, and a failed speed test turns it off on that PC. The transcript is also saved in daily files, `transcripts_live/*.jsonl` in the data folder, which are kept for 3 days.
 
+### The live clip finder, health and phone alerts
+
+- **Whole-pass:** every 10 minutes the finder reads the new transcript with the AI and proposes moments with a category (for example a fight, a funny moment or a story). Each proposal is snapped to the words so a clip never starts or ends mid-sentence, and lasts 15 to 90 s.
+- **How many clips:** the goal is about 30 automatic clips per hour, and never more than 40 per hour. Clips over the limit wait in a queue (up to 15 minutes) and are made as room frees up; one that waits longer is dropped.
+- **Fallback mode:** when the AI cannot be used, the finder keeps cutting a clip every 2 minutes from the recording, marked *Modo respaldo*, so the stream is not left without clips.
+- **Detectors:** only the keyword trigger is on by default (it matches single words such as the ones in the keyword list). The chat, loudness, burst and paid-message detectors are off until their thresholds are calibrated on a real stream.
+- **Provisional title:** a clip is shown right away with a provisional title cut from its key line; the AI title replaces it when the judge call finishes.
+- **Daily AI cap:** an optional limit of AI calls per day, off by default. When it is reached it stops only the titles (clips are still made, with the provisional title).
+- **Health and phone alerts:** the live panel shows problems (disk, session, watcher, chat, transcript, AI limit, no clips, fallback). Alerts also reach your phone through ntfy; set it up on the **/alerts** page. The alerts are sent by the PC itself: if the PC is off, no alerts arrive. The AI limit alert appears for 15 minutes after the AI service reports its limit.
+- **3-hour hand-over:** an unattended session stops after 3 hours and a new one is asked for 10 seconds before the end, so the recording has no gap.
+- **Going back to an older version:** this version upgrades `live.db` once and keeps the previous file as `live.db.v1`. An older build refuses the upgraded file and runs without its clip store. To go back, stop the app and either restore `live.db.v1` (clips made since are lost from the inbox list) or set `PRAGMA user_version=1` on `live.db` (safe: the upgrade only adds columns and a table).
+
 ## Creators (clip a streamer automatically)
 
 Add a Twitch name or a Twitch / YouTube channel link in the **Creators** panel. NeonClipping checks every minute; when that creator goes live it records the stream and clips the chat spikes, using the layout, facecam boxes and caption style you had selected when you added them (“Use my current layout” updates it). Clips appear under the creator and in My clips.
