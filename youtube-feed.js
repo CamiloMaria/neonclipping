@@ -151,6 +151,7 @@
       liveChecked ? 'No live streams found among the checked creators.' : 'Live status is temporarily unavailable.');
     const videos = sort.value === 'latest' ? latest : popular;
     if (refreshing && !noSaved && !videos.length) showLoading(videoGrid);
+    else if (!updated && !videos.length) updateGrid(videoGrid, videos, 'YouTube is temporarily unavailable. Retrying automatically.', ['Try again', poll]);
     else updateGrid(videoGrid, videos, noSaved ? 'Saved YouTube channels will appear here.' : 'No videos available here yet.',
       videos.length ? null : ['Add creator', addChannel]);
   }

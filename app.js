@@ -108,7 +108,8 @@ function overflowMenu(label, items) {
     trigger.setAttribute('aria-expanded', 'true');
     menu.firstElementChild.focus();
   };
-  menu.addEventListener('click', event => { if (event.target.closest('[role=menuitem]')) close(false); });
+  menu.addEventListener('click', event => { if (event.target.closest('[role=menuitem]')) close(true); }); // the focused item is about to be hidden: focus goes back to the button
+  wrap.addEventListener('focusout', event => { if (!menu.hidden && event.relatedTarget && !wrap.contains(event.relatedTarget)) close(false); }); // Tab out closes it
   wrap.addEventListener('keydown', event => {
     if (menu.hidden) return;
     if (event.key === 'Escape') { event.stopPropagation(); close(true); return; }
@@ -138,12 +139,17 @@ function clipCard(clip) {
     const pill = (tone, text) => { const p = el('span', 'pill', text); p.dataset.tone = tone; return p; };
     scores.append(pill('muted', '🔥 Viral ' + clip.score), clip.score >= 70 ? pill('ok', 'Ready to post') : pill('warn', 'Review first'));
     const parts = clip.score_parts || {};
-    const bar = (key, name) => parts[key] == null ? '' : '<span class="vp"><i>' + name + '</i><em style="width:' + Math.round(Math.max(0, Math.min(25, parts[key])) * 4) + '%"></em><small>' + parts[key] + '</small></span>';
-    if (Object.keys(parts).length) {
-      const grid = el('div', 'vparts');
-      grid.innerHTML = bar('hook', 'Hook') + bar('engagement', 'Engagement') + bar('value', 'Value') + bar('shareability', 'Share');
-      scores.append(grid);
+    const grid = el('div', 'vparts');
+    for (const [key, name] of [['hook', 'Hook'], ['engagement', 'Engagement'], ['value', 'Value'], ['shareability', 'Share']]) {
+      const value = parts[key] == null || parts[key] === '' ? NaN : Number(parts[key]);
+      if (!Number.isFinite(value)) continue;
+      const fill = el('em');
+      fill.style.width = Math.round(Math.max(0, Math.min(25, value)) * 4) + '%';
+      const row = el('span', 'vp');
+      row.append(el('i', '', name), fill, el('small', '', String(value)));
+      grid.append(row);
     }
+    if (grid.children.length) scores.append(grid);
   }
   const download = el('a', 'btn-secondary', 'Download MP4');
   download.href = '/media/' + clip.id;
@@ -542,7 +548,7 @@ async function loadCreators(force){
  for(const c of r.creators){
   const row=document.createElement('div');row.className='creator-row';
   const top=document.createElement('div');top.className='creator-top';
-  const nm=document.createElement('b');nm.textContent=c.name;nm.dataset.i18n='off';const pl=document.createElement('span');pl.className='plat';pl.textContent=c.platform;
+  const nm=document.createElement('b');nm.textContent=c.name;nm.dataset.i18n='off';const pl=document.createElement('span');pl.className='plat';pl.textContent=c.platform;pl.dataset.i18n='off';
   const lab=document.createElement('label');const cb=document.createElement('input');cb.type='checkbox';cb.checked=!!c.auto;
   cb.onchange=async()=>{try {await request('/creators/'+c.id+'/auto',{auto:cb.checked});await loadCreators(true);}
     catch(error){cb.checked=!!c.auto;showError($('creator-note'),error);}};
@@ -664,7 +670,7 @@ const camReset=document.getElementById('cam-reset');if(camReset)camReset.onclick
  if($('link-status'))watch.observe($('link-status'),{childList:true,characterData:true,subtree:true});
 })();
 
-// "Cover image" link next to every MP4 download link (cards, library, live clips).
+// "Cover image" link next to every MP4 download link of the result cards and live clips (the library keeps its cover in the card menu).
 (()=>{const add=a=>{try{const m=(a.getAttribute('href')||'').match(/^\/media\/([A-Za-z0-9]+)$/);if(!m||!a.hasAttribute('download')||a.dataset.cover)return;a.dataset.cover='1';const c=document.createElement('a');c.href='/cover/'+m[1];c.download=(a.download||'').replace(/\.mp4$/,'-portada.jpg')||fileName('',m[1],'jpg','portada');c.textContent='Cover image';c.className=a.className;c.style.marginLeft='10px';a.after(c);}catch(e){}};
  const scan=r=>{if(r.nodeType!==1)return;if(r.tagName==='A')add(r);r.querySelectorAll&&r.querySelectorAll('a[href^="/media/"]').forEach(add);};
  new MutationObserver(ms=>ms.forEach(m=>m.addedNodes.forEach(scan))).observe(document.body,{childList:true,subtree:true});scan(document.body);})();

@@ -273,7 +273,7 @@ def feed_payload(**extra):
 # state -> the elements that are filled with the brand colour in it (the page's one primary per state)
 EMPTY_PRIMARIES = {
     "view:library/empty": ["button.btn-primary"], "view:library/loading": [],
-    "view:youtube/empty": ["button.btn-primary"], "view:youtube/empty-one-failed": ["button.btn-primary"], "view:youtube/loading": [],
+    "view:youtube/empty": ["button.btn-primary"], "view:youtube/empty-one-failed": ["button.btn-primary"], "view:youtube/unavailable": ["button.btn-primary"], "view:youtube/loading": [],
     "view:creators/empty": ["creator-add"], "view:creators/loading": ["creator-add"],
     "dialog:side-campaigns/empty": ["button.btn-primary"], "dialog:side-campaigns/loading": [],
 }
@@ -313,6 +313,10 @@ def empty_states(page):
     poll_feed()
     page.wait_for_function("document.getElementById('youtube-refresh-note').textContent.includes('1 canal no respondió')")
     yield "view:youtube/empty-one-failed"
+    page.route(re.compile(r"/youtube-feed$"), lambda r: r.fulfill(json=feed_payload(updated=None)))
+    poll_feed()
+    page.wait_for_function("document.querySelector('#youtube-videos .empty-state button')?.textContent.trim() === 'Intentar de nuevo'")
+    yield "view:youtube/unavailable"
     page.route(re.compile(r"/creators$"), lambda r: r.fulfill(json={"creators": []}))
     show("creators")
     page.wait_for_selector("#creator-list .empty-state")
@@ -335,22 +339,55 @@ def empty_states(page):
     page.wait_for_selector("#creator-list .creator-skeleton")
     yield "view:creators/loading"
     release(page, held)
-    if page.locator("#side-campaigns").count() and page.locator("#side-campaigns").is_visible():
-        page.route(re.compile(r"/campaigns$"), lambda r: held.append(r))
-        page.click("#side-campaigns")
-        page.wait_for_selector("dialog[open] .campaign-skeleton")
-        yield "dialog:side-campaigns/loading"
-        close_dialogs(page)
-        release(page, held)
-        page.route(re.compile(r"/campaigns$"), lambda r: r.fulfill(json={"platforms": []}))
-        page.click("#side-campaigns")
-        page.wait_for_selector("dialog[open] .campaign-feedback .empty-state")
-        yield "dialog:side-campaigns/empty"
-        close_dialogs(page)
-        page.unroute_all()
+    page.route(re.compile(r"/campaigns$"), lambda r: held.append(r))
+    page.click("#side-campaigns")
+    page.wait_for_selector("dialog[open] .campaign-skeleton")
+    yield "dialog:side-campaigns/loading"
+    close_dialogs(page)
+    release(page, held)
+    page.route(re.compile(r"/campaigns$"), lambda r: r.fulfill(json={"platforms": []}))
+    page.click("#side-campaigns")
+    page.wait_for_selector("dialog[open] .campaign-feedback .empty-state")
+    yield "dialog:side-campaigns/empty"
+    close_dialogs(page)
+    page.unroute_all()
     page.reload()
     settle(page)
     page.evaluate(JS_LIB)
+
+
+# --- data the walker's states are rendered from: fabricated, so no state depends on what the data dir holds -------------------------
+def walker_clips():
+    parts = {"hook": 20, "engagement": 18, "value": 12, "shareability": 9}
+    base = {"created": time.time() - 3600, "meta": {"w": 1080, "h": 1920, "duration": 26.7}, "srt": True}
+    return [
+        dict(base, id="d" * 32, title="Guardaespaldas para famosos: la historia completa de una noche que nadie esperaba y que terminó en pleito",
+             score=82, score_parts=parts, settings={"id": "s1", "layout": "blur", "title": "Guardaespaldas para famosos", "post_caption": "Mira esto #viral"}),
+        dict(base, id="e" * 32, title="Pleito en la casa", score=40, score_parts={}, srt=False,
+             settings={"id": "s2", "layout": "stack", "title": "Pleito en la casa", "post_caption": ""}),
+    ]
+
+
+def walker_feed():
+    item = lambda n, **kw: {"id": f"vid{n:08d}", "title": f"Video de prueba número {n} con un título bastante largo para dos líneas", "channel": f"@canal{n}",
+                            "channel_id": f"UC{n}", "creator": f"Canal {n}", "views": 12000 * n, "published": int(time.time()) - 86400 * n, **kw}
+    return feed_payload(live=[item(1, live=True)], latest=[item(2), item(3, replay=True)], popular=[item(3, replay=True), item(2)])
+
+
+def walker_creators():
+    return {"creators": [{"id": "c1", "name": "Alofoke", "platform": "youtube", "status": "offline", "auto": True, "clips": 2, "waiting": False,
+                          "session": None, "paused_until": None, "checked": time.time() - 90, "opts": {"clip_every": 0}}]}
+
+
+def walker_data(ctx):
+    """Serve My clips, the YouTube feed and Creators from the fabricated records above, whatever the server holds."""
+    ctx.route(re.compile(r"/library$"), lambda r: r.fulfill(json=walker_clips()))
+    ctx.route(re.compile(r"/youtube-feed$"), lambda r: r.fulfill(json=walker_feed()))
+    ctx.route(re.compile(r"/creators$"), lambda r: r.fulfill(json=walker_creators()) if r.request.method == "GET" else r.fallback())
+
+
+# what each view must show once it is open: a missing element fails the run instead of shrinking the states visited
+VIEW_NEEDS = {"library": "#library .clip-card .menu-trigger", "youtube": "#youtube-videos .youtube-card", "creators": "#creator-list .creator-row"}
 
 
 def states(page):
@@ -359,8 +396,10 @@ def states(page):
     for view in views:
         page.click(f'[data-view="{view}"]')
         page.wait_for_timeout(400)
+        if view in VIEW_NEEDS:
+            page.wait_for_selector(VIEW_NEEDS[view], timeout=8000)
         yield f"view:{view}"
-        if view == "library" and page.locator("#library .menu-trigger").count():  # the card's menu open: it must fit and read well too
+        if view == "library":  # the card's menu open: it must fit and read well too
             page.locator("#library .menu-trigger").first.click()
             page.wait_for_timeout(200)
             yield "view:library/menu"
@@ -572,6 +611,7 @@ def run(args, fn, themes, widths=WIDTHS, walk=True):
             for width in widths:
                 ctx = browser.new_context(viewport={"width": width, "height": 900 if width > 600 else 844})
                 LIVE_MOCK.attach(ctx)
+                walker_data(ctx)
                 page = ctx.new_page()
                 page.goto(f"{args.base}/?theme={theme}")
                 settle(page)
@@ -1569,15 +1609,23 @@ def make_library_dir(path, clips=LIB_CLIPS):
                 fh.write(b"\0" * 64)
 
 
+def log_tail(proc, lines=30):
+    """The last lines of the log of a server started by serve()."""
+    proc.log.flush()
+    with open(proc.log.name, encoding="utf-8", errors="replace") as fh:
+        return "".join(fh.readlines()[-lines:])
+
+
 def serve(data_dir):
-    """Start the app on a free port over data_dir (auto-update off). Returns (process, base URL)."""
+    """Start the app on a free port over data_dir (auto-update off). Returns (process, base URL); the log is proc.log."""
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
         port = s.getsockname()[1]
     python = os.path.join(ROOT, ".venv", "bin", "python")
     env = dict(os.environ, NEONCLIPPING_NO_AUTOUPDATE="1", NEONCLIPPING_PORT=str(port), NEONCLIPPING_DATA_DIR=data_dir)
-    log = open(os.path.join(data_dir, "..", os.path.basename(data_dir) + ".log"), "wb")
+    log = open(os.path.join(os.path.dirname(data_dir), os.path.basename(data_dir) + ".log"), "wb")
     proc = subprocess.Popen([python if os.path.exists(python) else sys.executable, os.path.join(ROOT, "app.py")], cwd=ROOT, env=env, stdout=log, stderr=log)
+    proc.log = log
     base = f"http://127.0.0.1:{port}"
     for _ in range(120):
         try:
@@ -1588,7 +1636,7 @@ def serve(data_dir):
                 break
             time.sleep(0.5)
     proc.kill()
-    raise SystemExit(f"the app did not start over {data_dir}; see its log next to the directory")
+    raise SystemExit(f"the app did not start over {data_dir}; its log ends:\n{log_tail(proc)}")
 
 
 def stop(proc):
@@ -1598,6 +1646,7 @@ def stop(proc):
     except subprocess.TimeoutExpired:
         proc.kill()
         proc.wait()
+    proc.log.close()
 
 
 JS_CARD = r"""
@@ -1630,8 +1679,7 @@ def check_library(args):
     data, empty = os.path.join(work, "data"), os.path.join(work, "empty")
     os.makedirs(data)
     os.makedirs(empty)
-    make_library_dir(data)
-    procs = []
+    procs, tails = [], []
 
     def expect(step, got, **want):
         if got is None:
@@ -1645,6 +1693,7 @@ def check_library(args):
         return os.path.exists(os.path.join(data, name))
 
     try:
+        make_library_dir(data)
         proc, base = serve(data)
         procs.append(proc)
         with sync_playwright() as p:
@@ -1665,6 +1714,14 @@ def check_library(args):
             expect("download name and label", a, download=f"pegao-guardaespaldas-para-famosos-{'a' * 32}.mp4", href=f"/media/{'a' * 32}",
                    dlText="Descargar MP4", copyText="Copiar texto", titleOff="off")
             expect("both main actions are outlined buttons", a, dlClass="btn-secondary", copyClass="btn-secondary")
+            for theme in ("dark", "light"):  # the download button carries the brand outline in both themes
+                same = page.evaluate("""(theme) => { document.documentElement.dataset.theme = theme;
+                    const dl = document.querySelector('#library .clip-card [data-act=download]'), { rgba } = window.__e2e;
+                    const border = rgba(getComputedStyle(dl).borderTopColor).slice(0, 3).map(Math.round).join();
+                    return border === rgba(getComputedStyle(document.documentElement).getPropertyValue('--brand').trim()).slice(0, 3).map(Math.round).join(); }""", theme)
+                if not same:
+                    failures.append({"step": "download outline", "problem": f"the border of Descargar MP4 is not --brand in {theme}"})
+            page.evaluate("document.documentElement.dataset.theme = 'dark'")
             expect("viral pill, status pill and sub-scores", a, parts=4)
             if a and not (len(a["pills"]) == 2 and a["pills"][0].endswith("82")):
                 failures.append({"step": "pills", "observed": a["pills"]})
@@ -1737,6 +1794,15 @@ def check_library(args):
             card_a.locator(".menu-trigger").click()
             page.mouse.click(5, 5)
             expect("a click outside closes the menu", page.evaluate(JS_CARD, title_a), expanded="false", menuHidden=True)
+            # Tab out of an open menu closes it and leaves focus on the page
+            card_a.locator(".menu-trigger").click()
+            for _ in range(8):
+                if page.evaluate(JS_CARD, title_a)["menuHidden"]:
+                    break
+                page.keyboard.press("Tab")
+            expect("Tab out closes the menu", page.evaluate(JS_CARD, title_a), expanded="false", menuHidden=True)
+            if page.evaluate("document.activeElement === document.body"):
+                failures.append({"step": "Tab out", "problem": "focus fell to the page body"})
             page.locator("#library .clip-card", has_text=title_b).locator(".menu-trigger").click()
             b = page.evaluate(JS_CARD, title_b)
             texts = [i["text"] for i in b["items"]] if b else []
@@ -1754,11 +1820,34 @@ def check_library(args):
                 page.locator("#library .clip-card", has_text=title).get_by_role("menuitem", name="Borrar").click()
                 page.wait_for_timeout(600)
                 return msg
-            msg = delete_via_menu(title_a, accept=False)
+            def delete_via_keyboard(title, accept):
+                msg = []
+                def on_dialog(d):
+                    msg.append(d.message)
+                    d.accept() if accept else d.dismiss()
+                page.once("dialog", on_dialog)
+                page.locator("#library .clip-card", has_text=title).locator(".menu-trigger").focus()
+                page.keyboard.press("Enter")
+                page.keyboard.press("End")
+                page.keyboard.press("Enter")
+                page.wait_for_timeout(600)
+                return msg
+            msg = delete_via_keyboard(title_a, accept=False)
+            expect("focus after cancelling the delete confirm", page.evaluate(JS_CARD, title_a), focusOnTrigger=True, expanded="false")
+            # Enter on "Enviar a campaña", then Escape on its dialog: focus is back on the button
+            page.route(re.compile(r"/campaigns$"), lambda r: r.fulfill(json={"platforms": []}))
+            card_a.locator(".menu-trigger").click()
+            card_a.locator("[data-campaign-clip]").focus()
+            page.keyboard.press("Enter")
+            page.wait_for_selector("dialog[open]")
+            page.keyboard.press("Escape")
+            wait_until(page, "!document.querySelector('dialog[open]')", 3000)
+            expect("focus after closing the campaigns dialog", page.evaluate(JS_CARD, title_a), focusOnTrigger=True)
+            page.unroute_all()
             if len(msg) != 1 or title_a not in msg[0] or "videos originales" in msg[0] or "Antes descarga" not in msg[0]:
                 failures.append({"step": "delete confirm", "observed": msg})
             if posts or not exists("a" * 32 + ".mp4"):
-                failures.append({"step": "delete cancelled", "problem": "something was deleted or requested", "posts": posts})
+                failures.append({"step": "delete cancelled", "problem": "something was deleted or requested", "posts": list(posts)})
             # Select mode with the sources box ticked, left again: the menu's Delete must not delete sources
             page.click("#lib-select")
             page.check("#lib-sources")
@@ -1770,11 +1859,21 @@ def check_library(args):
                 failures.append({"step": "delete after Select mode", "observed": msg})
             page.wait_for_function(f"![...document.querySelectorAll('#library h3')].some(h => h.textContent === {json.dumps(title_a)})")
             if len(posts) != 1 or posts[0].get("with_sources") is not False or posts[0].get("ids") != ["a" * 32]:
-                failures.append({"step": "delete request", "observed": posts})
+                failures.append({"step": "delete request", "observed": list(posts)})
             if exists("a" * 32 + ".mp4") or exists("a" * 32 + ".json"):
                 failures.append({"step": "delete accepted", "problem": "the clip files are still there"})
             if not exists("5" * 32 + ".mp4"):
                 failures.append({"step": "delete accepted", "problem": "the source video was deleted by the menu's Delete"})
+            # the sources box ticked by script outside Select mode: the menu's Delete still sends with_sources false
+            posts.clear()
+            page.evaluate("document.getElementById('lib-sources').checked = true")
+            msg = delete_via_menu(title_b, accept=True)
+            page.wait_for_function(f"![...document.querySelectorAll('#library h3')].some(h => h.textContent === {json.dumps(title_b)})")
+            if len(msg) != 1 or "videos originales" in msg[0] or len(posts) != 1 or posts[0].get("with_sources") is not False or posts[0].get("ids") != ["b" * 32]:
+                failures.append({"step": "menu delete with the box ticked outside Select mode", "observed": msg, "posts": list(posts)})
+            if not exists("6" * 32 + ".mp4"):
+                failures.append({"step": "menu delete with the box ticked outside Select mode", "problem": "the source video was deleted"})
+            page.evaluate("document.getElementById('lib-sources').checked = false")
             # the other path: Select mode with the box ticked does delete the sources (so the check above is not vacuous)
             posts.clear()
             page.click("#lib-select")
@@ -1785,7 +1884,7 @@ def check_library(args):
             page.click("#lib-delete")
             page.wait_for_function(f"![...document.querySelectorAll('#library h3')].some(h => h.textContent === {json.dumps(LIB_CLIPS['c' * 32][0])})")
             if len(msg) != 1 or "videos originales" not in msg[0] or len(posts) != 1 or posts[0].get("with_sources") is not True or exists("7" * 32 + ".mp4"):
-                failures.append({"step": "Select mode delete with sources", "observed": msg, "posts": posts, "source_left": exists("7" * 32 + ".mp4")})
+                failures.append({"step": "Select mode delete with sources", "observed": msg, "posts": list(posts), "source_left": exists("7" * 32 + ".mp4")})
             ctx.close()
             # the empty state
             proc2, base2 = serve(empty)
@@ -1815,9 +1914,11 @@ def check_library(args):
         failures.append({"step": "browser", "problem": str(e).splitlines()[0]})
     finally:
         for proc in procs:
+            if failures:  # the work dir (and the logs in it) goes away below: keep what the servers said
+                tails.append(log_tail(proc))
             stop(proc)
         shutil.rmtree(work, ignore_errors=True)
-    return not failures, {"failures": failures}
+    return not failures, {"failures": failures, **({"server_logs": tails} if failures else {})}
 
 
 CHECKS = {"views": check_views, "overflow": check_overflow, "contrast": check_contrast,

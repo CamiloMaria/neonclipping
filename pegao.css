@@ -196,6 +196,7 @@ main{margin:var(--inset) var(--inset) var(--inset) var(--side-w);padding:28px 32
 .pill[data-tone=warn]{color:var(--warn-fg);background:var(--warn-bg);border-color:var(--warn-line)}
 .card-actions{position:relative;display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:8px 4px 2px}
 .card-actions>.btn-secondary{flex:1 1 auto;min-width:0;padding:0 12px;white-space:nowrap;font-size:13px}
+.card-actions>[data-act=download]{border-color:var(--brand)}
 .card-menu{flex:none}
 .card-menu .menu-trigger{min-width:40px;padding:0 10px;font-size:18px;line-height:1}
 .card-menu .menu{position:absolute;right:4px;bottom:calc(100% + 4px);z-index:6;min-width:176px;width:max-content;max-width:calc(100% - 8px)}
