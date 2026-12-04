@@ -86,4 +86,9 @@ function toast(text) {
   const t = document.createElement('div'); t.className = 'toast'; t.textContent = text; host.appendChild(t);
   setTimeout(() => t.remove(), 2500);
 }
-if (typeof module !== 'undefined') module.exports = { primaryFor, captionText };
+// The words of a queued job, written in English so the dictionary translates them (the server stores 'queued', 'make', ...).
+const JOB_STATUS = { queued: 'Waiting', running: 'Running', done: 'Done', error: 'Failed', interrupted: 'Interrupted', canceled: 'Canceled' };
+function jobStatus(status) { return JOB_STATUS[status] || status; }
+function jobKind(kind) { return kind === 'make' ? 'Make clips' : kind; }
+
+if (typeof module !== 'undefined') module.exports = { primaryFor, captionText, jobStatus, jobKind };

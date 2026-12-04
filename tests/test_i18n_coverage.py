@@ -41,7 +41,7 @@ def translatable(text, allow):
 
 
 class UiStrings(HTMLParser):
-    """Visible text plus placeholder/title/aria-label. Skips script, style, #language options and [data-i18n="off"]."""
+    """Visible text plus placeholder/title/aria-label. Skips script, style, textareas and [data-i18n="off"]; option text counts."""
 
     def __init__(self):
         super().__init__()
@@ -52,7 +52,7 @@ class UiStrings(HTMLParser):
 
     def handle_starttag(self, tag, attrs):
         a = dict(attrs)
-        skip = tag in ('script', 'style', 'textarea') or a.get('data-i18n') == 'off' or a.get('id') == 'language'
+        skip = tag in ('script', 'style', 'textarea') or a.get('data-i18n') == 'off'
         if not self.skipping() and not skip:
             self.out += [a[k] for k in UI_ATTRS if a.get(k)]
         if tag not in VOID:

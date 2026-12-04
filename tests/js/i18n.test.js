@@ -193,6 +193,15 @@ const PRODUCED = [
   ['Neon', 'Neón'],
   ['Banner bar', 'Barra de banner'],
   ['Box', 'Caja'],
+  ['AI', 'IA'],
+  ['AI 70', 'IA 70'],
+  ['AI –', 'IA –'],
+  ['You pressed Clip now', 'Pulsaste Cortar ahora'],
+  ['Automatic clip every 5 min', 'Clip automático cada 5 min'],
+  ['Pop-in', 'Aparece de golpe'],
+  ['Failed', 'Falló'],
+  ['German · Deutsch', 'Alemán · Deutsch'],
+  ['Japanese · 日本語', 'Japonés · 日本語'],
 ];
 
 test('the real dictionary: strings the app produces come out as the expected Spanish', () => {
@@ -224,4 +233,18 @@ test('english: text that translates to itself drops the older source that produc
   assert.equal(english('3 clips', P), '3 clips ready');
   assert.equal(translate('3 clips', P), '3 clips');
   assert.equal(english('3 clips', P), '3 clips');
+});
+
+test('the real dictionary: every language of the caption menu shows its name in Spanish and keeps its own', () => {
+  const dict = realDictionary(), fs = require('node:fs'), path = require('node:path');
+  const html = fs.readFileSync(path.join(__dirname, '..', '..', 'index.html'), 'utf8');
+  const menu = html.match(/<select id="language">([\s\S]*?)<\/select>/)[1];
+  const named = [...menu.matchAll(/<option value="[^"]*">([^<]+) · ([^<]+)<\/option>/g)].map(m => [m[1], m[2]]);
+  assert.equal(named.length, 49);
+  const same = new Set(['Urdu', 'Tamil', 'Telugu', 'Malayalam', 'Filipino']); // written the same in Spanish
+  for (const [english, own] of named) {
+    const shown = translate(english + ' · ' + own, dict);
+    assert.ok(shown !== null && shown.endsWith(' · ' + own), english + ' keeps ' + own);
+    assert.ok((shown.split(' · ')[0] === english) === same.has(english), english + ' is named in Spanish: ' + shown);
+  }
 });

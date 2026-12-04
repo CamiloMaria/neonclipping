@@ -207,6 +207,7 @@
       } catch (e) { /* ignore */ }
       return progressCache[id] || {};
     }
+    let lastHtml = '';
     async function refresh() {
       if (document.hidden) return;
       let runtime = { active: [] };
@@ -219,7 +220,7 @@
         if (queuedChild.has(a.id)) continue;
         const pr = await progressOf(a.id);
         if (pr.show === false) continue;          // an internal render step of a bigger job
-        items.push({ kind: 'run', title: pr.title, fallback: 'Clip job ' + a.id.slice(0, 6), stage: a.stage || a.status, p: pr.p, phase: pr.phase, id: a.id });
+        items.push({ kind: 'run', title: pr.title, fallback: 'Clip job ' + a.id.slice(0, 6), stage: a.stage || jobStatus(a.status), p: pr.p, phase: pr.phase, id: a.id });
       }
       for (const j of queue.jobs || []) {
         const url = (j.payload && (j.payload.url || j.payload.id)) || '';
@@ -229,7 +230,7 @@
         } else if (j.status === 'queued') {
           items.push({ kind: 'wait', title: nice(url), fallback: 'Saved clip', stage: j.not_before > Date.now() / 1000 ? 'Scheduled' : 'Waiting for its turn', id: j.id });
         } else if (['error', 'interrupted'].includes(j.status) && Date.now() / 1000 - (j.updated || 0) < 3 * 3600) {
-          items.push({ kind: 'bad', title: nice(url), fallback: 'Saved clip', stage: (j.result && j.result.error) || 'Stopped', id: j.id });
+          items.push({ kind: 'bad', title: nice(url), fallback: 'Saved clip', stage: 'Stopped', error: j.result && j.result.error, id: j.id });
         }
       }
       activity.hidden = !items.length;
@@ -237,15 +238,20 @@
       const running = items.filter(i => i.kind === 'run').length;
       const waiting = items.filter(i => i.kind === 'wait').length;
       $('activity-title').textContent = 'Activity';
-      $('activity-sub').textContent = [running ? running + ' running' : '', waiting ? waiting + ' waiting' : '', queue.paused ? 'queue paused' : ''].filter(Boolean).join(' · ');
-      $('activity-list').innerHTML = items.map(i => {
+      // one text node per part, so the dictionary translates each ("1 running", "2 waiting") whatever the combination
+      $('activity-sub').replaceChildren(...[running ? running + ' running' : '', waiting ? waiting + ' waiting' : '', queue.paused ? 'queue paused' : ''].filter(Boolean).flatMap((part, i) => i ? [' · ', part] : [part]));
+      const html = items.map(i => {
         const pct = typeof i.p === 'number' ? Math.max(3, Math.round(i.p * 100)) : null;
         const chip = i.kind === 'run' ? 'Running' : i.kind === 'wait' ? 'Waiting' : 'Needs retry';
         const bar = i.kind === 'run' ? '<div class="abar"><i style="width:' + (pct == null ? 35 : pct) + '%"' + (pct == null ? ' class="indet"' : '') + '></i></div>' : '';
         const action = i.kind === 'wait' ? '<button type="button" class="mini-btn" data-act="cancel" data-id="' + esc(i.id) + '">Cancel</button>'
           : i.kind === 'bad' ? '<button type="button" class="mini-btn" data-act="retry" data-id="' + esc(i.id) + '">Retry</button>' : '';
-        return '<div class="arow ' + i.kind + '"><span class="achip">' + chip + '</span><div class="atext">' + (i.title ? '<b data-i18n="off">' + esc(i.title) + '</b>' : '<b>' + esc(i.fallback) + '</b>') + '<small>' + esc(String(i.stage).slice(0, 140)) + (pct != null && i.kind === 'run' ? ' · ' + pct + '%' : '') + '</small>' + bar + makeStepsMarkup(i.phase) + '</div>' + action + '</div>';
+        return '<div class="arow ' + i.kind + '"><span class="achip">' + chip + '</span><div class="atext">' + (i.title ? '<b data-i18n="off">' + esc(i.title) + '</b>' : '<b>' + esc(i.fallback) + '</b>') + '<small>' + esc(String(i.stage).slice(0, 140)) + (pct != null && i.kind === 'run' ? ' · ' + pct + '%' : '') + '</small>' + (i.error ? '<div class="aerr" aria-live="off" data-error="' + esc(String(i.error).slice(0, 400)) + '"></div>' : '') + bar + makeStepsMarkup(i.phase) + '</div>' + action + '</div>';
       }).join('');
+      if (html === lastHtml) return; // nothing changed: an error box the person opened stays open
+      lastHtml = html;
+      $('activity-list').innerHTML = html;
+      $('activity-list').querySelectorAll('[data-error]').forEach(host => showError(host, host.dataset.error));
     }
     $('activity-list').addEventListener('click', async e => {
       const b = e.target.closest('button[data-act]');

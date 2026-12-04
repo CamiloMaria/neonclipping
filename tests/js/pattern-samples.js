@@ -262,4 +262,6 @@ module.exports = {
   '^✓ (.+) free$': '✓ foo free',
   '^(✓|✗|⚠) (.+)$': '✓ foo',
   '^Downloading (.+) (video|audio): (.+)$': 'Downloading foo video: foo',
+  '^AI (\\d+|–)$': 'AI 5',
+  '^(Bengali|Marathi|Gujarati|Kannada|Punjabi|Nepali|Sinhala|Arabic|Persian|Hebrew|Turkish|Russian|Ukrainian|Polish|Czech|Slovak|Hungarian|Romanian|Bulgarian|Serbian|Croatian|Greek|German|French|Portuguese|Italian|Dutch|Catalan|Swedish|Danish|Norwegian|Finnish|Icelandic|Indonesian|Malay|Vietnamese|Thai|Chinese|Japanese|Korean|Swahili|Afrikaans|Amharic|Azerbaijani|Urdu|Tamil|Telugu|Malayalam|Filipino) · (.+)$': 'German · Deutsch',
 };

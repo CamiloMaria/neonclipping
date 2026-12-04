@@ -443,7 +443,7 @@ function liveCard(c){const d=document.createElement('div');d.className='mk';d.da
  const vid=document.createElement('video');vid.src='/media/'+c.file;vid.controls=true;vid.preload='metadata';
  const t=document.createElement('b');t.textContent=c.title;t.dataset.i18n='off';
  const ax=c.axes||{},f=v=>v==null?'–':v;const vb=document.createElement('div');vb.className='viral';vb.innerHTML='<b>🔥 Viral '+(c.viral??'–')+'</b><span>Chat '+f(ax.chat)+'</span><span>Energy '+f(ax.energy)+'</span><span>Words '+f(ax.words)+'</span><span>AI '+f(ax.ai)+'</span>';
- const m=document.createElement('small');m.textContent=(c.why||'')+(c.hook?' · "'+c.hook+'"':'');m.dataset.i18n='off';
+ const m=document.createElement('small');if(c.why)m.append(c.why);if(c.hook){const hk=document.createElement('span');hk.dataset.i18n='off';hk.textContent='"'+c.hook+'"';m.append(c.why?' · ':'',hk);}
  const a=document.createElement('a');a.href='/media/'+c.file;a.download=fileName(c.title,c.file,'mp4');a.textContent='Download MP4';
  const edit=document.createElement('button');edit.textContent='Edit clip';edit.onclick=()=>openSavedClip(d.dataset.file).catch(fail);
  d.append(vid,t,vb,m,a,edit);liveStars(d,c.file);return d;}
@@ -634,7 +634,18 @@ loadCreators(true).catch(error=>{$('creator-list').replaceChildren();showError($
 $('download-bundle').onclick=async()=>{try{if(!editingClip)throw Error('Open a saved clip first.');status('Preparing this video’s saved clips — no rendering.');const result=await request('/bundles',{file:editingClip,scope:'video'});const link=$('bundle-link');link.href=result.download;link.hidden=false;link.textContent='Download '+result.clips+' clips + subtitles ZIP';status('Bundle ready. Original MP4s, subtitles and post copy are included.');}catch(e){fail(e);}};
 
 let queuePaused=false;
-async function refreshQueue(){const result=await request('/queue');queuePaused=result.paused;$('queue-pause').textContent=queuePaused?'Resume queue':'Pause queue';const host=$('queue-list');host.replaceChildren();for(const row of result.jobs){const card=document.createElement('div');card.className='queue-item';const title=document.createElement('b');title.textContent=row.kind+' · '+(row.payload.url||row.payload.id||'Saved clip');const detail=document.createElement('small');detail.textContent=row.status+(row.result.stage?' · '+row.result.stage:'')+(row.result.error?' · '+row.result.error:'');card.append(title,detail);if(['error','interrupted','canceled'].includes(row.status)){const button=document.createElement('button');button.textContent='Retry';button.onclick=async()=>{await request('/queue/'+row.id+'/retry',{});refreshQueue();};card.append(button);}if(row.status==='queued'){const button=document.createElement('button');button.textContent='Cancel waiting job';button.onclick=async()=>{await request('/queue/'+row.id+'/cancel',{});refreshQueue();};card.append(button);}host.append(card);}}
+let queueSig='';
+async function refreshQueue(){const result=await request('/queue');queuePaused=result.paused;$('queue-pause').textContent=queuePaused?'Resume queue':'Pause queue';
+ const sig=JSON.stringify(result.jobs);if(sig===queueSig)return;queueSig=sig; // an unchanged list is left as it is: an error box the person opened stays open
+ const host=$('queue-list');host.replaceChildren();
+ for(const row of result.jobs){const card=document.createElement('div');card.className='queue-item';
+  const title=document.createElement('b'),source=row.payload.url||row.payload.id;title.append(jobKind(row.kind),' · ');
+  if(source){const link=document.createElement('span');link.dataset.i18n='off';link.textContent=source;title.append(link);}else title.append('Saved clip');
+  const detail=document.createElement('small');detail.append(jobStatus(row.status));if(row.result.stage)detail.append(' · ',row.result.stage);card.append(title,detail);
+  if(row.result.error){const problem=document.createElement('div');problem.setAttribute('aria-live','off');showError(problem,row.result.error);card.append(problem);} // a list that rebuilds is not an alert
+  if(['error','interrupted','canceled'].includes(row.status)){const button=document.createElement('button');button.textContent='Retry';button.onclick=async()=>{await request('/queue/'+row.id+'/retry',{});refreshQueue();};card.append(button);}
+  if(row.status==='queued'){const button=document.createElement('button');button.textContent='Cancel waiting job';button.onclick=async()=>{await request('/queue/'+row.id+'/cancel',{});refreshQueue();};card.append(button);}
+  host.append(card);}}
 $('queue-add').onclick=async()=>{try{const urls=$('queue-urls').value.split(/\n/).map(x=>x.trim()).filter(Boolean);if(!urls.length)throw Error('Paste at least one video link.');for(const url of urls){await request('/queue',{kind:'make',not_before:$('queue-time').value?new Date($('queue-time').value).getTime()/1000:0,payload:{url,count:Number($('count').value),mode:$('mode').value,source_height:Number(($('srcq')||{}).value)||1080,accurate:$('accurate').value,min_len:Number($('minlen').value),max_len:Number($('length').value),...creatorOpts()}});}status(urls.length+' video(s) saved to the local processing queue.');await refreshQueue();}catch(e){fail(e);}};
 $('queue-pause').onclick=async()=>{try{await request('/queue/pause',{paused:!queuePaused});await refreshQueue();}catch(e){fail(e);}};
 $('queue-refresh').onclick=()=>refreshQueue().catch(fail);

@@ -41,13 +41,17 @@ ADV_TAB_SELECTOR = "#adv .tabs [role=tab]"
 MENU_BTN = "#menu-btn"
 # Words that stay untranslated on purpose. Extend as the product grows.
 ALLOW_WORDS = ("Pegao", "PEGAO STUDIO", "YouTube", "TikTok", "Twitch", "Kick", "MP4", "SRT", "WebVTT", "ASS", "FFmpeg", "GPU",
-               "NVIDIA", "Instagram", "Reels", "Shorts", "Whisper", "Gemini", "OpenAI", "Claude", "Groq", "AI", "xAI", "Grok",
+               "NVIDIA", "Instagram", "Reels", "Shorts", "Whisper", "Gemini", "OpenAI", "Claude", "Groq", "AI Studio", "xAI", "Grok",
                "Anthropic", "OpenRouter", "LM Studio", "Ollama", "Gemma4", "Pexels", "GitHub", "Discord", "Zapier", "Whop",
                "Clipster", "Content Rewards", "100x Clipping", "Google", "build.nvidia.com", "Error", "Audio", "Clip", "GTA", "UGC", "Gaming", "Chrome", "Edge", "Firefox", "Brave", "Opera", "Vivaldi",
                # caption styles keep their names; Viral, Editor, Clips and Chat are written the same in Spanish
                "GTA Neon", "Hormozi", "MrBeast", "Karaoke", "Viral", "Editor", "Clips", "clips", "4K", "fps", "auto", "Chat",
                # the font-size chips and the plain style name read the same in Spanish
-               "Aa", "XL", "Normal")
+               "Aa", "XL", "Normal",
+               # language names that Spanish writes the same, and the native names of the two languages the menu opens with
+               "Urdu", "Tamil", "Telugu", "Malayalam", "Filipino", "Tagalog", "English", "Español", "Devanagari",
+               # the clip-length choices keep the names the platforms use
+               "reel", "viral")
 # Numbers with a unit, and a token with no space that is a path, address or model id, are not words either.
 UNIT = r"\d+(?:\.\d+)?\s?(?:s|ms|min|h|k|MB|GB|px|%)(?![A-Za-z])"
 CODE_TOKEN = r"^(?:\S*[A-Za-z0-9][./:@_=\\][A-Za-z0-9\\]\S*|@\S+|\S*\d\S*|#[0-9A-Fa-f]{3,8})$"  # the last form is a colour value
@@ -188,6 +192,16 @@ JS_CRAWL = r"""
     const o = orig(el);
     // An element the translator never touched has no original: that is untranslated too.
     if (!has || !o || o.includes(s)) found.push({ kind: 'text', el: window.__e2e.hint(el), text: s.slice(0, 80) });
+  }
+  // The options of a select that is on screen are text a person reads when it opens, though the closed list has no box to measure.
+  for (const sel of root().querySelectorAll('select')) {
+    if (!shown(sel) || sel.closest('[data-i18n="off"]')) continue;
+    for (const opt of sel.options) {
+      const s = collapse(opt.textContent);
+      if (!letters(s)) continue;
+      const o = orig(opt);
+      if (!has || !o || o.includes(s)) found.push({ kind: 'option', el: window.__e2e.hint(sel), text: s.slice(0, 80) });
+    }
   }
   for (const attr of ['placeholder', 'title', 'aria-label', 'alt', 'label']) {
     for (const el of root().querySelectorAll('[' + attr + ']')) {
@@ -461,12 +475,14 @@ def walker_make_done():
 
 
 def walker_queue():
-    """GET /queue with one waiting and one failed job, long enough to need wrapping."""
+    """GET /queue with a waiting, a running and two failed jobs (one with a long unbroken error), as the server stores them."""
     host = "https://www.este-es-un-nombre-de-dominio-extremadamente-largo-sin-espacios.example.com"
+    job = lambda id, status, url, **result: {"id": id, "kind": "make", "status": status, "payload": {"url": url}, "not_before": 0, "updated": time.time(), "result": result}
     return {"paused": False, "jobs": [
-        {"id": "q1", "status": "queued", "payload": {"url": host + "/ruta/de/prueba"}, "not_before": 0},
-        {"id": "q2", "status": "error", "payload": {"url": "https://www.youtube.com/watch?v=BBBBBBBBBBB"}, "updated": time.time(),
-         "result": {"error": host + "/ruta/de/prueba/" + "a" * 90}}]}
+        job("q1", "queued", host + "/ruta/de/prueba"),
+        job("q3", "running", "https://www.youtube.com/watch?v=CCCCCCCCCCC", stage="Rendering clips"),
+        job("q2", "error", "https://www.youtube.com/watch?v=BBBBBBBBBBB", stage="Rendering clips", error="ERROR: [youtube] BBBBBBBBBBB: Video unavailable"),
+        job("q4", "error", host + "/otra", error=host + "/ruta/de/prueba/" + "a" * 90)]}
 
 
 def walker_data(ctx):
@@ -502,6 +518,11 @@ def activity_state(page):
     page.wait_for_selector("#activity:not([hidden]) .atext", timeout=8000)
     page.wait_for_timeout(200)
     yield "view:editor/activity"
+    advanced_tab(page, "tools")  # the processing queue lists the same jobs with their status words and errors
+    page.evaluate("document.getElementById('queue-panel').open = true")
+    located(page, "wait_for_selector", "#queue-list .queue-item .error-box", state="visible")
+    page.wait_for_timeout(200)
+    yield "view:editor/queue"
     page.unroute_all()
     page.reload()
     settle(page)
@@ -1728,6 +1749,10 @@ def check_live_card(args):
                     failures.append({"step": name, "problem": "the server sentence is not translated", "shown": got["lineShown"]})
                 if name == "recording" and got["chipShown"] != "Grabando":
                     failures.append({"step": name, "problem": "chip not in Spanish", "shown": got["chipShown"]})
+                if name == "recording":  # the reason and the score labels of a clip card are the app's words, the hook is the person's
+                    card = page.evaluate("(() => { const d = document.querySelector('#live-grid .mk'); return { meta: d.querySelector('small').textContent.trim(), score: d.querySelector('.viral').textContent.replace(/\\s+/g, ' ').trim() }; })()")
+                    if card["meta"] != 'Pico del chat: 14 mensajes/10 s frente a 3 normales · "esto se puso pegao"' or "IA 70" not in card["score"]:
+                        failures.append({"step": name, "problem": "the clip card reason or score label is not in Spanish", "card": card})
             # a reload re-attaches to the running session, in live mode, with the sidebar dot on
             ctx.close()
             ctx, page = live_ctx(browser, mode="video")

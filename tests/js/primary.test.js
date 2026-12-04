@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { primaryFor, captionText } = require('../../ui-state.js');
+const { primaryFor, captionText, jobStatus, jobKind } = require('../../ui-state.js');
 
 const video = extra => primaryFor({ mode: 'video', hasUrl: false, running: false, interrupted: false, liveStatus: null, ...extra });
 const live = liveStatus => primaryFor({ mode: 'live', hasUrl: false, running: false, interrupted: false, liveStatus });
@@ -41,4 +41,11 @@ test('a caption that already starts with the title is copied as it is', () => {
 });
 test('a caption that only mentions the title further in still gets the title first', () => {
   assert.equal(captionText('Pleito', 'Mira el Pleito #viral'), 'Pleito\n\nMira el Pleito #viral');
+});
+
+test('a job of the queue shows words the dictionary has, not the ones the server stores', () => {
+  const stored = ['queued', 'running', 'done', 'error', 'interrupted', 'canceled'];
+  assert.deepEqual(stored.map(jobStatus), ['Waiting', 'Running', 'Done', 'Failed', 'Interrupted', 'Canceled']);
+  assert.equal(jobStatus('something new'), 'something new');
+  assert.equal(jobKind('make'), 'Make clips');
 });
