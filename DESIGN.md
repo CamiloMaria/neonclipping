@@ -200,7 +200,8 @@ Caption-style tiles keep their own display faces on purpose: they show what the 
 ## Layout and shape
 
 The shell is `shell` with a 232px sidebar. The work area is an inset panel 10px from the viewport edges, with a 1px `hairline` and a
-radius of 18px; anything nested uses the outer radius minus the gap (live card 12px, controls 8 to 10px, pills 6px). At 760px or
+radius of 18px (14px on a phone). Inside it the padding is 28 to 32px, so nested elements step down a fixed scale instead of
+subtracting a gap: cards 12px, buttons and segmented controls 10px, inputs and selects 8px, pills 6px. At 760px or
 less the sidebar becomes a drawer behind a top bar, touch targets are at least 44px, and only boards and tables scroll sideways,
 inside their own boxes. Elevation is a hairline plus the shell and panel contrast; popovers take the stronger shadow.
 
