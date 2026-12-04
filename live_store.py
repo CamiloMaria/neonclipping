@@ -1,5 +1,5 @@
 """The live clip store: one small SQLite file in the data folder with each live clip's state, its place in the recording,
-the live sessions and a log of deletions. Standard library and storage only; every call is serialised on one lock."""
+the live sessions and a log of deletions. Standard library, storage and the error log only; every call is serialised on one lock."""
 import contextlib
 import json
 import re
@@ -34,6 +34,30 @@ CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value TEXT);
 
 def open_store(data):
     return Store(Path(data) / 'live.db')
+
+
+def acquire_lock(data):
+    """Take the exclusive OS lock on live.lock in the data folder for as long as the returned file stays open. None means
+    another process holds it: only the copy that holds it may settle clips or run the janitor."""
+    handle = open(Path(data) / 'live.lock', 'a+b')
+    try:
+        try:
+            import msvcrt
+        except ImportError:
+            import fcntl
+            fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        else:
+            handle.seek(0)
+            msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
+    except OSError:
+        handle.close()
+        return None
+    return handle
+
+
+def release_lock(handle):
+    if handle:
+        handle.close()      # closing the file drops the lock on both platforms
 
 
 class Store:

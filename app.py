@@ -36,9 +36,12 @@ def quiet_resets(loop,context):
 @asynccontextmanager
 async def lifespan(application):
  asyncio.get_running_loop().set_exception_handler(quiet_resets)
+ lock_=None
  try:       # settle clips a crash left half-made; a broken live database must never stop the app
   import live_store
-  s_=live_store_handle()
+  lock_=live_store.acquire_lock(DATA)      # a second copy on this folder must not settle the first copy's clip in progress
+  s_=live_store_handle() if lock_ else None
+  if not lock_:report.log_error('live store','another copy of NeonClipping is using this data folder; it settles interrupted clips and removes old ones')
   if s_:
    import live_transcript
    def log_transcript(clip_id,path,reason):
@@ -50,7 +53,9 @@ async def lifespan(application):
    except Exception as e:report.log_error('live store','start-up: '+str(e))
  except Exception as e:report.log_error('live store','start-up: '+str(e))
  try:yield
- finally:application.processing_queue.close()
+ finally:
+  application.processing_queue.close()
+  if lock_:live_store.release_lock(lock_)
 
 app=FastAPI(lifespan=lifespan)
 state={}

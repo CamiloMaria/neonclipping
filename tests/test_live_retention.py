@@ -294,6 +294,41 @@ class Hook(Base):
         self.assertIn('boom', log.call_args_list[0].args[1])
 
 
+class DataFolderLock(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+        self.addCleanup(self.tmp.cleanup)
+        self.data = Path(self.tmp.name)
+
+    def test_a_second_acquisition_on_the_same_folder_is_refused_until_the_first_lets_go(self):
+        first = live_store.acquire_lock(self.data)
+        self.assertIsNotNone(first)
+        self.assertIsNone(live_store.acquire_lock(self.data))
+        live_store.release_lock(first)
+        again = live_store.acquire_lock(self.data)
+        self.assertIsNotNone(again)
+        live_store.release_lock(again)
+
+    def test_another_folder_is_not_blocked(self):
+        other = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+        self.addCleanup(other.cleanup)
+        first, second = live_store.acquire_lock(self.data), live_store.acquire_lock(other.name)
+        self.addCleanup(live_store.release_lock, first)
+        self.addCleanup(live_store.release_lock, second)
+        self.assertIsNotNone(first)
+        self.assertIsNotNone(second)
+
+    def test_the_windows_branch_locks_one_byte_without_waiting(self):
+        fake = Mock(LK_NBLCK=2)
+        with patch.dict(sys.modules, {'msvcrt': fake}):
+            handle = live_store.acquire_lock(self.data)
+            self.addCleanup(live_store.release_lock, handle)
+            self.assertIsNotNone(handle)
+            self.assertEqual(fake.locking.call_args.args[1:], (2, 1))
+            fake.locking.side_effect = OSError(13, 'locked')
+            self.assertIsNone(live_store.acquire_lock(self.data))
+
+
 class StartUp(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -332,6 +367,34 @@ class StartUp(unittest.TestCase):
         finally:
             store.close()
 
+
+    def test_a_copy_that_does_not_hold_the_data_folder_settles_nothing_and_starts_no_janitor(self):
+        A = self.A
+        data, start, log = self.start_up(Mock())
+        reconcile = live_store.reconcile
+        held = live_store.acquire_lock(data)       # the first copy of the app holds the lock
+        try:
+            with TestClient(A.app):
+                self.assertIsNone(A.STORE)
+            reconcile.assert_not_called()
+            start.assert_not_called()
+            self.assertEqual(log.call_count, 1)
+            self.assertNotIn(str(data), log.call_args.args[1])
+        finally:
+            live_store.release_lock(held)
+        taken = []
+        real = live_store.acquire_lock
+        with patch.object(live_store, 'acquire_lock', lambda d: taken.append(real(d)) or taken[-1]):
+            with TestClient(A.app):
+                store = A.STORE
+                self.assertIsNone(real(data), 'the running copy holds the lock')
+        self.assertTrue(taken[0].closed)      # kept alive by the list, so only an explicit release closes it
+        try:
+            reconcile.assert_called_once()
+            start.assert_called_once()
+        finally:
+            store.close()
+        live_store.release_lock(live_store.acquire_lock(data))      # the lock is released when the app shuts down
 
     def start_up(self, reconcile=None):
         """Enter the app with the janitor start spied on; returns (store, janitor spy, error log)."""
