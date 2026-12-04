@@ -4,6 +4,8 @@ import subprocess
 import time
 from pathlib import Path
 
+import storage
+
 TRANSCRIPT_DIR = 'transcripts_live'     # never live_*: the recordings clean-up deletes those
 OVERLAP = 5.0           # seconds two neighbouring chunks share
 MIN_CHUNK = 15.0
@@ -17,8 +19,9 @@ DEFAULT_RTF = 0.5       # real-time factor assumed before one is measured
 def extract_audio(recording, start, dur, out_wav):
     """16 kHz mono WAV of recording[start:start+dur]. A hole in the stream (a reconnect) stays silence, so times
     after it keep the recording's clock."""
-    cmd = ['ffmpeg', '-y', '-v', 'error', '-ss', str(start), '-t', str(dur), '-i', str(recording), '-vn', '-ac', '1',
-           '-ar', '16000', '-af', 'aresample=async=1:first_pts=0', str(out_wav)]
+    # dts_delta_threshold: the MPEG-TS demuxer folds a timestamp jump over 10 s (its default) away before the filter sees it
+    cmd = ['ffmpeg', '-y', '-v', 'error', '-dts_delta_threshold', '86400', '-ss', f'{start:.3f}', '-t', f'{dur:.3f}',
+           '-i', str(recording), '-vn', '-ac', '1', '-ar', '16000', '-af', 'aresample=async=1:first_pts=0', str(out_wav)]
     try:
         done = subprocess.run(cmd, capture_output=True, timeout=120)
     except (OSError, subprocess.TimeoutExpired) as e:
@@ -34,7 +37,8 @@ def chunk_length(rtf):
 
 def merge_words(kept, new, cut_at):
     """Words on the recording clock: those of kept before cut_at, then those of new from cut_at on (by midpoint)."""
-    mid = lambda w: (w['s'] + w['e']) / 2
+    def mid(w):
+        return (w['s'] + w['e']) / 2
     return sorted([w for w in kept if mid(w) < cut_at] + [w for w in new if mid(w) >= cut_at], key=lambda w: w['s'])
 
 
@@ -58,7 +62,7 @@ def prune_daily(data, now=None, days=KEEP_DAYS, log=None):
     removed = 0
     for path in sorted((Path(data) / TRANSCRIPT_DIR).glob('*.jsonl')):
         try:
-            if path.stat().st_mtime >= cutoff:
+            if not storage._inside(data, path) or path.stat().st_mtime >= cutoff:
                 continue
             path.unlink()
         except OSError:

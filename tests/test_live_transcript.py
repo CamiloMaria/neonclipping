@@ -35,26 +35,42 @@ def word(text, start, end):
 
 
 class ExtractTests(unittest.TestCase):
-    @unittest.skipUnless(shutil.which('ffmpeg'), 'ffmpeg not found')
-    def test_extract_keeps_a_reconnect_gap_as_silence(self):
+    def extract_pattern(self, offset, start, dur):
+        """Tone per second of the extracted window: L = 440 Hz, H = 880 Hz, . = silence, ? = anything else."""
         with tempfile.TemporaryDirectory() as tmp:
             tmp = Path(tmp)
             tone_ts(tmp / 'a.ts', 440)
-            tone_ts(tmp / 'b.ts', 880, ('-output_ts_offset', '20', '-muxdelay', '0'))
+            tone_ts(tmp / 'b.ts', 880, ('-output_ts_offset', str(offset), '-muxdelay', '0'))
             (tmp / 'rec.ts').write_bytes((tmp / 'a.ts').read_bytes() + (tmp / 'b.ts').read_bytes())
             out = tmp / 'chunk.wav'
-            live_transcript.extract_audio(tmp / 'rec.ts', 5, 20, out)
+            live_transcript.extract_audio(tmp / 'rec.ts', start, dur, out)
             with wave.open(str(out)) as wav:
                 rate = wav.getframerate()
                 samples = np.frombuffer(wav.readframes(wav.getnframes()), dtype=np.int16).astype(float)
-            self.assertAlmostEqual(len(samples) / rate, 20.0, delta=0.1)
-            second = lambda i: samples[i * rate:(i + 1) * rate]
-            near = lambda hz, want: abs(hz - want) <= 30
-            self.assertTrue(all(near(peak_hz(second(i), rate), 440) for i in range(0, 5)))
-            self.assertTrue(all(peak_hz(second(i), rate) == 0 for i in range(7, 11)))
-            self.assertTrue(all(near(peak_hz(second(i), rate), 880) for i in range(14, 19)))
+            hz = {440: 'L', 880: 'H', 0: '.'}
+            pattern = ''.join(next((hz[k] for k in hz if abs(peak_hz(samples[i * rate:(i + 1) * rate], rate) - k) <= 30), '?')
+                              for i in range(len(samples) // rate))
             with self.assertRaises(RuntimeError):
                 live_transcript.extract_audio(tmp / 'missing.ts', 0, 5, tmp / 'x.wav')
+            return len(samples) / rate, pattern
+
+    @unittest.skipUnless(shutil.which('ffmpeg'), 'ffmpeg not found')
+    def test_extract_keeps_a_reconnect_gap_as_silence(self):
+        length, pattern = self.extract_pattern(20, 5, 20)
+        self.assertAlmostEqual(length, 20.0, delta=0.1)
+        # tones from the second 5 of a (5 s left), the gap, then b from second 13; the edges of a tone may blur
+        self.assertEqual(pattern[0:5], 'LLLLL', pattern)
+        self.assertEqual(pattern[7:11], '....', pattern)
+        self.assertEqual(pattern[14:19], 'HHHHH', pattern)
+
+    @unittest.skipUnless(shutil.which('ffmpeg'), 'ffmpeg not found')
+    def test_extract_keeps_a_long_reconnect_gap_as_silence(self):
+        # a jump over 10 s is a discontinuity for FFmpeg's MPEG-TS demuxer unless it is told otherwise
+        length, pattern = self.extract_pattern(40, 5, 40)
+        self.assertAlmostEqual(length, 40.0, delta=0.1)
+        self.assertEqual(pattern[0:5], 'LLLLL', pattern)
+        self.assertEqual(pattern[7:30], '.' * 23, pattern)
+        self.assertEqual(pattern[34:39], 'HHHHH', pattern)
 
 
 class ChunkAndSeamTests(unittest.TestCase):
@@ -91,10 +107,19 @@ class DailyFileTests(unittest.TestCase):
             old = files[0].with_name('2000-01-01.jsonl')
             old.write_text('{}\n')
             os.utime(old, (now - 4 * 86400, now - 4 * 86400))
+            outside = data.parent / (data.name + '-outside.jsonl')
+            outside.write_text('{}\n')
+            os.utime(outside, (now - 4 * 86400, now - 4 * 86400))
+            self.addCleanup(outside.unlink)
+            try:
+                (old.with_name('1999-01-01.jsonl')).symlink_to(outside)
+            except OSError:     # no symlink right on this system
+                pass
             calls = []
             removed = live_transcript.prune_daily(data, now=now, log=lambda *a: calls.append(a))
             self.assertEqual(removed, 1)
             self.assertFalse(old.exists())
+            self.assertTrue(outside.exists())
             self.assertTrue(files[0].exists())
             self.assertEqual(calls, [('', old, 'transcript')])
 
