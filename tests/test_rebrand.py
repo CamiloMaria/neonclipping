@@ -1,8 +1,11 @@
 """Rebrand: no upstream name or promotion in what the browser receives, updater and report use the fork, no affiliate codes."""
+import ast
 import json
 import re
 import sys
+import tempfile
 import unittest
+from unittest import mock
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -27,7 +30,40 @@ def served_names():
     return names + tuple(re.findall(r"'([^']+)'", block))
 
 
+REPORT_KEYS = ('error', 'stage', 'message', 'detail')
+
+
+def reportable_strings():
+    """Every string literal that can reach a person through the problem report (its textarea, the diagnostics file and the issue body) or a
+    job's error: arguments of log_error and note_job_error, exceptions that are raised, and the error/stage/message/detail entries of a result."""
+    for path in sorted(ROOT.glob('*.py')):
+        for node in ast.walk(ast.parse(path.read_text(encoding='utf-8'))):
+            roots = []
+            if isinstance(node, ast.Call) and (getattr(node.func, 'attr', None) or getattr(node.func, 'id', None)) in ('log_error', 'note_job_error'):
+                roots = node.args + [k.value for k in node.keywords]
+            elif isinstance(node, ast.Raise) and node.exc:
+                roots = [node.exc]
+            elif isinstance(node, ast.Dict):
+                roots = [v for k, v in zip(node.keys, node.values) if isinstance(k, ast.Constant) and k.value in REPORT_KEYS]
+            elif isinstance(node, ast.keyword) and node.arg in REPORT_KEYS:
+                roots = [node.value]
+            for root in roots:
+                for const in ast.walk(root):
+                    if isinstance(const, ast.Constant) and isinstance(const.value, str):
+                        yield path.name, const.lineno, const.value
+
+
 class RebrandTests(unittest.TestCase):
+    def test_no_old_brand_in_what_the_problem_report_can_show(self):
+        found = list(reportable_strings())
+        self.assertTrue(any('using this data folder' in text for _, _, text in found), 'the scan no longer reaches the log_error calls in app.py')
+        self.assertEqual([f'{name}:{line}: {text[:80]}' for name, line, text in found if old_brand(text)], [])
+
+    def test_diagnostics_header_and_keys_carry_no_old_brand(self):
+        import report
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp, mock.patch.object(report, 'DATA', Path(tmp)):
+            self.assertIsNone(old_brand(report.diagnostics()))
+
     def test_no_visible_old_brand(self):
         hits = []
         for name in served_names():

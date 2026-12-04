@@ -42,7 +42,7 @@ async def lifespan(application):
   import live_store
   lock_=live_store.acquire_lock(DATA)      # a second copy on this folder must not settle the first copy's clip in progress
   s_=live_store_handle() if lock_ else None
-  if not lock_:report.log_error('live store','another copy of NeonClipping is using this data folder; it settles interrupted clips and removes old ones')
+  if not lock_:report.log_error('live store','another copy of Pegao is using this data folder; it settles interrupted clips and removes old ones')
   if s_:
    import live_transcript
    def log_transcript(clip_id,path,reason):
