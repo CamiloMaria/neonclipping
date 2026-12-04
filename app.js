@@ -10,6 +10,8 @@ const status=t=>$('status').textContent=t;
 const jobError=s=>Object.assign(Error(s.error),{detail:s.error_detail});
 const fail=e=>{status('Something went wrong.');showError($('composer-note')||$('status'),e);};
 const failLibrary=e=>showError($('library-error')||$('status'),e);
+// Opening a saved clip fails before the view changes: the error goes where the person is, in the host given, not in the hidden editor.
+const failOpening=host=>e=>$('editor-view').checkVisibility()?fail(e):showError($(host)||$('status'),e);
 async function request(path,body){let response;try{response=await fetch(path,body===undefined?{}:{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});}catch(e){throw Error('Cannot reach the Pegao app. Its window was probably closed or it stopped. Start Pegao again from the desktop shortcut and try once more.');}const data=await response.json();if(!response.ok)throw Object.assign(Error(data.detail||'Request failed'),{status:response.status});return data;}
 function signature(){return [id,Number($('start').value),Number($('end').value),$('language').value].join(':');}
 function clearWords(){words=null;wordRange='';$('words').replaceChildren();}
@@ -165,7 +167,7 @@ function clipCard(clip) {
   };
   const edit = el('button', '', 'Edit clip');
   edit.type = 'button';
-  edit.onclick = () => openSavedClip(clip.id).catch(fail);
+  edit.onclick = () => openSavedClip(clip.id).catch(failOpening('library-error'));
   const cover = el('a', '', 'Cover');
   cover.href = '/cover/' + clip.id;
   cover.download = fileName(clip.title, clip.id, 'jpg', 'portada');
@@ -534,7 +536,7 @@ function miniCard(clip){const d=document.createElement('div');d.className='mk';d
  const v=document.createElement('video');v.src='/media/'+clip.id;v.controls=true;lazyVideo(v);
  const t=document.createElement('b');t.textContent=clip.title;t.dataset.i18n='off';const m=document.createElement('small');m.textContent=(clip.meta.duration||0).toFixed(0)+' s · '+new Date(clip.created*1000).toLocaleString();
  const a=document.createElement('a');a.href='/media/'+clip.id;a.download=fileName(clip.title,clip.id,'mp4');a.textContent='Download MP4';
- const e=document.createElement('button');e.textContent='Edit clip';e.onclick=()=>openSavedClip(d.dataset.file).catch(fail);
+ const e=document.createElement('button');e.textContent='Edit clip';e.onclick=()=>openSavedClip(d.dataset.file).catch(failOpening('creator-note'));
  d.append(v,t,m,a,e);return d;}
 async function fillCreatorFeed(id,grid){const lib=await request('/library');grid.replaceChildren();const mine=lib.filter(c=>(c.settings||{}).creator===id);
  if(!mine.length){const p=document.createElement('small');p.textContent='No clips yet. They appear here by themselves while this creator is live.';grid.append(p);return;}

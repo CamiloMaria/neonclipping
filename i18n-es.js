@@ -585,6 +585,7 @@
     'Select this clip': 'Seleccionar este clip',
     'More actions': 'Más acciones',
     'Could not copy the text.': 'No se pudo copiar el texto.',
+    'Could not copy': 'No se pudo copiar',
     'this clip': 'este clip',
     'Done': 'Hecho',
     // sidebar.js

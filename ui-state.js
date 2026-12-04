@@ -27,12 +27,13 @@ function showError(el, err) {
   copy.type = close.type = 'button';
   close.setAttribute('aria-label', 'Close');
   copy.onclick = async () => {
-    // execCommand needs no permission and works on plain http; the clipboard API is the fallback
-    const ta = document.createElement('textarea'); ta.value = full; document.body.appendChild(ta); ta.select();
+    // execCommand needs no permission and works on plain http; the clipboard API is the fallback.
+    // Inside a modal dialog everything outside it is inert, so the textarea goes into the dialog.
+    const ta = document.createElement('textarea'); ta.value = full; (copy.closest('dialog') || document.body).appendChild(ta); ta.select();
     let done = false; try { done = document.execCommand('copy'); } catch (e) { /* use the clipboard API */ }
     ta.remove(); copy.focus();
-    if (!done) { try { await navigator.clipboard.writeText(full); done = true; } catch (e) { return; } }
-    copy.textContent = 'Copied';
+    if (!done) { try { await navigator.clipboard.writeText(full); done = true; } catch (e) { /* reported on the button */ } }
+    copy.textContent = done ? 'Copied' : 'Could not copy';
     setTimeout(() => { copy.textContent = 'Copy text'; }, 1500);
   };
   close.onclick = () => {
@@ -61,9 +62,10 @@ function showError(el, err) {
   if (el.scrollIntoView) el.scrollIntoView({ block: 'nearest' });
 }
 // What "Copy text" puts on the clipboard: the title, and the caption under it after a blank line when there is one.
+// The clips Pegao writes itself already start their caption with the title, so it is not put in front a second time.
 function captionText(title, caption) {
   const t = String(title || '').trim(), c = String(caption || '').trim();
-  return c ? t + '\n\n' + c : t;
+  return c && !(t && c.startsWith(t)) ? t + '\n\n' + c : c || t;
 }
 
 // Copy without needing a secure page: the clipboard API first, a hidden textarea and execCommand when it refuses. false when both fail.

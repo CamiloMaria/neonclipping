@@ -1522,11 +1522,58 @@ def check_errors(args):
             library = {"fail": True}
             page.route(re.compile(r"/library$"), lambda r: r.fulfill(status=500, json={"detail": "zzz library failure"}) if library["fail"] else r.continue_())
             side_click(page, '[data-view="library"]')
-            wait_until(page, "!!document.querySelector('#library-error .error-box')")
+            if not wait_until(page, "!!document.querySelector('#library-error .error-box')"):
+                failures.append({"step": "library", "problem": "no error box when the library does not load"})
+            expect("library error", page.evaluate(JS_ERROR_PROBE, "#library-error .error-box"), sentence="Algo falló.", original="zzz library failure",
+                   label="Detalles", visible=True)
             library["fail"] = False
             page.click("#refresh-library")
             if not wait_until(page, "!document.querySelector('#library-error .error-box')"):
                 failures.append({"step": "library", "problem": "the error stays after a successful refresh"})
+            # a clip that cannot be opened for editing reports where the person is: My clips, and a creator's clips
+            cannot_edit = "Original source is unavailable. Restore it to edit this clip without downloading again."
+            page.route(re.compile(r"/library$"), lambda r: r.fulfill(json=[dict(c, settings=dict(c["settings"], creator="c1")) for c in walker_clips()]))
+            page.route(re.compile(r"/creators$"), lambda r: r.fulfill(json=walker_creators()) if r.request.method == "GET" else r.fallback())
+            page.route(re.compile(r"/clips/[^/]+/edit$"), lambda r: r.fulfill(status=409, json={"detail": cannot_edit}))
+            page.evaluate("document.getElementById('library-error').replaceChildren()")
+            side_click(page, '[data-view="library"]')
+            page.wait_for_selector("#library .clip-card .menu-trigger")
+            page.locator("#library .clip-card .menu-trigger").first.click()
+            page.locator("#library .menu [role=menuitem]", has_text="Editar clip").first.click()
+            if not wait_until(page, "!!document.querySelector('#library-error .error-box')"):
+                failures.append({"step": "edit failure in My clips", "problem": "no error box where the person is"})
+            expect("edit failure in My clips", page.evaluate(JS_ERROR_PROBE, "#library-error .error-box"), original=cannot_edit, visible=True)
+            side_click(page, '[data-view="creators"]')
+            page.click("#creator-list .creator-feed summary")
+            page.wait_for_selector("#creator-list .creator-feed .mk button")
+            page.evaluate("document.getElementById('creator-note').replaceChildren()")
+            page.locator("#creator-list .creator-feed .mk button", has_text="Editar clip").first.click()
+            if not wait_until(page, "!!document.querySelector('#creator-note .error-box')"):
+                failures.append({"step": "edit failure in Creators", "problem": "no error box where the person is"})
+            expect("edit failure in Creators", page.evaluate(JS_ERROR_PROBE, "#creator-note .error-box"), original=cannot_edit, visible=True)
+            ctx.close()
+            # "Copiar texto" of an error box inside a modal dialog puts the text on the clipboard (the page behind a modal is inert)
+            ctx, page = editor_page(browser, args)
+            ctx.grant_permissions(["clipboard-read", "clipboard-write"])
+            page.route(re.compile(r"/campaigns$"), lambda r: r.fulfill(status=500, json={"detail": "zzz campaigns failure"}))
+            side_click(page, "#side-campaigns")
+            dialog_box = "dialog[open] .error-box"
+            if not wait_until(page, f"!!document.querySelector('{dialog_box}')"):
+                failures.append({"step": "copy inside a dialog", "problem": "no error box in the dialog"})
+            else:
+                page.evaluate("navigator.clipboard.writeText('SENTINEL')")
+                page.click(f"{dialog_box} .error-copy")
+                page.wait_for_timeout(300)
+                got = page.evaluate("navigator.clipboard.readText()")
+                if "Campaigns could not load." not in got:
+                    failures.append({"step": "copy inside a dialog", "clipboard": got, "label": page.inner_text(f"{dialog_box} .error-copy")})
+                page.wait_for_timeout(1600)
+                page.evaluate(JS_PATCH_CLIPBOARD, "all-fail")
+                page.click(f"{dialog_box} .error-copy")
+                page.wait_for_timeout(300)
+                label = page.inner_text(f"{dialog_box} .error-copy")
+                if label != "No se pudo copiar":
+                    failures.append({"step": "copy failure inside a dialog", "label": label})
             ctx.close()
             # touch targets of the box buttons at 390
             ctx, page = editor_page(browser, args, width=390)
@@ -1804,7 +1851,7 @@ def check_live_card(args):
 LIB_CLIPS = {  # id -> (title, caption, has subtitles, source video)
     "a" * 32: ("Guardaespaldas para famosos?", "Mira esto #viral", True, "5" * 32),
     "b" * 32: ("Pleito en la casa", "", False, "6" * 32),
-    "c" * 32: ("Tercer clip de prueba", "otro texto", True, "7" * 32),
+    "c" * 32: ("Tercer clip de prueba", "Tercer clip de prueba\n\notro texto #viral", True, "7" * 32),  # written the way the app writes it: the title first
 }
 
 
@@ -1968,6 +2015,9 @@ def check_library(args):
             got = copy_and_read(title_b)
             if got != title_b:
                 failures.append({"step": "copy text without a caption", "observed": got})
+            got = copy_and_read(LIB_CLIPS["c" * 32][0])
+            if got != LIB_CLIPS["c" * 32][1]:
+                failures.append({"step": "copy text when the caption starts with the title", "observed": got})
             # the clipboard API refuses: the textarea fallback still copies
             page.evaluate(JS_PATCH_CLIPBOARD, "api-fails")
             got = copy_and_read(title_a)

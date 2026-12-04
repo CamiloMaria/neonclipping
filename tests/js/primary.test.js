@@ -34,3 +34,11 @@ test('copied text is the title, a blank line and the caption', () => assert.equa
 test('copied text is the title alone without a caption', () => {
   for (const empty of ['', '  \n', null, undefined]) assert.equal(captionText('Title', empty), 'Title');
 });
+test('a caption that already starts with the title is copied as it is', () => {
+  const written = 'Pleito en la casa\n\nSe armó el lío en la sala\n\n#alofoke #pleito';
+  assert.equal(captionText('Pleito en la casa', written), written);
+  assert.equal(captionText('Se prendió', 'Se prendió'), 'Se prendió');
+});
+test('a caption that only mentions the title further in still gets the title first', () => {
+  assert.equal(captionText('Pleito', 'Mira el Pleito #viral'), 'Pleito\n\nMira el Pleito #viral');
+});
