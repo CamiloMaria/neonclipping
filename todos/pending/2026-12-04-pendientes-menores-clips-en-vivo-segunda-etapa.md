@@ -39,11 +39,18 @@ La rama `live-s2s3` (hasta a8a5b7f) pasó la revisión final después de una ron
 - La transcripción continua puede cargar un segundo modelo en la GPU mientras otro la usa. `_load` pasa en silencio a CPU si falla la carga en GPU. No se ha demostrado.
 
 **Arranque y pruebas**
-- En Windows, `release_lock` suelta el bloqueo de `live.lock` cerrando el archivo, sin `LK_UNLCK` explícito. Microsoft documenta que ese desbloqueo puede tardar. Si el job de Windows falla en la prueba de arranque que vuelve a entrar, se arregla con una línea.
+- En Windows, `release_lock` suelta el bloqueo de `live.lock` cerrando el archivo, sin `LK_UNLCK` explícito. Microsoft documenta que ese desbloqueo puede tardar. Medido el 2026-12-04 en Windows con Python 3.14.10, con dos procesos reales:
+  - con el bloqueo tomado, el segundo proceso no lo consigue;
+  - justo después de cerrarlo, sí.
+
+  No se vio la demora, pero no está descartada bajo carga. Si aparece, se arregla con una línea.
 - Una copia de la app que no tiene `live.lock` sigue atendiendo y puede abrir `live.db` sin reconciliar. Solo se saltan la reconciliación y la limpieza.
 - La suite completa escribe `data/errors.log` en la carpeta `data/` del repositorio, con líneas `start-up: [Errno 2] No such file or directory: '<tmp>/live.lock'`. Algún módulo deja `A.DATA` apuntando a una carpeta temporal ya borrada antes de que otro entre en `lifespan`. Ningún módulo lo hace corriendo solo.
 - `README.md` dice "187 checks", pero `tests/REPORT.md` dice "292 of 292". Esto ya estaba antes de esta rama.
 - Los 14 avisos `ResourceWarning` de sockets y los 3 avisos `WARN` de OpenCV en la salida de la suite ya estaban antes, en 261baec.
+
+**Base de datos de trabajos (código del autor original)**
+- `jobs.py:26` (`connect`) abre una conexión SQLite nueva en cada llamada. Los llamadores la usan con `with self.connect() as db`, que solo hace commit y nunca la cierra. La conexión se libera cuando el recolector de basura la recoge. En Windows, un archivo SQLite con un handle abierto no se puede borrar ni reemplazar: es el mismo fallo que tenía `live_store.Store` al abrir un `live.db` dañado, corregido en esta rama. No se ha medido que pase con `jobs.sqlite3`.
 
 **Sin medir**
 - WAL de SQLite en una carpeta de datos movida a una unidad de red, con `neon_paths.json`.
