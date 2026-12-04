@@ -225,6 +225,31 @@ def chromium_path():
     return found[-1]
 
 
+TRACE = {}
+
+
+def watch(page):
+    """Remember what a wait that later times out needs to explain itself: the /library requests since the last load and the last console lines."""
+    t = TRACE[page] = {"library": [], "console": []}
+    page.on("framenavigated", lambda f: t["library"].clear() if f == page.main_frame else None)
+    page.on("request", lambda r: t["library"].append(f"{r.method} {r.url}") if re.search(r"/library(\?|$)", r.url) else None)
+    page.on("console", lambda m: t["console"].append(f"{m.type}: {m.text[:160]}"))
+
+
+def located(page, wait, *args, held=None, **kw):
+    """page.<wait>(...); on a timeout raise with the library markup, the held routes, the /library requests and the console, so a slow run names itself."""
+    try:
+        return getattr(page, wait)(*args, **kw)
+    except PlaywrightTimeout as e:
+        t = TRACE.get(page, {"library": [], "console": []})
+        try:
+            html = page.evaluate("() => (document.querySelector('#library') || {}).innerHTML || null")
+        except PlaywrightError as err:
+            html = f"unreadable: {err}"
+        raise RuntimeError(json.dumps({"wait": [wait, *map(str, args)], "library_html": (html or "")[:600], "held_routes": None if held is None else len(held),
+                                       "library_requests": t["library"], "console": t["console"][-8:]}, ensure_ascii=False)) from e
+
+
 def settle(page):
     page.wait_for_load_state("load")
     page.wait_for_timeout(400)
@@ -348,7 +373,7 @@ def empty_states(page):
     settle(page)
     page.evaluate(JS_LIB)
     show("library")
-    page.wait_for_selector("#library .clip-skeleton")
+    located(page, "wait_for_selector", "#library .clip-skeleton", held=held)
     yield "view:library/loading"
     show("youtube")
     page.wait_for_selector("#youtube-live .youtube-skeleton")
@@ -508,16 +533,15 @@ def states(page):
             yield from activity_state(page)
         yield from advanced_states(page, f"view:{view}")
     yield from empty_states(page)
-    page.wait_for_selector(CLIP_EDITOR_NAV, state="attached", timeout=8000)  # its script adds the button after load; never skip the view when it is late
+    located(page, "wait_for_selector", CLIP_EDITOR_NAV, state="attached", timeout=8000)  # its script adds the button after load; never skip the view when it is late
     drawer_open(page)  # a drawer hides the sidebar controls; open it so they can be found and clicked
     editor = page.locator(CLIP_EDITOR_NAV)
     if editor.count() and editor.is_visible():
         editor.click()
         page.wait_for_timeout(600)
-        first = page.locator(".ed-clip").first
-        if first.count():  # open a clip so the timeline, preview and tool panes render
-            first.click()
-            page.wait_for_timeout(1500)
+        page.locator(".ed-clip").first.click()  # open a clip so the timeline, preview and tool panes render; the fabricated edit answer must load it
+        located(page, "wait_for_function", "document.querySelector('#ed-count')?.textContent.trim() === '(2)' && document.querySelectorAll('.ed-swatch').length > 0", timeout=8000)
+        page.wait_for_timeout(300)
         yield "view:clip-editor"
         yield from click_tabs(page, ".ed-tabs button", "view:clip-editor")
     if views:
@@ -676,13 +700,13 @@ def open_live_state(page, name):
     page.reload()
     settle(page)
     page.evaluate(JS_LIB)
-    page.wait_for_selector('#live-card:not([data-phase="idle"])', state="attached")
+    located(page, "wait_for_selector", '#live-card:not([data-phase="idle"])', state="attached")
     page.evaluate("clearInterval(liveTimer)")  # the test drives the polls from here on
     for _ in range(polls):  # each poll adds a ten-second window to the barcode
         page.evaluate("livePoll()")
     if name == "starting-stuck":
         page.evaluate("liveStartingSince = Date.now() - 95000; livePoll()")
-    page.wait_for_selector(f'#live-card[data-phase="{phase}"]', state="attached")
+    located(page, "wait_for_selector", f'#live-card[data-phase="{phase}"]', state="attached")
     page.wait_for_timeout(300)
 
 
@@ -709,6 +733,7 @@ def run(args, fn, themes, widths=WIDTHS, walk=True):
                 LIVE_MOCK.attach(ctx)
                 walker_data(ctx)
                 page = ctx.new_page()
+                watch(page)
                 page.goto(f"{args.base}/?theme={theme}")
                 settle(page)
                 page.evaluate(JS_LIB)
@@ -1491,6 +1516,7 @@ def check_live_card(args):
         ctx.add_init_script("localStorage.setItem('nc_auto_update','0');" + (f"localStorage.setItem('pegao-input','{mode}');" if mode else ""))
         LIVE_MOCK.attach(ctx)
         page = ctx.new_page()
+        watch(page)
         page.set_default_timeout(8000)
         return ctx, page
 
@@ -2296,6 +2322,13 @@ def check_labels_wrap(args):
 
 
 # --- Create clips at 390 px reads in the order a person works: input mode, state and action, preview, settings ---------------------------------
+def rail_pixel(page, color):
+    """Fill the page's own preview canvas with `color`, give the rail two frames to mirror it, and read the rail canvas at (10, 10)."""
+    return page.evaluate("""async (color) => { pc.canvas.getContext('2d').fillStyle = color; pc.canvas.getContext('2d').fillRect(0, 0, pc.canvas.width, pc.canvas.height);
+      await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+      return [...document.getElementById('rb-canvas').getContext('2d').getImageData(10, 10, 1, 1).data]; }""", color)
+
+
 def check_create_order(args):
     failures = []
     with sync_playwright() as p:
@@ -2315,6 +2348,9 @@ def check_create_order(args):
               toggleShown: !!t && t.checkVisibility({ checkVisibilityCSS: true }) }; }""")
             if rail["position"] != "static" or not rail["wide"] or not rail["inside"] or rail["toggleShown"]:
                 failures.append({"theme": theme, "step": "the preview is a static, full-width block with no off-canvas toggle", "got": rail})
+            drawn = rail_pixel(page, "#ff0000")
+            if drawn != [255, 0, 0, 255]:
+                failures.append({"theme": theme, "step": "the in-flow preview draws the page's preview canvas", "pixel": drawn})
             page.click(ADV_TOGGLE)
             page.wait_for_timeout(250)
             cols = []
@@ -2333,6 +2369,27 @@ def check_create_order(args):
                   count: document.querySelectorAll('#right-bar').length, toggle: document.querySelector('#rb-toggle').checkVisibility({ checkVisibilityCSS: true }) }; }""")
                 if back != {"parent": "BODY", "position": "fixed", "count": 1, "toggle": True}:
                     failures.append({"theme": theme, "step": "at 1440 px the one preview rail is back on the body with its toggle", "got": back})
+                # closed on the side rail it keeps its last picture instead of painting every frame; opened, it draws again
+                kept = rail_pixel(page, "#00ff00")
+                if kept != [255, 0, 0, 255]:
+                    failures.append({"theme": theme, "step": "a closed side rail does not paint", "pixel": kept})
+                page.click("#rb-toggle")
+                shown = rail_pixel(page, "#00ff00")
+                if shown != [0, 255, 0, 255]:
+                    failures.append({"theme": theme, "step": "an open side rail draws the page's preview canvas", "pixel": shown})
+                page.set_viewport_size({"width": 390, "height": 844})  # open at 1440, narrow again: the in-flow block draws
+                page.wait_for_timeout(350)
+                again = rail_pixel(page, "#0000ff")
+                if again != [0, 0, 255, 255]:
+                    failures.append({"theme": theme, "step": "going from an open side rail to 390 px still draws", "pixel": again})
+                # a closed rail at 1000 px: narrow had painted blue, so a green page canvas must not reach it
+                page.set_viewport_size({"width": 1000, "height": 900})
+                page.wait_for_timeout(350)
+                if page.evaluate("document.body.classList.contains('rb-open')"):
+                    page.click("#rb-toggle")
+                left = rail_pixel(page, "#00ff00")
+                if left != [0, 0, 255, 255]:
+                    failures.append({"theme": theme, "step": "going from 390 px to 1000 px with the rail closed stops painting", "pixel": left})
             ctx.close()
         browser.close()
     return not failures, {"failures": failures}

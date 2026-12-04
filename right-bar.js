@@ -56,7 +56,7 @@
   function mirror() {
     const dst = $('rb-canvas');
     try {
-      if (dst && typeof pc !== 'undefined' && pc.canvas && document.body.classList.contains('rb-open')) {
+      if (dst && typeof pc !== 'undefined' && pc.canvas && (document.body.classList.contains('rb-open') || dst.closest('#editor-view'))) { // painted when the rail is open, or in the page flow where it is always shown
         const x = dst.getContext('2d'); x.fillStyle = '#000'; x.fillRect(0, 0, dst.width, dst.height);
         if (typeof c !== 'undefined' && c.width && typeof still !== 'undefined') x.drawImage(pc.canvas, 0, 0, dst.width, dst.height);
         if (!window.__rbHint) { window.__rbHint = 1; }
