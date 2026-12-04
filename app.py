@@ -36,6 +36,7 @@ def quiet_resets(loop,context):
 @asynccontextmanager
 async def lifespan(application):
  asyncio.get_running_loop().set_exception_handler(quiet_resets)
+ import llm;llm.METER=live_meter
  lock_=None
  try:       # settle clips a crash left half-made; a broken live database must never stop the app
   import live_store
@@ -54,6 +55,7 @@ async def lifespan(application):
  except Exception as e:report.log_error('live store','start-up: '+str(e))
  try:yield
  finally:
+  llm.METER=None
   application.processing_queue.close()
   if lock_:live_store.release_lock(lock_)
 
@@ -790,6 +792,21 @@ def key_line(words,why='',language=None):
  if len(cur)>len(best):best=cur
  return cut_words(' '.join(best),90)
 
+AI_LIMIT={'at':None}      # when the provider last answered 429; a call that went through clears it
+def live_meter(attempts,tin,tout,limited,ok):
+ """One AI call, counted on today's row; never raises (live_call logs a store failure)."""
+ if limited:AI_LIMIT['at']=time.time()
+ elif ok:AI_LIMIT['at']=None
+ live_call('add_usage',time.strftime('%Y-%m-%d'),attempts,tin,tout,limited)
+def ai_limited(now):
+ return AI_LIMIT['at'] is not None and now-AI_LIMIT['at']<900
+def ai_allowed():
+ """False once today's AI calls reach the optional daily cap; no cap, an unreadable cap or a store that is down all allow it."""
+ try:cap=int(live_call('get_setting','ai_daily_cap') or 0)
+ except (ValueError,TypeError):return True
+ used=live_call('usage',time.strftime('%Y-%m-%d')) if cap>0 else None
+ return not used or used['calls']<cap
+
 def live_judge(text,language,key,allowed=True):
  """One Spanish judge call for a live clip; when it cannot run the clip gets a provisional title cut from its key line."""
  import smart,live_store
@@ -849,7 +866,7 @@ def live_clip(sess,start,dur,why,chat_feature,clip_id,name,meta=None):
  else:words=[]
  text=' '.join(w['text'] for w in words);lap('captions')
  meta=meta or {};key=key_line(words,meta.get('why',''),lang)
- judged=live_judge(text,lang,key);title,hook,llm=judged['title'],judged['hook'],judged['llm']
+ judged=live_judge(text,lang,key,allowed=ai_allowed());title,hook,llm=judged['title'],judged['hook'],judged['llm']
  category=meta.get('category') or judged['category']
  live_call('set_clip_text',clip_id,category,key,judged['provisional'],judged['error'] or None)
  loud=None

@@ -1,6 +1,8 @@
 """Every live clip gets one judge call in Spanish with a category, or a provisional title cut from its key line."""
 import json
 import sys
+import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest.mock import Mock, patch
@@ -9,6 +11,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / 'tests'))      # the wiring module is imported by name, also when this one runs as tests.test_live_judge
 
+import test_live_moments_runtime as runtime
 import test_live_store_wiring as wiring
 
 SESSION = 'f' * 32
@@ -114,6 +117,46 @@ class LiveJudge(Judged):
         self.assertEqual((out['title'], row['provisional']), ('una razón clara', 0))
         self.complete.side_effect = RuntimeError('boom')
         self.assertEqual(self.render({'why': 'mira https://a.b/c esto'})[0]['title'], 'mira esto')
+
+
+class AiMeter(Judged):
+    def test_limit_clears_after_a_good_call(self):
+        A = self.A
+        self.addCleanup(A.AI_LIMIT.update, at=None)
+        self.assertFalse(A.ai_limited(time.time()))
+        A.live_meter(1, None, None, True, False)
+        self.assertTrue(A.ai_limited(time.time()))
+        A.live_meter(1, 10, 5, False, True)
+        self.assertFalse(A.ai_limited(time.time()))
+        A.live_meter(1, None, None, True, False)
+        A.live_meter(1, None, None, False, False)      # a failure that is not a limit does not clear it
+        self.assertTrue(A.ai_limited(time.time()))
+        A.AI_LIMIT['at'] = time.time() - 901
+        self.assertFalse(A.ai_limited(time.time()))
+        row = self.store.usage(time.strftime('%Y-%m-%d'))
+        self.assertEqual((row['calls'], row['attempts'], row['tokens_in'], row['tokens_out'], row['unknown'], row['limited']), (4, 4, 10, 5, 3, 1))
+
+    def test_daily_cap_stops_only_the_judge(self):
+        today = time.strftime('%Y-%m-%d')
+        self.store.set_setting('ai_daily_cap', '2')
+        self.store.add_usage(today, 1, 5, 5, False)
+        self.store.add_usage(today, 1, 5, 5, False)
+        self.assertFalse(self.A.ai_allowed())
+        out, row = self.render({'why': WHY})
+        self.complete.assert_not_called()
+        self.assertEqual((row['provisional'], row['judge_error']), (1, 'cap'))
+        self.assertTrue(out['provisional'])
+        self.store.set_setting('ai_daily_cap', '3')      # the same day under a higher cap judges as usual
+        self.assertTrue(self.A.ai_allowed())
+        self.assertEqual(self.render()[1]['provisional'], 0)
+        self.store.set_setting('ai_daily_cap', '2')
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        rig = runtime.Rig(folder.name, words=runtime.speech(0, 600), covered=600, wholepass=True, model=lambda: 'cloud:x', every=600.0)
+        rig.clock.now = 600.0
+        with patch('llm.complete', return_value=runtime.clips_answer((100.0, 140.0, 'uno', 'gracioso'))) as whole, patch('report.log_error'):
+            rig.m._pass()
+        whole.assert_called()
 
 
 if __name__ == '__main__':
