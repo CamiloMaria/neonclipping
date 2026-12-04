@@ -204,13 +204,19 @@ def attach(app, data, live, start_live):
                 return False
             rt.pop('check_error', None)
             rt.pop('failing_since', None)
+            if rt.get('error') == DISK_FULL:
+                rt.pop('error')    # a start that is still blocked sets it again below
             rt['live'] = bool(target)
             if target:
                 rt['last_live'] = time.time()
             if target and start and current.get('auto') and not session_of(cid) \
                     and time.time() >= rt.get('wait_until', 0) and not anything_running():
                 import live_session
-                if shutil.disk_usage(data).free < live_session.MIN_FREE_GB * 1024 ** 3:
+                try:
+                    low = shutil.disk_usage(data).free < live_session.MIN_FREE_GB * 1024 ** 3
+                except OSError:
+                    low = False    # the session itself reports real disk trouble
+                if low:
                     rt['error'] = DISK_FULL    # no wait_until: the next check starts it as soon as space returns
                     return True
                 try:
@@ -230,13 +236,14 @@ def attach(app, data, live, start_live):
 
     def failing():
         with lock:
-            names = {c['id']: c.get('name') for c in load()}
+            names = {c['id']: c.get('name') for c in load() if c.get('auto')}   # the watcher only re-checks auto creators
             return [{'name': names[cid], 'since': rt['failing_since'], 'error': rt.get('check_error')}
                     for cid, rt in runtime.items() if rt.get('failing_since') and cid in names]
 
     def disk_blocked():
         with lock:
-            return any(rt.get('error') == DISK_FULL for rt in runtime.values())
+            auto = {c['id'] for c in load() if c.get('auto')}
+            return any(rt.get('error') == DISK_FULL for cid, rt in runtime.items() if cid in auto)
 
     def follow(cid, sid):
         """Track a session the watcher did not start, so its stop gets the same cooldown."""

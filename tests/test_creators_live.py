@@ -63,8 +63,8 @@ class CreatorsLive(unittest.TestCase):
         self.addCleanup(lambda: store.unlink(missing_ok=True))
         store.unlink(missing_ok=True)
         # Whatever the test machine's disk holds, a start is not blocked unless the test says so.
-        free = patch.object(creators.shutil, 'disk_usage', return_value=SimpleNamespace(free=500 * 1024 ** 3))
-        free.start()
+        free = patch.object(creators.shutil, 'disk_usage', return_value=SimpleNamespace(free=2 ** 60))
+        self.disk_usage = free.start()
         self.addCleanup(free.stop)
 
     def seed(self, platform='youtube', auto=True, opts=None, cid='c1'):
@@ -203,20 +203,29 @@ class CreatorsLive(unittest.TestCase):
             self.pc.post('/creators/f1/check')
         self.assertEqual(self.A.WATCHER.failing(), [])
 
+    def test_failing_creator_switched_to_manual_is_no_longer_reported(self):
+        self.seed(cid='m1')
+        with youtube_raises('HTTP Error 503'):
+            self.pc.post('/creators/m1/check')
+        self.assertEqual(len(self.A.WATCHER.failing()), 1)
+        with patch.object(creators.threading, 'Thread', Mock()):
+            self.pc.post('/creators/m1/auto', json={'auto': False})
+        self.assertEqual(self.A.WATCHER.failing(), [])
+
     def test_no_start_while_disk_is_below_the_floor(self):
         import live_session
         self.seed(cid='d1')
         start = Mock(return_value='sid')
 
         def check_with(free_gb):
-            free = SimpleNamespace(free=free_gb * 1024 ** 3)
-            with patch.object(self.A, 'start_live', start), patch.object(creators, 'live_target', return_value=TARGET), \
-                    patch.object(creators.shutil, 'disk_usage', return_value=free):
+            self.disk_usage.return_value = SimpleNamespace(free=free_gb * 1024 ** 3)
+            with patch.object(self.A, 'start_live', start), patch.object(creators, 'live_target', return_value=TARGET):
                 self.pc.post('/creators/d1/check')
 
         self.assertEqual(live_session.MIN_FREE_GB, 8)
         check_with(7)
         start.assert_not_called()
+        self.disk_usage.assert_called_with(Path(self.tmp.name))
         self.assertEqual(self.row()['start_error'], 'disco lleno de clips guardados')
         self.assertTrue(self.A.WATCHER.disk_blocked())
         with patch.object(live_session, 'MIN_FREE_GB', 5):
@@ -230,6 +239,23 @@ class CreatorsLive(unittest.TestCase):
         check_with(9)
         start.assert_called_once()
         self.assertIsNone(self.row()['start_error'])
+
+    def test_disk_block_clears_when_space_returns_and_a_failing_probe_does_not_block(self):
+        self.seed(cid='r1')
+        with patch.object(creators, 'live_target', return_value=TARGET):
+            self.disk_usage.return_value = SimpleNamespace(free=7 * 1024 ** 3)
+            self.pc.post('/creators/r1/check')
+            self.assertTrue(self.A.WATCHER.disk_blocked())
+            self.disk_usage.return_value = SimpleNamespace(free=2 ** 60)
+        with patch.object(creators, 'live_target', return_value=None):
+            self.pc.post('/creators/r1/check')
+        self.assertFalse(self.A.WATCHER.disk_blocked())
+        self.assertIsNone(self.row()['start_error'])
+        start = Mock(return_value='sid')
+        self.disk_usage.side_effect = OSError('gone')
+        with patch.object(self.A, 'start_live', start), patch.object(creators, 'live_target', return_value=TARGET):
+            self.assertEqual(self.pc.post('/creators/r1/check').status_code, 200)
+        start.assert_called_once()
 
     def test_followed_session_gets_the_manual_stop_cooldown(self):
         self.seed(cid='w1')
