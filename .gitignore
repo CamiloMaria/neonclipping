@@ -92,3 +92,5 @@ __pycache__/
 !i18n-es.js
 !todos/
 !todos/**
+
+!DESIGN.md
