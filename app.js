@@ -634,18 +634,17 @@ loadCreators(true).catch(error=>{$('creator-list').replaceChildren();showError($
 $('download-bundle').onclick=async()=>{try{if(!editingClip)throw Error('Open a saved clip first.');status('Preparing this video’s saved clips — no rendering.');const result=await request('/bundles',{file:editingClip,scope:'video'});const link=$('bundle-link');link.href=result.download;link.hidden=false;link.textContent='Download '+result.clips+' clips + subtitles ZIP';status('Bundle ready. Original MP4s, subtitles and post copy are included.');}catch(e){fail(e);}};
 
 let queuePaused=false;
-let queueSig='';
+const queueRows=new Map();
 async function refreshQueue(){const result=await request('/queue');queuePaused=result.paused;$('queue-pause').textContent=queuePaused?'Resume queue':'Pause queue';
- const sig=JSON.stringify(result.jobs);if(sig===queueSig)return;queueSig=sig; // an unchanged list is left as it is: an error box the person opened stays open
- const host=$('queue-list');host.replaceChildren();
- for(const row of result.jobs){const card=document.createElement('div');card.className='queue-item';
+ // a row keeps its node while its own data is the same (the server rewrites `updated` every poll of a running job), so an error box the person opened stays open
+ mountRows($('queue-list'),queueRows,result.jobs.map(row=>({key:row.id,sig:JSON.stringify({...row,updated:0}),build:()=>{const card=document.createElement('div');card.className='queue-item';
   const title=document.createElement('b'),source=row.payload.url||row.payload.id;title.append(jobKind(row.kind),' · ');
   if(source){const link=document.createElement('span');link.dataset.i18n='off';link.textContent=source;title.append(link);}else title.append('Saved clip');
   const detail=document.createElement('small');detail.append(jobStatus(row.status));if(row.result.stage)detail.append(' · ',row.result.stage);card.append(title,detail);
-  if(row.result.error){const problem=document.createElement('div');problem.setAttribute('aria-live','off');showError(problem,row.result.error);card.append(problem);} // a list that rebuilds is not an alert
+  if(row.result.error){const problem=document.createElement('div');problem.setAttribute('aria-live','off');showError(problem,row.result.error);card.append(problem);} // a list that rebuilds is not an alert; detached, so it does not scroll the page
   if(['error','interrupted','canceled'].includes(row.status)){const button=document.createElement('button');button.textContent='Retry';button.onclick=async()=>{await request('/queue/'+row.id+'/retry',{});refreshQueue();};card.append(button);}
   if(row.status==='queued'){const button=document.createElement('button');button.textContent='Cancel waiting job';button.onclick=async()=>{await request('/queue/'+row.id+'/cancel',{});refreshQueue();};card.append(button);}
-  host.append(card);}}
+  return card;}})));}
 $('queue-add').onclick=async()=>{try{const urls=$('queue-urls').value.split(/\n/).map(x=>x.trim()).filter(Boolean);if(!urls.length)throw Error('Paste at least one video link.');for(const url of urls){await request('/queue',{kind:'make',not_before:$('queue-time').value?new Date($('queue-time').value).getTime()/1000:0,payload:{url,count:Number($('count').value),mode:$('mode').value,source_height:Number(($('srcq')||{}).value)||1080,accurate:$('accurate').value,min_len:Number($('minlen').value),max_len:Number($('length').value),...creatorOpts()}});}status(urls.length+' video(s) saved to the local processing queue.');await refreshQueue();}catch(e){fail(e);}};
 $('queue-pause').onclick=async()=>{try{await request('/queue/pause',{paused:!queuePaused});await refreshQueue();}catch(e){fail(e);}};
 $('queue-refresh').onclick=()=>refreshQueue().catch(fail);

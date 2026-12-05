@@ -207,7 +207,7 @@
       } catch (e) { /* ignore */ }
       return progressCache[id] || {};
     }
-    let lastHtml = '';
+    const rowCache = new Map();
     async function refresh() {
       if (document.hidden) return;
       let runtime = { active: [] };
@@ -240,18 +240,23 @@
       $('activity-title').textContent = 'Activity';
       // one text node per part, so the dictionary translates each ("1 running", "2 waiting") whatever the combination
       $('activity-sub').replaceChildren(...[running ? running + ' running' : '', waiting ? waiting + ' waiting' : '', queue.paused ? 'queue paused' : ''].filter(Boolean).flatMap((part, i) => i ? [' · ', part] : [part]));
-      const html = items.map(i => {
+      const rows = items.map(i => {
         const pct = typeof i.p === 'number' ? Math.max(3, Math.round(i.p * 100)) : null;
         const chip = i.kind === 'run' ? 'Running' : i.kind === 'wait' ? 'Waiting' : 'Needs retry';
         const bar = i.kind === 'run' ? '<div class="abar"><i style="width:' + (pct == null ? 35 : pct) + '%"' + (pct == null ? ' class="indet"' : '') + '></i></div>' : '';
         const action = i.kind === 'wait' ? '<button type="button" class="mini-btn" data-act="cancel" data-id="' + esc(i.id) + '">Cancel</button>'
           : i.kind === 'bad' ? '<button type="button" class="mini-btn" data-act="retry" data-id="' + esc(i.id) + '">Retry</button>' : '';
-        return '<div class="arow ' + i.kind + '"><span class="achip">' + chip + '</span><div class="atext">' + (i.title ? '<b data-i18n="off">' + esc(i.title) + '</b>' : '<b>' + esc(i.fallback) + '</b>') + '<small>' + esc(String(i.stage).slice(0, 140)) + (pct != null && i.kind === 'run' ? ' · ' + pct + '%' : '') + '</small>' + (i.error ? '<div class="aerr" aria-live="off" data-error="' + esc(String(i.error).slice(0, 400)) + '"></div>' : '') + bar + makeStepsMarkup(i.phase) + '</div>' + action + '</div>';
-      }).join('');
-      if (html === lastHtml) return; // nothing changed: an error box the person opened stays open
-      lastHtml = html;
-      $('activity-list').innerHTML = html;
-      $('activity-list').querySelectorAll('[data-error]').forEach(host => showError(host, host.dataset.error));
+        const html = '<div class="arow ' + i.kind + '"><span class="achip">' + chip + '</span><div class="atext">' + (i.title ? '<b data-i18n="off">' + esc(i.title) + '</b>' : '<b>' + esc(i.fallback) + '</b>') + '<small>' + esc(String(i.stage).slice(0, 140)) + (pct != null && i.kind === 'run' ? ' · ' + pct + '%' : '') + '</small>' + (i.error ? '<div class="aerr" aria-live="off" data-error="' + esc(String(i.error).slice(0, 400)) + '"></div>' : '') + bar + makeStepsMarkup(i.phase) + '</div>' + action + '</div>';
+        // a failed row has no progress in it, so its signature only changes when its own text does: an error box the person opened stays open
+        return { key: i.id, sig: html, build: () => {
+          const holder = document.createElement('div');
+          holder.innerHTML = html;
+          const row = holder.firstElementChild;
+          row.querySelectorAll('[data-error]').forEach(host => showError(host, host.dataset.error)); // detached: it must not scroll the page
+          return row;
+        } };
+      });
+      mountRows($('activity-list'), rowCache, rows);
     }
     $('activity-list').addEventListener('click', async e => {
       const b = e.target.closest('button[data-act]');

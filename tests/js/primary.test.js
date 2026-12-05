@@ -49,3 +49,27 @@ test('a job of the queue shows words the dictionary has, not the ones the server
   assert.equal(jobStatus('something new'), 'something new');
   assert.equal(jobKind('make'), 'Make clips');
 });
+
+const { mountRows } = require('../../ui-state.js');
+const fakeHost = () => ({ kids: [], replaceChildren(...n) { this.kids = n; } });
+test('mountRows keeps the node of a row whose signature did not change', () => {
+  const host = fakeHost(), cache = new Map();
+  let built = 0;
+  const row = (key, sig) => ({ key, sig, build: () => ({ key, sig, n: ++built }) });
+  mountRows(host, cache, [row('a', 1), row('b', 1)]);
+  const [a, b] = host.kids;
+  mountRows(host, cache, [row('a', 1), row('b', 2)]);
+  assert.equal(host.kids[0], a, 'unchanged row reused');
+  assert.notEqual(host.kids[1], b, 'changed row rebuilt');
+  assert.equal(built, 3);
+});
+test('mountRows forgets a row that left the list and keeps the order of the new one', () => {
+  const host = fakeHost(), cache = new Map();
+  const row = (key, sig) => ({ key, sig, build: () => ({ key }) });
+  mountRows(host, cache, [row('a', 1), row('b', 1)]);
+  mountRows(host, cache, [row('b', 1)]);
+  assert.deepEqual([...cache.keys()], ['b']);
+  assert.deepEqual(host.kids.map(n => n.key), ['b']);
+  mountRows(host, cache, [row('b', 1), row('a', 1)]);
+  assert.deepEqual(host.kids.map(n => n.key), ['b', 'a']);
+});

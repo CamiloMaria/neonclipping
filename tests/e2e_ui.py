@@ -2702,11 +2702,70 @@ def check_create_order(args):
     return not failures, {"failures": failures}
 
 
+# --- a job that keeps running must not move the page or close what the person opened ---------------------------------------------------------
+def check_activity_stable(args):
+    """Page at the bottom, an error's Details open in Activity and in the processing queue, a running job advancing: after several refreshes the
+    page has not moved and both Details are still open."""
+    failures, info = [], {}
+    with sync_playwright() as p:
+        browser = p.chromium.launch(executable_path=args.chromium or chromium_path(), headless=True)
+        for theme in args.themes or ALL_THEMES:
+            ctx, page = editor_page(browser, args, theme=theme)
+            step = {"n": 0}
+            job = lambda id, status, url, **extra: {"id": id, "kind": "make", "status": status, "payload": {"url": url}, "not_before": 0, "updated": time.time(),
+                                                    "child": extra.pop("child", None), "result": extra}
+
+            def queue(route):
+                step["n"] += 1  # the server rewrites `updated` of a running job on every poll
+                route.fulfill(json={"paused": False, "jobs": [
+                    job("q2", "error", "https://www.youtube.com/watch?v=BBBBBBBBBBB", stage="Rendering clips", error="ERROR: [youtube] BBBBBBBBBBB: Video unavailable"),
+                    job("q3", "running", "https://www.youtube.com/watch?v=CCCCCCCCCCC", stage="Rendering clips", child="c" * 32)]})
+
+            progress = {"n": 0}
+
+            def make(route):
+                progress["n"] += 1
+                route.fulfill(json={"progress": min(0.05 * progress["n"], 0.95), "phase": "render", "title": ""})
+
+            page.route(re.compile(r"/runtime$"), lambda r: r.fulfill(json={"active": []}))
+            page.route(re.compile(r"/queue$"), lambda r: queue(r) if r.request.method == "GET" else r.fallback())
+            page.route(re.compile(r"/make/c{32}$"), make)
+            page.click(f'{INPUT_SEG} [data-mode="video"]')
+            advanced_tab(page, "tools")
+            page.evaluate("document.getElementById('queue-panel').open = true")
+            located(page, "wait_for_selector", "#activity-list .arow.bad .error-box", state="attached")
+            located(page, "wait_for_selector", "#queue-list .queue-item .error-box", state="attached")
+            page.evaluate("""() => { for (const d of document.querySelectorAll('#activity-list .error-box details, #queue-list .error-box details')) d.open = true;
+              scrollTo(0, document.documentElement.scrollHeight); }""")
+            page.wait_for_timeout(300)
+            before = page.evaluate("scrollY")
+            seen = set()
+            deadline = time.time() + 30
+            while len(seen) < 4 and time.time() < deadline:  # four distinct percentages: three refreshes of the running row
+                seen.add(page.evaluate("(document.querySelector('#activity-list .arow.run small') || {}).textContent || ''"))
+                page.wait_for_timeout(400)
+            after = page.evaluate("""() => ({ y: scrollY, activity: [...document.querySelectorAll('#activity-list .error-box details')].map(d => d.open),
+              queue: [...document.querySelectorAll('#queue-list .error-box details')].map(d => d.open), max: document.documentElement.scrollHeight - innerHeight })""")
+            info[theme] = {"scroll_before": before, "scroll_after": after["y"], "page_scrolls": after["max"] > 200, "percentages_seen": len(seen), "queue_polls": step["n"]}
+            if after["max"] <= 200:
+                failures.append({"theme": theme, "step": "the page is tall enough to scroll", "max_scroll": after["max"]})
+            if len(seen) < 4:
+                failures.append({"theme": theme, "step": "the running job advanced through several refreshes", "seen": sorted(seen)})
+            if abs(after["y"] - before) > 1:
+                failures.append({"theme": theme, "step": "the page stays where it was", "before": before, "after": after["y"]})
+            if after["activity"] != [True] or after["queue"] != [True]:
+                failures.append({"theme": theme, "step": "Details stays open in Activity and in the queue", "open": {"activity": after["activity"], "queue": after["queue"]}})
+            ctx.close()
+        browser.close()
+    return not failures, {"info": info, "failures": failures}
+
+
 CHECKS = {"views": check_views, "overflow": check_overflow, "contrast": check_contrast,
           "inventory": check_inventory, "crawl": check_crawl, "primaries": check_primaries, "primaries-by-state": check_primaries_by_state,
           "live-panel": check_live_panel, "live-card": check_live_card, "sys-pill": check_sys_pill, "i18n": check_i18n,
           "appearance": check_appearance, "errors": check_errors, "library": check_library,
-          "keyboard": check_keyboard, "touch-targets": check_touch_targets, "labels-wrap": check_labels_wrap, "create-order": check_create_order}
+          "keyboard": check_keyboard, "touch-targets": check_touch_targets, "labels-wrap": check_labels_wrap, "create-order": check_create_order,
+          "activity-stable": check_activity_stable}
 
 
 def main():
