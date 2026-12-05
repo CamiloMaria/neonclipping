@@ -45,9 +45,11 @@ ALLOW_WORDS = ("Pegao", "PEGAO STUDIO", "YouTube", "TikTok", "Twitch", "Kick", "
                "Anthropic", "OpenRouter", "PIN", "LM Studio", "Ollama", "Gemma4", "Pexels", "GitHub", "Discord", "Zapier", "Whop",
                "Clipster", "Content Rewards", "100x Clipping", "Google", "build.nvidia.com", "Error", "Audio", "Clip", "GTA", "UGC", "Gaming", "Chrome", "Edge", "Firefox", "Brave", "Opera", "Vivaldi",
                # caption styles keep their names; Viral, Editor, Clips and Chat are written the same in Spanish
-               "GTA Neon", "Hormozi", "MrBeast", "Karaoke", "Viral", "Editor", "Clips", "clips", "4K", "fps", "auto", "Chat",
+               "Hormozi", "MrBeast", "Karaoke", "Viral", "Editor", "Clips", "clips", "4K", "fps", "auto", "Chat",
                # the font-size chips and the plain style name read the same in Spanish
                "Aa", "XL", "Normal",
+               # the frame-box label reads the same in Spanish
+               "SET",
                # language names that Spanish writes the same, and the native names of the two languages the menu opens with
                "Urdu", "Tamil", "Telugu", "Malayalam", "Filipino", "Tagalog", "English", "Español", "Devanagari",
                # the clip-length choices keep the names the platforms use
@@ -1249,7 +1251,7 @@ def check_appearance(args):
         page.locator(".ed-tabs button", has_text="Encuadre").click()
         located(page, "wait_for_selector", "#ed-frame", state="visible")
         token = "(n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim().toLowerCase()"
-        for theme, lang, labels in (("dark", "es", ["SET", "CÁMARA"]), ("light", "es", ["SET", "CÁMARA"]), ("light", "en", ["GAME", "CAM"])):
+        for theme, lang, labels in (("dark", "es", ["SET", "CÁMARA"]), ("light", "es", ["SET", "CÁMARA"]), ("light", "en", ["SET", "CAM"])):
             page.evaluate("(t) => { window.__drawn = []; document.documentElement.dataset.theme = t[0]; I18n.setLang(t[1]); }", [theme, lang])
             if not wait_until(page, "window.__drawn.length >= 4", 3000):
                 failures.append({"step": f"frame boxes in {theme}/{lang}", "problem": "the boxes were not drawn again after the change"})
@@ -2062,6 +2064,13 @@ JS_CARD = r"""
     parts: card.querySelectorAll('.vp').length, titleOff: q('h3').dataset.i18n, clamp: getComputedStyle(q('h3')).webkitLineClamp };
 }
 """
+# True once focus is outside this card's own menu wrapper (another card's menu does not count)
+JS_OUT_OF_MENU = r"""
+(title) => {
+  const card = [...document.querySelectorAll('#library .clip-card')].find(c => c.querySelector('h3').textContent === title);
+  return !!card && !card.querySelector('.card-menu').contains(document.activeElement);
+}
+"""
 JS_PATCH_CLIPBOARD = r"""
 (mode) => {
   window.__copied = null;
@@ -2214,7 +2223,7 @@ def check_library(args):
             for _ in range(8):
                 page.keyboard.press("Tab")
                 trail.append(page.evaluate("(() => { const e = document.activeElement; return e.tagName + (e.className ? '.' + String(e.className).split(' ')[0] : '') + ' ' + (e.textContent || '').trim().slice(0, 20); })()"))
-                if page.evaluate("!document.activeElement.closest('.card-menu')"):
+                if page.evaluate(JS_OUT_OF_MENU, title_a):
                     break
             wait_until(page, "(() => { const c = [...document.querySelectorAll('#library .clip-card')].find(c => c.querySelector('h3').textContent === %s); return !!c && c.querySelector('.menu').hidden; })()" % json.dumps(title_a), 2000)
             expect("Tab out closes the menu", page.evaluate(JS_CARD, title_a), expanded="false", menuHidden=True)
@@ -2222,8 +2231,12 @@ def check_library(args):
                 failures[-1]["tab_trail"] = trail
             if page.evaluate("document.activeElement === document.body"):
                 failures.append({"step": "Tab out", "problem": "focus fell to the page body"})
+            if not page.evaluate(JS_OUT_OF_MENU, title_a):
+                failures.append({"step": "Tab out", "problem": "focus is still inside the card's menu once it is closed"})
             # Focus leaving the page from the last item has no element to move to (focusout without a related target): the menu still closes
             card_a.locator(".menu-trigger").click()
+            if page.evaluate(JS_CARD, title_a)["menuHidden"]:
+                failures.append({"step": "focus leaving the page from the last item", "problem": "the button did not open the menu, so there was nothing to close"})
             page.evaluate("""(title) => {
               const card = [...document.querySelectorAll('#library .clip-card')].find(c => c.querySelector('h3').textContent === title);
               card.querySelector('.menu').lastElementChild.focus();
