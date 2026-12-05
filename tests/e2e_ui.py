@@ -3106,12 +3106,45 @@ def check_clip_editor(args):
     return not failures, {"failures": failures}
 
 
+# --- Activity on a phone: rows stack, and a known cause is said in Spanish -------------------------------------------------------------------------
+def check_activity_layout(args):
+    failures = []
+    host = "https://www.este-es-un-nombre-de-dominio-extremadamente-largo-sin-espacios.example.com"
+    jobs = [{"id": "q2", "kind": "make", "status": "error", "payload": {"url": "https://www.youtube.com/watch?v=BBBBBBBBBBB"}, "not_before": 0, "updated": time.time(),
+             "result": {"stage": "Rendering clips", "error": "ERROR: [youtube] BBBBBBBBBBB: Video unavailable"}},
+            {"id": "q4", "kind": "make", "status": "error", "payload": {"url": host + "/otra"}, "not_before": 0, "updated": time.time(),
+             "result": {"error": host + "/ruta/de/prueba/" + "a" * 90}}]
+    unavailable = "Este video ya no está disponible (lo quitaron, lo borraron o el enlace está mal). Revisa el enlace abriéndolo en tu navegador."
+    with sync_playwright() as p:
+        browser = p.chromium.launch(executable_path=args.chromium or chromium_path(), headless=True)
+        for theme in args.themes or ALL_THEMES:
+            for width in (1440, 390):
+                ctx, page = editor_page(browser, args, width=width, theme=theme)
+                page.route(re.compile(r"/runtime$"), lambda r: r.fulfill(json={"active": []}))
+                page.route(re.compile(r"/queue$"), lambda r: r.fulfill(json={"paused": False, "jobs": jobs}) if r.request.method == "GET" else r.fallback())
+                located(page, "wait_for_selector", "#activity-list .arow.bad .error-box", state="visible")
+                at = f"{theme} {width}"
+                rows = page.evaluate("""() => [...document.querySelectorAll('#activity-list .arow.bad')].map(r => { const box = r.querySelector('.error-box'), b = box.getBoundingClientRect(), a = r.getBoundingClientRect(),
+                  btn = r.querySelector('.mini-btn').getBoundingClientRect(), copy = box.querySelector('.error-copy').getBoundingClientRect(), chip = r.querySelector('.achip').getBoundingClientRect();
+                  return { sentence: __e2e.collapse(box.querySelector('.error-text').textContent), box: Math.round(b.width), row: Math.round(a.width), btnBelow: btn.top >= b.bottom - 1, chipAbove: chip.bottom <= b.top + 1,
+                           copyHeight: Math.round(copy.height) }; })""")
+                if rows[0]["sentence"] != unavailable:
+                    failures.append({"at": at, "step": "a known cause is said in Spanish, not as Algo falló.", "sentence": rows[0]["sentence"]})
+                if width < 600:
+                    for r in rows:
+                        if r["box"] < r["row"] * 0.95 or not r["btnBelow"] or not r["chipAbove"] or r["copyHeight"] > 50:
+                            failures.append({"at": at, "step": "the row stacks: the error box has the full width, the action sits below it", "row": r})
+                ctx.close()
+        browser.close()
+    return not failures, {"failures": failures}
+
+
 CHECKS = {"views": check_views, "overflow": check_overflow, "contrast": check_contrast,
           "inventory": check_inventory, "crawl": check_crawl, "primaries": check_primaries, "primaries-by-state": check_primaries_by_state,
           "live-panel": check_live_panel, "live-card": check_live_card, "sys-pill": check_sys_pill, "i18n": check_i18n,
           "appearance": check_appearance, "errors": check_errors, "library": check_library,
           "keyboard": check_keyboard, "touch-targets": check_touch_targets, "labels-wrap": check_labels_wrap, "create-order": check_create_order,
-          "activity-stable": check_activity_stable, "load": check_load, "rail": check_rail, "live-form": check_live_form, "link-field": check_link_field, "clip-editor": check_clip_editor}
+          "activity-stable": check_activity_stable, "load": check_load, "rail": check_rail, "live-form": check_live_form, "link-field": check_link_field, "clip-editor": check_clip_editor, "activity-layout": check_activity_layout}
 
 
 def main():

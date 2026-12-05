@@ -142,3 +142,12 @@ html body .result-source-map .result-marker.ready{background:var(--hue-4)!import
   #live-panel:has(#live-card:is([data-phase=starting],[data-phase=chat-connecting],[data-phase=warmup],[data-phase=recording],[data-phase=reconnecting])) #live-box{order:-1}
   .phone-row .mini-btn{min-height:44px}
 }
+
+/* Activity on a phone: the status and the title on one line, the error box and the action each with the full width below */
+@media(max-width:760px){
+  .arow{display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 10px;align-items:center}
+  .arow .atext{display:contents}
+  .arow .atext b,.arow .atext small{grid-column:2}
+  .arow .aerr,.arow .abar,.arow .make-steps{grid-column:1/-1;min-width:0}
+  .arow>.mini-btn{grid-column:1/-1;justify-self:start;min-height:44px}
+}

@@ -1706,6 +1706,13 @@
     patterns: [
       // yt-dlp wraps it: "ERROR: [youtube] <id>: Sign in to confirm you’re not a bot. Use --cookies-from-browser ..."
       [/^(.*?)Sign in to confirm you['’]re not a bot\.?(.*)$/, '$1Inicia sesión para confirmar que no eres un bot.$2'],
+      // what yt-dlp says when it cannot read a video, in the plain Spanish the same causes already have (friendly.py writes them in English)
+      [/^ERROR: \[[^\]]+\] [^:]+: Video unavailable\b.*$/i, exact['This video is not available any more (removed, deleted or wrong link). Check the link by opening it in your browser.']],
+      [/^ERROR: \[[^\]]+\] [^:]+: (?:Private video|This video is private)\b.*$/i, exact['This video is private, so nobody can download it. Ask the owner to make it public or unlisted, or upload the MP4 file.']],
+      [/^ERROR: \[[^\]]+\] [^:]+: .*(?:members-only|Join this channel).*$/i, exact['This video is for channel members only. Upload the MP4 file instead.']],
+      [/^ERROR: \[[^\]]+\] [^:]+: (?:Sign in to confirm your age|.*age-restricted).*$/i, exact['This video is age-restricted. Settings is not enough: sign in to YouTube in your browser, choose that browser under "YouTube blocked the download?" in Advanced, then try again, or upload the MP4.']],
+      [/^ERROR: \[[^\]]+\] [^:]+: .*(?:not made this video available in your country|blocked it in your country).*$/i, exact['This video is blocked in your country. Upload the MP4 file instead.']],
+      [/^ERROR: Unsupported URL\b.*$/i, exact['This link is not a video Pegao can read. Paste the link of one video (YouTube, Twitch or Kick), not a channel, search or playlist page.']],
       [/^Source frame at (.+) seconds$/, 'Fotograma del video en el segundo $1'],
       [/^This video is (.+) long$/, 'Este video dura $1'],
       [/^Downloading all of it would be huge\. Choose the part you need \(up to (.+)\); only that part is downloaded, at about real-time speed \(a 30-minute part takes roughly 15 to 20 minutes\)\. Preview frames above still show the whole video\.$/, 'Descargarlo todo sería enorme. Elige la parte que necesitas (hasta $1); solo se descarga esa parte, a velocidad casi real (una parte de 30 minutos tarda unos 15 a 20 minutos). Los fotogramas de arriba siguen mostrando todo el video.'],

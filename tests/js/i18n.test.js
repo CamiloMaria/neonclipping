@@ -202,6 +202,10 @@ const PRODUCED = [
   ['Failed', 'Falló'],
   ['German · Deutsch', 'Alemán · Deutsch'],
   ['Japanese · 日本語', 'Japonés · 日本語'],
+  // what yt-dlp says when it cannot read a video
+  ['ERROR: [youtube] BBBBBBBBBBB: Video unavailable', 'Este video ya no está disponible (lo quitaron, lo borraron o el enlace está mal). Revisa el enlace abriéndolo en tu navegador.'],
+  ['ERROR: [youtube] BBBBBBBBBBB: Private video. Sign in if you\'ve been granted access to this video', 'Este video es privado, así que nadie puede descargarlo. Pídele al dueño que lo haga público o no listado, o sube el archivo MP4.'],
+  ['ERROR: Unsupported URL: https://example.com/x', 'Este enlace no es un video que Pegao pueda leer. Pega el enlace de un solo video (YouTube, Twitch o Kick), no el de un canal, una búsqueda o una lista de reproducción.'],
 ];
 
 test('the real dictionary: strings the app produces come out as the expected Spanish', () => {
