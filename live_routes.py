@@ -145,6 +145,7 @@ def valid_settings(b, current_style, models):
 
 
 def register(app, ctx):
+    features = {}      # clip id -> (record file stamp, parsed features), so the polled inbox does not re-read every record
     regenerating = threading.Lock()      # one regeneration at a time: the cap check, the model call and the writes are one step
 
     def store_or_503():
@@ -190,10 +191,22 @@ def register(app, ctx):
         except (TypeError, ValueError):
             return now
 
-    def score(clip_id, weights):
-        record = record_of(clip_id)
+    def features_of(clip_id):
+        """The clip's learning features, parsed again only when its record file changed."""
         try:
-            return learn.score(record['settings']['features'], weights)
+            stat = (ctx.data / (clip_id + '.json')).stat()
+        except OSError:
+            return None
+        key = (stat.st_mtime_ns, stat.st_size)
+        hit = features.get(clip_id)
+        if hit is None or hit[0] != key:
+            record = record_of(clip_id)
+            hit = features[clip_id] = (key, record['settings'].get('features') if record else None)
+        return hit[1]
+
+    def score(clip_id, weights):
+        try:
+            return learn.score(features_of(clip_id), weights)
         except (TypeError, KeyError, ValueError, AttributeError):
             return 0.0
 
@@ -218,6 +231,9 @@ def register(app, ctx):
         rows = store.clips()
         done = [r for r in rows if r['status'] == 'done']
         fresh = [r for r in done if r['review'] == 'new' and not r['superseded']]
+        waiting = {r['id'] for r in fresh}
+        for gone in [k for k in list(features) if k not in waiting]:      # only clips still waiting are scored
+            features.pop(gone, None)
         soon = lambda r: live_store.CLIP_EXPIRY and live_store.expires_at(r, since) <= now + 86400      # noqa: E731
         cats = {c: sum(r['category'] == c for r in fresh) for c in live_store.CATEGORIES}
         cats['none'] = sum(r['category'] is None for r in fresh)

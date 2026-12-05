@@ -115,6 +115,28 @@ class Inbox(unittest.TestCase):
         (self.data / 'live_weights.json').write_text(json.dumps({'words': .01, 'loud': 2.0}))
         self.assertEqual(self.inbox()['ids'], [y, x])
 
+    def test_an_unchanged_record_is_parsed_once_and_a_rewritten_one_is_read_again(self):
+        x = self.clip(1, features={'words': .9, 'loud': .1}, created=self.now - 100)
+        y = self.clip(2, features={'words': .1, 'loud': .9}, created=self.now - 200)
+        reads = []
+        real = Path.read_text
+
+        def counting(path, *a, **k):
+            if path.suffix == '.json' and path.stem in (x, y):
+                reads.append(path.stem)
+            return real(path, *a, **k)
+        with patch.object(Path, 'read_text', counting):
+            self.assertEqual(self.inbox()['ids'], [x, y])
+            self.assertEqual(self.inbox()['ids'], [x, y])
+            self.assertEqual(sorted(reads), sorted([x, y]))          # the second call read nothing
+            record = self.data / (y + '.json')
+            body = json.loads(real(record, encoding='utf-8'))
+            body['settings']['features'] = {'words': .99, 'loud': .99}
+            record.write_text(json.dumps(body), encoding='utf-8')
+            self.assertEqual(self.inbox()['ids'], [y, x])            # the rewritten record is read again
+            self.assertEqual(reads.count(y), 2)
+            self.assertEqual(reads.count(x), 1)
+
     def test_ties_are_newest_first(self):
         old = self.clip(1, created=self.now - 500)
         new = self.clip(2, created=self.now - 100)
