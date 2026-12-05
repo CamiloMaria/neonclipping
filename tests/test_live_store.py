@@ -43,8 +43,6 @@ class LiveStore(unittest.TestCase):
     def test_review_transitions(self):
         self.reserve()
         s = self.store
-        self.assertEqual(s.set_review(CLIP, 'kept', now=100)['review'], 'kept')
-        self.assertEqual(s.set_review(CLIP, 'new', now=100)['review'], 'new')
         row = s.set_review(CLIP, 'discarded', now=200)
         self.assertEqual((row['review'], row['discarded_at']), ('discarded', 200))
         row = s.set_review(CLIP, 'new', now=200 + 599)
@@ -60,6 +58,22 @@ class LiveStore(unittest.TestCase):
             s.set_review(CLIP, 'discarded', now=2000)
         with self.assertRaises(ValueError):
             s.set_review(CLIP, 'bogus')
+
+    def test_kept_clip_cannot_go_back_to_new(self):
+        self.reserve()
+        s = self.store
+        s.set_review(CLIP, 'kept', now=100)
+        with self.assertRaises(ValueError):
+            s.set_review(CLIP, 'new', now=101)
+        row = s.clip(CLIP)
+        self.assertEqual((row['review'], row['reviewed_at']), ('kept', 100))
+
+    def test_change_review_reports_the_state_it_replaced(self):
+        self.reserve()
+        s = self.store
+        self.assertEqual(s.change_review(CLIP, 'kept', now=100)[0], 'new')
+        was, row = s.change_review(CLIP, 'kept', now=200)
+        self.assertEqual((was, row['reviewed_at']), ('kept', 100))
 
     def test_double_tap_is_idempotent(self):
         self.reserve()
@@ -244,11 +258,12 @@ class ReviewedAt(unittest.TestCase):
     def test_set_review_stamps_reviewed_at(self):
         store = live_store.open_store(self.data)
         self.addCleanup(store.close)
+        with store._lock, store._db:      # the old row starts kept, and a kept clip cannot be moved by review
+            store._db.execute("UPDATE clips SET review='new' WHERE id=?", (CLIP,))
         self.assertEqual(store.set_review(CLIP, 'new', now=50)['reviewed_at'], None)
-        self.assertEqual(store.set_review(CLIP, 'kept', now=100)['reviewed_at'], 100)
-        self.assertEqual(store.set_review(CLIP, 'new', now=120)['reviewed_at'], None)
         self.assertEqual(store.set_review(CLIP, 'discarded', now=200)['reviewed_at'], 200)
         self.assertEqual(store.set_review(CLIP, 'new', now=300)['reviewed_at'], None)
+        self.assertEqual(store.set_review(CLIP, 'kept', now=400)['reviewed_at'], 400)
 
     def test_fresh_file_has_the_column_and_expiry_since_is_written_once(self):
         with tempfile.TemporaryDirectory() as other:

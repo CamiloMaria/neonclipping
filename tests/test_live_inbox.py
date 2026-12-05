@@ -53,9 +53,12 @@ class Inbox(unittest.TestCase):
         self.store = live_store.open_store(self.data)
         self.addCleanup(self.store.close)
         A = self.A
-        for p in (patch.object(A, 'STORE', self.store), patch.object(A, 'STORE_TRIED', False), patch('report.log_error')):
+        for p in (patch.object(A, 'STORE', self.store), patch.object(A, 'STORE_TRIED', False)):
             p.start()
             self.addCleanup(p.stop)
+        log = patch('report.log_error')
+        self.log_error = log.start()
+        self.addCleanup(log.stop)
         A.LIVE.clear()
         self.addCleanup(A.LIVE.clear)
         self.now = time.time()
@@ -75,7 +78,7 @@ class Inbox(unittest.TestCase):
         if superseded:
             self.store.mark_superseded(cid)
         if record:
-            settings = {'title': f'clip {n}', 'description': 'desc', 'hashtags': ['a', 'b'], 'features': features or {'words': .5, 'loud': .5}, **(text or {})}
+            settings = {'title': f'clip {n}', 'description': 'desc', 'hashtags': ['a', 'b'], 'features': features if features is not None else {'words': .5, 'loud': .5}, **(text or {})}
             (self.data / (cid + '.json')).write_text(json.dumps({'settings': settings, 'result': {'status': 'done', 'meta': {'duration': 21.5}}}), encoding='utf-8')
         if files:
             (self.data / (cid + '.mp4')).write_bytes(b'0' * 20000)
@@ -135,15 +138,33 @@ class Inbox(unittest.TestCase):
         self.assertIn(b, self.inbox(category='')['ids'])
 
     def test_expiring_filter_uses_grace(self):
+        keep = live_store.CLIP_DAYS * DAY
         self.store.set_setting(live_store.EXPIRY_SINCE, repr(self.now - 10 * DAY))
-        soon = self.clip(1, created=self.now - 3 * DAY + 3600 * 5)           # expires in 5 h
+        soon = self.clip(1, created=self.now - keep + 3600 * 5)           # expires in 5 h
         far = self.clip(2, created=self.now - 3600)
         j = self.inbox(expiring='1')
         self.assertEqual(j['ids'], [soon])
         self.assertEqual(j['counts']['expiring'], 1)
         self.assertEqual(sorted(self.inbox()['ids']), sorted([soon, far]))
         item = self.client.get('/live/inbox/items', params={'ids': far}).json()['items'][0]
-        self.assertAlmostEqual(item['expires_at'], self.now - 3600 + 3 * DAY, delta=5)
+        self.assertAlmostEqual(item['expires_at'], self.now - 3600 + keep, delta=5)
+        # expiry began an hour ago: a clip made long before it is counted from then, so nothing is about to go
+        since = self.now - 3600
+        self.store.set_setting(live_store.EXPIRY_SINCE, repr(since))
+        old = self.clip(3, created=self.now - 20 * DAY)
+        j = self.inbox(expiring='1')
+        self.assertEqual((j['ids'], j['counts']['expiring']), ([], 0))
+        items = self.client.get('/live/inbox/items', params={'ids': f'{old},{soon}'}).json()['items']
+        self.assertEqual([i['expires_at'] for i in items], [since + keep, since + keep])
+
+    def test_reading_the_inbox_does_not_write_the_expiry_start(self):
+        self.store._db.execute('DELETE FROM settings WHERE key=?', (live_store.EXPIRY_SINCE,))
+        self.store._db.commit()
+        cid = self.clip(1)
+        self.inbox()
+        self.client.get('/live/inbox/items', params={'ids': cid})
+        self.review(cid, 'discarded')
+        self.assertIsNone(self.store.get_setting(live_store.EXPIRY_SINCE))
 
     def test_next_pass_only_when_valid(self):
         A = self.A
@@ -154,6 +175,8 @@ class Inbox(unittest.TestCase):
         self.assertIsNone(self.inbox()['next_pass'])
         sess.state['moments']['next_pass'] = 1.9e9
         self.assertEqual(self.inbox()['next_pass'], 1.9e9)
+        sess.state['status'] = 'stopped'
+        self.assertIsNone(self.inbox()['next_pass'])
 
     def test_items_reports_missing_files(self):
         gone = self.clip(1, files=False)
@@ -226,9 +249,24 @@ class Inbox(unittest.TestCase):
         self.assertFalse((self.data / 'feedback.jsonl').exists())
 
     def test_learning_failure_does_not_fail_the_review(self):
-        cid = self.clip(1, features={})
+        cid = self.clip(1, features={'words': 5.0})      # outside 0..1: the feedback file refuses it
         self.assertEqual(self.review(cid, 'kept').status_code, 200)
         self.assertEqual(self.store.clip(cid)['review'], 'kept')
+        self.log_error.assert_called_once()
+        self.assertIn('Invalid moment scoring features', self.log_error.call_args[0][1])
+        self.assertFalse((self.data / 'live_feedback.jsonl').exists())
+
+    def test_review_that_loses_its_files_meanwhile_still_answers(self):
+        cid = self.clip(1)
+        real = self.store.change_review
+
+        def vanish(*a, **kw):
+            out = real(*a, **kw)
+            (self.data / (cid + '.mp4')).unlink()
+            return out
+        with patch.object(self.store, 'change_review', vanish):
+            r = self.review(cid, 'kept')
+        self.assertEqual((r.status_code, r.json()), (200, {'id': cid, 'exists': False}))
 
     def test_discarded_item_carries_its_delete_time(self):
         cid = self.clip(1)
@@ -269,11 +307,13 @@ class Inbox(unittest.TestCase):
     def test_library_hides_live_clips_not_kept(self):
         new = self.clip(1)
         kept = self.clip(2, review='kept')
+        gone = self.clip(4, review='discarded')
         vod = hexid(3)
         (self.data / (vod + '.json')).write_text(json.dumps({'settings': {'title': 'vod'}, 'result': {'status': 'done', 'meta': {}}}), encoding='utf-8')
         (self.data / (vod + '.mp4')).write_bytes(b'0' * 20000)
         ids = {r['id'] for r in self.client.get('/library').json()}
         self.assertNotIn(new, ids)
+        self.assertNotIn(gone, ids)
         self.assertEqual(ids, {kept, vod})
 
     def test_inbox_without_store_is_503(self):

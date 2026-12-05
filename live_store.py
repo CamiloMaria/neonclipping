@@ -258,6 +258,11 @@ class Store:
             return self._all('SELECT * FROM clips WHERE status=? ORDER BY created_at, rowid', (status,))
 
     def set_review(self, clip_id, review, now=None):
+        return self.change_review(clip_id, review, now)[1]
+
+    def change_review(self, clip_id, review, now=None):
+        """Move a clip to a review state; returns (the state it had, the row now), decided under one lock.
+        A kept clip stays kept: the inbox has no way back, and an un-kept old clip would expire at once."""
         if review not in REVIEWS:
             raise ValueError(f'unknown review state: {review!r}')
         now = time.time() if now is None else now
@@ -267,19 +272,17 @@ class Store:
                 raise ValueError('unknown clip')
             was = row['review']
             if was == review:
-                return row
+                return was, row
             if was == 'new':
                 sql = ('UPDATE clips SET review=?, superseded=0, reviewed_at=? WHERE id=?' if review == 'kept'
                        else 'UPDATE clips SET review=?, reviewed_at=?, discarded_at=? WHERE id=?')
-            elif was == 'kept' and review == 'new':
-                sql = 'UPDATE clips SET review=?, reviewed_at=NULL WHERE id=?'
             elif was == 'discarded' and review == 'new' and now - row['discarded_at'] < UNDO_WINDOW:
                 sql = 'UPDATE clips SET review=?, reviewed_at=NULL, discarded_at=NULL WHERE id=?'
             else:
                 raise ValueError(f'a {was} clip cannot become {review}')
             args = {'kept': (review, now, clip_id), 'discarded': (review, now, now, clip_id)}.get(review, (review, clip_id))
             self._db.execute(sql, args)
-            return self._one('SELECT * FROM clips WHERE id=?', (clip_id,))
+            return was, self._one('SELECT * FROM clips WHERE id=?', (clip_id,))
 
     def _read_review(self, clip_id):
         # the caller holds the lock; a separate method only so a test can pause between the read and the write

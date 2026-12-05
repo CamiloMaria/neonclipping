@@ -74,6 +74,13 @@ def register(app, ctx):
                 'expires_at': live_store.expires_at(row, since) if row['review'] == 'new' and live_store.CLIP_EXPIRY else None,
                 'reviewed_at': row['reviewed_at']}
 
+    def expiry_since(store, now):
+        """When expiry began, read without writing it (the janitor writes it once); `now` until then."""
+        try:
+            return float(store.get_setting(live_store.EXPIRY_SINCE))
+        except (TypeError, ValueError):
+            return now
+
     def score(clip_id, weights):
         record = record_of(clip_id)
         try:
@@ -83,6 +90,8 @@ def register(app, ctx):
 
     def next_pass(sessions):
         for s in sessions:
+            if (getattr(s, 'state', None) or {}).get('status') != 'recording':
+                continue
             moments = (getattr(s, 'state', None) or {}).get('moments')
             value = moments.get('next_pass') if isinstance(moments, dict) else None
             if isinstance(value, (int, float)) and not isinstance(value, bool) and value > 1e9:
@@ -96,7 +105,7 @@ def register(app, ctx):
         store = store_or_503()
         now = time.time()
         today = midnight(now)
-        since = store.expiry_since()
+        since = expiry_since(store, now)
         rows = store.clips()
         done = [r for r in rows if r['status'] == 'done']
         fresh = [r for r in done if r['review'] == 'new' and not r['superseded']]
@@ -126,7 +135,7 @@ def register(app, ctx):
         if len(parts) > MAX_ITEMS or not all(storage.HEX.match(i) for i in parts):
             raise HTTPException(400, 'Lista de clips no válida.')
         store = store_or_503()
-        since = store.expiry_since()
+        since = expiry_since(store, time.time())
         return {'items': [item(store.clip(i), since) or {'id': i, 'exists': False} for i in parts]}
 
     def change(store, clip_id, review):
@@ -138,10 +147,11 @@ def register(app, ctx):
         if why:
             raise HTTPException(409, why)
         try:
-            after = store.set_review(clip_id, review)
+            was, after = store.change_review(clip_id, review)
         except ValueError:      # decided by another request meanwhile
-            raise HTTPException(409, refusal(store.clip(clip_id)['review'], review, store.clip(clip_id), time.time()) or GONE)
-        if after['review'] != row['review']:
+            now_row = store.clip(clip_id)
+            raise HTTPException(409, refusal(now_row['review'], review, now_row, time.time()) or GONE)
+        if was != after['review']:
             try:
                 if review == 'new':
                     learn.withdraw(ctx.data, clip_id, LIVE_WEIGHTS)
@@ -150,7 +160,7 @@ def register(app, ctx):
                                  prefix=LIVE_WEIGHTS)
             except Exception as e:      # noqa: BLE001 - the learning files never decide the review
                 report.log_error('live inbox', f'could not record the review of {clip_id}: {e}')
-        return item(after, store.expiry_since())
+        return item(after, expiry_since(store, time.time())) or {'id': clip_id, 'exists': False}
 
     @app.post('/live/inbox/discard')
     def inbox_discard(b: dict):
