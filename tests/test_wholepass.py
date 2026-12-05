@@ -25,6 +25,15 @@ class WholePass(unittest.TestCase):
         with mock.patch('llm.complete', side_effect=RuntimeError('HTTP 500')):
             self.assertEqual(wholepass.proposals('m', words(), 300, 20, 45, 3), [])
 
+    def test_prompt_scouts_live_entertainment_and_still_formats(self):
+        self.assertTrue(wholepass.PROMPT.startswith('You are a clip scout for short videos from live entertainment shows, podcasts and reality TV'))
+        self.assertNotIn('gaming', wholepass.PROMPT.lower())
+        got = wholepass.PROMPT.format(game='', n=3, lo=20, hi=45, lines='[1.0] hola')
+        self.assertIn('Pick up to 3 moments', got)
+        self.assertIn('20 to 45 seconds', got)
+        self.assertIn('<transcript>\n[1.0] hola\n</transcript>', got)
+        self.assertTrue(got.endswith('{"clips":[{"start":seconds,"end":seconds,"why":"one short sentence"}]}'))
+
 
 if __name__ == '__main__':
     unittest.main()
