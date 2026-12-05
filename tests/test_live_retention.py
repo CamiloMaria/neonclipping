@@ -120,6 +120,7 @@ class Clips(Base):
         (folder / 'recording.ts').write_bytes(b'ts')
         store_clip = self.clip(12, age=30 * DAY, review='discarded')
         ancestor = self.legacy(13, superseded_by=store_clip)      # a legacy clip the discarded store clip replaced
+        self.store.set_setting('expiry_since', '0')
         with patch.object(live_store, 'CLIP_EXPIRY', True):
             self.run_pass(now=NOW + 30 * DAY, free=NONE_FREE)
         self.assertEqual(self.exist(store_clip), [False, False])
@@ -133,6 +134,7 @@ class Clips(Base):
         ancestor = self.clip(2, age=31 * DAY, review='kept')
         newer = self.clip(3, age=30 * DAY, superseded_by=None)
         self.write_files(ancestor, superseded_by=newer)           # the kept clip is an older version of `newer`
+        self.store.set_setting('expiry_since', '0')
         with patch.object(live_store, 'CLIP_EXPIRY', True):
             self.run_pass(free=NONE_FREE)
         self.assertEqual(self.exist(newer), [False, False])
@@ -141,13 +143,74 @@ class Clips(Base):
         self.assertEqual(self.exist(kept), [True, True])
         self.assertEqual((self.status(kept), self.status(ancestor)), ('done', 'done'))
 
-    def test_expiry_is_off_by_default(self):
+    def test_expiry_waits_for_grace_on_first_pass(self):
         old = self.clip(1, age=30 * DAY)
         self.run_pass(free=NONE_FREE)
         self.assertEqual(self.exist(old), [True, True])
         self.assertEqual(self.status(old), 'done')
+        self.assertEqual(float(self.store.get_setting('expiry_since')), NOW)
+
+    def test_expiry_counts_from_grace_start(self):
+        c = self.clip(1, age=0)
+        self.store.set_setting('expiry_since', str(NOW + 2 * DAY))
+        self.run_pass(now=NOW + 4.9 * DAY)
+        self.assertEqual(self.exist(c), [True, True])
+        self.run_pass(now=NOW + 5 * DAY)
+        self.assertEqual(self.exist(c), [False, False])
+        self.assertEqual(self.reasons(c), ['expired', 'expired'])
+
+    def test_expiry_since_written_once(self):
+        self.run_pass(now=NOW)
+        self.run_pass(now=NOW + DAY)
+        self.assertEqual(float(self.store.get_setting('expiry_since')), NOW)
+
+    def test_disk_pressure_respects_grace(self):
+        since = NOW
+        self.store.set_setting('expiry_since', str(since))
+        before = self.clip(1, age=10 * DAY)         # created before the grace started
+        self.run_pass(now=since + DAY, free=NONE_FREE)
+        self.assertEqual(self.exist(before), [True, True])
+        self.assertEqual(self.store.deletions(), [])
+        self.run_pass(now=since + 3 * DAY, free=NONE_FREE)      # the grace is over: the clip is past its expiry
+        self.assertEqual(self.exist(before), [False, False])
+        after = self.clip(2, age=-0.5 * DAY)        # created after the grace started
+        self.run_pass(now=since + DAY, free=NONE_FREE)
+        self.assertEqual(self.exist(after), [False, False])
+        self.assertEqual(self.reasons(after), ['disk', 'disk'])
+
+    def test_expiry_skips_a_clip_decided_during_the_pass(self):
+        self.store.set_setting('expiry_since', '0')
+        c = self.clip(1, age=30 * DAY)
+        real = live_store.storage.delete_clips
+
+        def decided(data, ids, **kw):
+            self.store.set_review(c, 'discarded', now=NOW)      # the person discards it just before the delete reads the row
+            return real(data, ids, **kw)
+        with patch.object(live_store.storage, 'delete_clips', decided):
+            self.run_pass()
+        self.assertEqual(self.exist(c), [True, True])
+        self.assertEqual(self.status(c), 'done')
+        self.assertEqual(self.reasons(c), [])
+        self.assertEqual(self.store.clip(c)['review'], 'discarded')
+
+    def test_locked_clip_is_tried_once_across_loops(self):
+        self.store.set_setting('expiry_since', '0')
+        c = self.clip(1, age=30 * DAY)
+        real, attempts = Path.unlink, []
+
+        def locked(path, *a, **k):
+            if path.name == c + '.mp4':
+                attempts.append(path)
+                raise PermissionError('in use')
+            return real(path, *a, **k)
+        with patch.object(Path, 'unlink', locked):
+            result = self.run_pass(free=NONE_FREE)
+        self.assertEqual(len(attempts), 1)
+        self.assertEqual(result['pending'], 1)
+        self.assertEqual(self.status(c), 'done')
 
     def test_disk_pressure_deletes_oldest_new_first(self):
+        self.store.set_setting('expiry_since', '0')
         with patch.object(live_store, 'CLIP_EXPIRY', True):
             with self.subTest('stops once there is room'):
                 a, b, c = self.clip(1, age=3 * HOUR), self.clip(2, age=2 * HOUR), self.clip(3, age=HOUR)

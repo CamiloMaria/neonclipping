@@ -21,7 +21,8 @@ SESSION_KEEP = 6 * 3600     # seconds a watcher session's recording is kept afte
 CLIP_DAYS = 3
 DISK_FLOOR = 8 * 1024**3
 JANITOR_EVERY = 600
-CLIP_EXPIRY = False   # age and disk-pressure expiry wait for the review inbox: before it, nothing can mark a clip kept
+CLIP_EXPIRY = True
+EXPIRY_SINCE = 'expiry_since'     # setting: when expiry first ran; older clips are counted from then
 SESSION_FOLDER = re.compile(r'live_[0-9a-f]{32}')
 ORIGINS = ('manual', 'timer', 'spike', 'keyword', 'whole', 'fallback')
 CATEGORIES = ('gracioso', 'interesante', 'morbo', 'acción', 'otro')
@@ -32,7 +33,7 @@ SCHEMA = """
 CREATE TABLE IF NOT EXISTS clips(id TEXT PRIMARY KEY, session TEXT, creator TEXT, created_at REAL, status TEXT,
   review TEXT DEFAULT 'new', discarded_at REAL, category TEXT, superseded INTEGER DEFAULT 0,
   recording TEXT, rec_start REAL, rec_end REAL, cut TEXT,
-  origin TEXT, key_line TEXT, provisional INTEGER DEFAULT 0, judge_error TEXT);
+  origin TEXT, key_line TEXT, provisional INTEGER DEFAULT 0, judge_error TEXT, reviewed_at REAL);
 CREATE TABLE IF NOT EXISTS sessions(id TEXT PRIMARY KEY, folder TEXT, auto INTEGER, started_at REAL, ended_at REAL, removed_at REAL);
 CREATE TABLE IF NOT EXISTS deletions(at REAL, clip TEXT, path TEXT, reason TEXT);
 CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value TEXT);
@@ -98,8 +99,31 @@ class Store:
                     self._upgrade(path)
                 elif version != VERSION:
                     raise RuntimeError('live.db was written by a different version')
+                self._add_reviewed_at()
         except BaseException:
             self._db.close()    # on Windows a handle left open keeps live.db from being deleted or replaced
+            raise
+
+    def _columns(self):
+        return {r[1] for r in self._db.execute('PRAGMA table_info(clips)')}
+
+    def _add_reviewed_at(self):
+        """The review time is an additive column, so the version stays 2 and the old code ignores it. A second opener that
+        loses the race gets a duplicate-column error, which means the work is done."""
+        have = self._columns()
+        if not have or 'reviewed_at' in have:      # no clips table at all: nothing to add to, the first query reports it
+            return
+        self._db.execute('BEGIN IMMEDIATE')
+        try:
+            if 'reviewed_at' not in self._columns():
+                try:
+                    self._db.execute('ALTER TABLE clips ADD COLUMN reviewed_at REAL')
+                except sqlite3.OperationalError as e:
+                    if 'duplicate column' not in str(e).lower():
+                        raise
+            self._db.execute('COMMIT')
+        except BaseException:
+            self._db.rollback()
             raise
 
     def _upgrade(self, path):
@@ -245,15 +269,15 @@ class Store:
             if was == review:
                 return row
             if was == 'new':
-                sql = ('UPDATE clips SET review=?, superseded=0 WHERE id=?' if review == 'kept'
-                       else 'UPDATE clips SET review=?, discarded_at=? WHERE id=?')
+                sql = ('UPDATE clips SET review=?, superseded=0, reviewed_at=? WHERE id=?' if review == 'kept'
+                       else 'UPDATE clips SET review=?, reviewed_at=?, discarded_at=? WHERE id=?')
             elif was == 'kept' and review == 'new':
-                sql = 'UPDATE clips SET review=? WHERE id=?'
+                sql = 'UPDATE clips SET review=?, reviewed_at=NULL WHERE id=?'
             elif was == 'discarded' and review == 'new' and now - row['discarded_at'] < UNDO_WINDOW:
-                sql = 'UPDATE clips SET review=?, discarded_at=NULL WHERE id=?'
+                sql = 'UPDATE clips SET review=?, reviewed_at=NULL, discarded_at=NULL WHERE id=?'
             else:
                 raise ValueError(f'a {was} clip cannot become {review}')
-            args = (review, now, clip_id) if review == 'discarded' else (review, clip_id)
+            args = {'kept': (review, now, clip_id), 'discarded': (review, now, now, clip_id)}.get(review, (review, clip_id))
             self._db.execute(sql, args)
             return self._one('SELECT * FROM clips WHERE id=?', (clip_id,))
 
@@ -308,6 +332,22 @@ class Store:
         with self._lock, self._db:
             self._db.execute('INSERT OR REPLACE INTO settings(key, value) VALUES(?,?)', (key, value))
 
+    def expiry_since(self, now=None):
+        """When expiry first ran, written once with `now`; an unreadable stored value is replaced the same way."""
+        now = time.time() if now is None else now
+        with self._lock, self._db:
+            self._db.execute('INSERT OR IGNORE INTO settings(key, value) VALUES(?,?)', (EXPIRY_SINCE, repr(float(now))))
+            try:
+                return float(self._db.execute('SELECT value FROM settings WHERE key=?', (EXPIRY_SINCE,)).fetchone()[0])
+            except ValueError:
+                self._db.execute('UPDATE settings SET value=? WHERE key=?', (repr(float(now)), EXPIRY_SINCE))
+                return float(now)
+
+
+def expires_at(row, since):
+    """When an unreviewed clip expires: its age counts from the later of its creation and the day expiry began."""
+    return max(row['created_at'], since) + CLIP_DAYS * 86400
+
 
 def _is_done(data, clip_id):
     """The same test the Library uses to list a clip: a finished record on disk."""
@@ -361,11 +401,14 @@ def reconcile(store, data, live_ids=(), now=None, report=None):
 
 
 def _delete_clip(store, data, clip_id, reason, count, report=None):
-    """Delete one clip's files through the Library's own routine; only a done, not-kept clip the store knows is ever allowed,
-    so legacy records and kept older versions are skipped. A clip with a file that would not go stays done for the next pass."""
+    """Delete one clip's files through the Library's own routine; only a done clip the store knows and whose review is still the
+    one the reason needs is ever allowed (read again here, so a clip decided meanwhile stays), which skips legacy records and
+    kept older versions. A clip with a file that would not go stays done for the next pass."""
+    need = 'discarded' if reason == 'discarded' else 'new'
+
     def eligible(i):
         row = store.clip(i)
-        return bool(row) and row['status'] == 'done' and row['review'] != 'kept'
+        return bool(row) and row['status'] == 'done' and row['review'] == need
 
     def log(i, path, _):
         try:
@@ -414,7 +457,7 @@ def _remove_sessions(store, data, now, count, report=None):
 
 def janitor_pass(store, data, now=None, free_bytes=None, transcripts_prune=None, report=None):
     """One retention pass. Deletes only what the store recorded: discarded clips after their grace, clips replaced by a newer
-    version, and watcher recordings six hours after the session ended (age and disk-pressure expiry only while CLIP_EXPIRY).
+    version, and watcher recordings six hours after the session ended (age and disk-pressure expiry only while CLIP_EXPIRY, counted from the first pass for clips that already existed).
     Anything without a row, and every kept clip, stays. Each deletion is logged with its reason."""
     data = Path(data).resolve()
     now = time.time() if now is None else now
@@ -428,12 +471,16 @@ def janitor_pass(store, data, now=None, free_bytes=None, transcripts_prune=None,
         if row['superseded'] == 1 and row['review'] == 'new':
             _delete_clip(store, data, row['id'], 'superseded', count, report)
     if CLIP_EXPIRY:
-        for row in store.clips('done'):
-            if row['review'] == 'new' and row['created_at'] <= now - CLIP_DAYS * 86400:
-                _delete_clip(store, data, row['id'], 'expired', count, report)
+        since = store.expiry_since(now)
         tried = set()
+        for row in store.clips('done'):
+            if row['review'] == 'new' and expires_at(row, since) <= now:
+                tried.add(row['id'])
+                _delete_clip(store, data, row['id'], 'expired', count, report)
         while free_bytes() < DISK_FLOOR:
-            left = [r for r in store.clips('done') if r['review'] == 'new' and r['id'] not in tried]
+            # disk pressure never takes a clip the grace period still protects
+            left = [r for r in store.clips('done') if r['review'] == 'new' and r['id'] not in tried
+                    and (r['created_at'] >= since or now >= since + CLIP_DAYS * 86400)]
             if not left:
                 break
             tried.add(left[0]['id'])

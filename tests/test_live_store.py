@@ -184,6 +184,88 @@ class LiveStore(unittest.TestCase):
                          dict(day='2026-12-05', calls=0, attempts=0, tokens_in=0, tokens_out=0, unknown=0, limited=0))
 
 
+class ReviewedAt(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.data = Path(self.tmp.name)
+        # a version 2 file as it was before the review time existed
+        old = live_store.SCHEMA.replace(', reviewed_at REAL', '')
+        self.assertNotEqual(old, live_store.SCHEMA)
+        db = sqlite3.connect(self.data / 'live.db')
+        db.executescript(old)
+        db.execute("INSERT INTO clips(id, session, creator, created_at, status, review) VALUES(?, 's1', 'creator', 1.0, 'done', 'kept')", (CLIP,))
+        db.execute("INSERT INTO settings(key, value) VALUES('speed_test', 'on')")
+        db.execute('PRAGMA user_version=2')
+        db.commit()
+        db.close()
+
+    def columns(self):
+        db = sqlite3.connect(self.data / 'live.db')
+        try:
+            return [r[1] for r in db.execute('PRAGMA table_info(clips)')], db.execute('PRAGMA user_version').fetchone()[0]
+        finally:
+            db.close()
+
+    def test_open_adds_reviewed_at_once(self):
+        self.assertNotIn('reviewed_at', self.columns()[0])
+        live_store.open_store(self.data).close()
+        columns, version = self.columns()
+        self.assertEqual((columns.count('reviewed_at'), version), (1, 2))
+        live_store.open_store(self.data).close()
+        columns, version = self.columns()
+        self.assertEqual((columns.count('reviewed_at'), version), (1, 2))
+
+    def test_concurrent_open_tolerates_duplicate_column(self):
+        first = live_store.open_store(self.data)
+        self.addCleanup(first.close)
+        with patch.object(live_store.Store, '_columns', lambda s: set()):     # both openers saw the column missing
+            second = live_store.open_store(self.data)
+        self.addCleanup(second.close)
+        self.assertEqual(self.columns()[0].count('reviewed_at'), 1)
+        self.assertEqual(second.clip(CLIP)['id'], CLIP)
+
+    def test_a_different_alter_error_is_not_swallowed(self):
+        db = sqlite3.connect(self.data / 'live.db')
+        db.execute('DROP TABLE clips')
+        db.commit()
+        db.close()
+        with patch.object(live_store.Store, '_columns', lambda s: {'id'}):
+            with self.assertRaises(sqlite3.OperationalError):      # the add fails for a reason other than a duplicate
+                live_store.open_store(self.data)
+
+    def test_old_version_rows_survive_column_add(self):
+        store = live_store.open_store(self.data)
+        self.addCleanup(store.close)
+        row = store.clip(CLIP)
+        self.assertEqual((row['review'], row['created_at'], row['reviewed_at']), ('kept', 1.0, None))
+        self.assertEqual(store.get_setting('speed_test'), 'on')
+
+    def test_set_review_stamps_reviewed_at(self):
+        store = live_store.open_store(self.data)
+        self.addCleanup(store.close)
+        self.assertEqual(store.set_review(CLIP, 'new', now=50)['reviewed_at'], None)
+        self.assertEqual(store.set_review(CLIP, 'kept', now=100)['reviewed_at'], 100)
+        self.assertEqual(store.set_review(CLIP, 'new', now=120)['reviewed_at'], None)
+        self.assertEqual(store.set_review(CLIP, 'discarded', now=200)['reviewed_at'], 200)
+        self.assertEqual(store.set_review(CLIP, 'new', now=300)['reviewed_at'], None)
+
+    def test_fresh_file_has_the_column_and_expiry_since_is_written_once(self):
+        with tempfile.TemporaryDirectory() as other:
+            store = live_store.open_store(other)
+            try:
+                self.assertIn('reviewed_at', store._columns())
+                self.assertEqual(store.expiry_since(now=10.0), 10.0)
+                self.assertEqual(store.expiry_since(now=99.0), 10.0)
+                store.set_setting('expiry_since', 'garbage')
+                self.assertEqual(store.expiry_since(now=20.0), 20.0)
+                self.assertEqual(store.expiry_since(now=30.0), 20.0)
+            finally:
+                store.close()
+        self.assertEqual(live_store.expires_at({'created_at': 5.0}, 10.0), 10.0 + live_store.CLIP_DAYS * 86400)
+        self.assertEqual(live_store.expires_at({'created_at': 15.0}, 10.0), 15.0 + live_store.CLIP_DAYS * 86400)
+
+
 # the schema exactly as version 1 wrote it
 SCHEMA_V1 = """
 CREATE TABLE IF NOT EXISTS clips(id TEXT PRIMARY KEY, session TEXT, creator TEXT, created_at REAL, status TEXT,
