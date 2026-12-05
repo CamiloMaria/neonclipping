@@ -165,3 +165,25 @@ test('language reads the stored choice first, html lang after a change', () => {
   assert.equal(core.currentLang('es', 'en-GB', true), 'en');
   assert.equal(core.currentLang('es', '', true), 'es');
 });
+
+test('row meta joins category, length and source', () => {
+  const item = { category: 'morbo', duration: 41.6, origin: 'spike' };
+  assert.equal(core.clipMeta(item, 'es'), 'Morbo · 0:42 · Pico del chat');
+  assert.equal(core.clipMeta({ category: null, duration: 75, origin: 'whole' }, 'es'), 'Sin categoría · 1:15 · Repaso con IA');
+  assert.equal(core.clipMeta({ category: 'otro', duration: null, origin: null }, 'en'), 'Other');
+  assert.equal(core.durationText(59.6), '1:00');
+  assert.equal(core.durationText(-1), '');
+});
+
+test('clock reads local hours and minutes', () => {
+  assert.equal(core.clock(new Date(2026, 11, 5, 9, 7).getTime() / 1000), '09:07');
+  assert.equal(core.clock(null), '');
+  assert.equal(core.clock(NaN), '');
+});
+
+test('post text marks hashtag-only lines', () => {
+  const lines = core.postLines('Titulo #no\n\nDescripcion\n\n#uno #dos');
+  assert.deepEqual(lines.map(l => l.tags), [false, false, false, false, true]);
+  assert.equal(lines[4].text, '#uno #dos');
+  assert.deepEqual(core.postLines(null), [{ text: '', tags: false }]);
+});

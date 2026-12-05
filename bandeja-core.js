@@ -125,6 +125,18 @@
     'shortcuts.single_key': { es: 'Atajos de una tecla', en: 'Single-key shortcuts' },
     'health.more': { es: '+{n} más', en: '+{n} more' },
     'health.refreshed': { es: 'Actualizado a las {hora}', en: 'Updated at {hora}' },
+    'inbox.go_live': { es: 'Ir a En vivo', en: 'Go to Live' },
+    'inbox.queue': { es: 'Clips por revisar', en: 'Clips to review' },
+    'inbox.categories': { es: 'Categorías', en: 'Categories' },
+    'inbox.tabs': { es: 'Vista de la Bandeja', en: 'Inbox view' },
+    'inbox.player': { es: 'Clip seleccionado', en: 'Selected clip' },
+    'origin.manual': { es: 'Manual', en: 'Manual' },
+    'origin.timer': { es: 'Repaso por tiempo', en: 'Timed review' },
+    'origin.spike': { es: 'Pico del chat', en: 'Chat spike' },
+    'origin.keyword': { es: 'Palabra clave', en: 'Keyword' },
+    'origin.whole': { es: 'Repaso con IA', en: 'AI review' },
+    'origin.fallback': { es: 'Repaso de respaldo', en: 'Backup review' },
+    'health.checking': { es: 'Revisando…', en: 'Checking…' },
     // phone
     'phone.card': { es: '📥 Bandeja · {n} nuevos', en: '📥 Inbox · {n} new' },
     'phone.hold_copy': { es: 'Mantén pulsado para copiar', en: 'Press and hold to copy' },
@@ -180,5 +192,22 @@
     return t('expiry.in_hours', lang, { n: Math.max(1, Math.ceil(left / 3600)) });
   }
 
-  return { createQueue, nextAfter, markDecided, arrivals, mergeArrivals, markUndecided, position, shortcut, expiryText, categoryLabel, t, currentLang, strings };
+  // ---- row and player text
+  const pad2 = n => String(n).padStart(2, '0');
+  function clock(epoch) {
+    if (typeof epoch !== 'number' || !isFinite(epoch)) return '';
+    const d = new Date(epoch * 1000);
+    return pad2(d.getHours()) + ':' + pad2(d.getMinutes());
+  }
+  function durationText(seconds) {
+    if (typeof seconds !== 'number' || !isFinite(seconds) || seconds < 0) return '';
+    const total = Math.round(seconds);
+    return Math.floor(total / 60) + ':' + pad2(total % 60);
+  }
+  const clipMeta = (item, lang) => [categoryLabel(item && item.category, lang), durationText(item && item.duration),
+    item && strings['origin.' + item.origin] ? t('origin.' + item.origin, lang) : ''].filter(Boolean).join(' · ');
+  // post text split by line; a line made only of hashtags is marked so the page can colour it
+  const postLines = text => String(text || '').split('\n').map(line => ({ text: line, tags: /^\s*#\S+(\s+#\S+)*\s*$/.test(line) }));
+
+  return { clock, durationText, clipMeta, postLines, createQueue, nextAfter, markDecided, arrivals, mergeArrivals, markUndecided, position, shortcut, expiryText, categoryLabel, t, currentLang, strings };
 });
