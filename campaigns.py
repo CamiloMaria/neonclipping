@@ -14,6 +14,8 @@ from campaign_deals import DealCache
 
 CATALOG = Path(__file__).with_name("campaigns.json")
 TEXT_FIELDS = {"name": 64, "pays": 140, "payout": 100, "min_payout": 60, "note": 220, "action": 32}
+# India-only payout details are not shown: Campaigns serves the Dominican market.
+INDIA_ONLY = re.compile(r"\b(?:inr|imps|upi|india\w*)\b", re.I)
 LOCK = Lock()
 LOG = logging.getLogger(__name__)
 
@@ -46,11 +48,10 @@ def read_catalog(path):
         if slug in seen or not isinstance(name, str) or not name.strip():
             continue
         fields = {key: row[key].strip()[:limit] for key, limit in TEXT_FIELDS.items()
-                  if isinstance(row.get(key), str)}
+                  if isinstance(row.get(key), str) and not (key == "payout" and INDIA_ONLY.search(row[key]))}
         tags = row.get("good_for", [])
         platforms.append({
             **fields, "id": slug, "referral_url": url,
-            "india": row.get("india") == "Yes",
             "good_for": [tag for tag in tags if tag in ("GTA", "Streams", "Podcasts", "UGC", "Music")]
             if isinstance(tags, list) else [],
         })

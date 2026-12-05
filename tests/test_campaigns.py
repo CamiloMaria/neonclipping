@@ -52,3 +52,28 @@ class CampaignTests(unittest.TestCase):
         with self.assertRaises(HTTPException) as error:
             open_campaign(campaigns.CampaignOpen(id="direct"))
         self.assertEqual(404, error.exception.status_code)
+
+
+class IndiaPayoutTests(unittest.TestCase):
+    """Campaigns shows no India-specific payout row or INR method, whatever the catalog carries."""
+
+    def read(self, row):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "directory.json"
+            path.write_text(json.dumps({"platforms": [
+                {"id": "p", "name": "P", "referral_url": "https://example.org/p", "pays": "Per view",
+                 "min_payout": "$50 balance", **row}]}), encoding="utf-8")
+            return campaigns.read_catalog(path)["platforms"][0]
+
+    def test_india_flag_and_inr_methods_are_dropped(self):
+        for method in ("INR bank transfer (IMPS)", "UPI in India", "Bank transfer (imps)"):
+            row = self.read({"payout": method, "india": "Yes"})
+            self.assertNotIn("india", row)
+            self.assertNotIn("payout", row)
+        row = self.read({"payout": "Via Whop"})
+        self.assertEqual("Via Whop", row["payout"])
+        self.assertEqual(("Per view", "$50 balance"), (row["pays"], row["min_payout"]))
+
+    def test_the_card_has_no_india_row(self):
+        source = (Path(campaigns.__file__).parent / "campaigns.js").read_text(encoding="utf-8")
+        self.assertNotIn("india", source.lower())

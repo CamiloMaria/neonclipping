@@ -1090,7 +1090,6 @@
     // campaigns.js
     'All platforms': 'Todas las plataformas',
     '(opens in new tab)': '(se abre en una pestaña nueva)',
-    'India payout': 'Pago en la India',
     'total prize pool': 'bolsa total de premios',
     'per 1,000 eligible views': 'por cada 1,000 vistas válidas',
     'Shared by views': 'Se reparte según las vistas',
@@ -1122,8 +1121,6 @@
     'Per approved view or per post, depending on the brief': 'Por vista aprobada o por publicación, según la campaña',
     'Per approved view, per post, retainers or pools': 'Por vista aprobada, por publicación, pagos fijos o bolsas',
     'Via Whop': 'Vía Whop',
-    'Unconfirmed': 'Sin confirmar',
-    'Available': 'Disponible',
     'Replay': 'Repetición',
     'Podcasts': 'Pódcasts',
     // report.js

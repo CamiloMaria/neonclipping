@@ -36,8 +36,7 @@
 
     const details = element('dl', 'campaign-details');
     const facts = [
-      ['Pays', platform.pays], ['India payout', platform.india ? 'Available' : 'Unconfirmed'],
-      ['Method', platform.payout], ['Minimum', platform.min_payout],
+      ['Pays', platform.pays], ['Method', platform.payout], ['Minimum', platform.min_payout],
     ];
     for (const [label, value] of facts) {
       if (value) details.append(element('dt', '', label), element('dd', '', value));
