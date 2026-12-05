@@ -487,6 +487,8 @@ class Moments:
             producer = 'fallback' if self._fallback else 'whole' if on else 'timer' if self.settings.get('clip_every') else 'off'
             moments = {'producer': producer, 'next_pass': (self.sess.t0 or 0.0) + self._last_pass + self.every if on and not self._draining else None,
                        'fallback': self._fallback, 'fallback_reason': self._reason, 'failed_streak': self._streak,
+                       'clip_every': int(self.settings.get('clip_every') or 0),      # the timer and the keywords run beside the producer: the card says so
+                       'keywords': bool(self._detectors().get('keywords') and self.settings.get('keywords')),
                        'windows': dict(self._windows), 'dropped': dict(self._dropped), 'unsnapped': self._n['unsnapped'],
                        'errors': self._n['errors'], 'queued': queued, 'running': running, 'superseded': self._n['superseded'],
                        'log_failed': self._n['log_failed'], 'last_window': dict(self._last_window) if self._last_window else None,

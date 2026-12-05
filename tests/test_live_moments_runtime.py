@@ -470,6 +470,19 @@ class MomentsTests(unittest.TestCase):
         self.assertEqual([(h.meta['origin'], h.start, h.dur) for h in r.sess.launches], [('spike', 90.0, 30.0)])
         self.assertEqual(r.state['dropped']['detector_off'], 1)
 
+    def test_state_tells_the_timer_and_the_keywords_that_run_beside_the_producer(self):
+        r = self.rig(wholepass=True)
+        r.m._tick()
+        self.assertEqual((r.state['clip_every'], r.state['keywords']), (0, True))
+        r.settings['clip_every'] = 5
+        r.settings['detectors']['keywords'] = False
+        r.m._tick()
+        self.assertEqual((r.state['clip_every'], r.state['keywords']), (5, False))
+        r.settings.update(keywords=[])
+        r.settings['detectors']['keywords'] = True
+        r.m._tick()
+        self.assertEqual(r.state['keywords'], False)
+
     def test_drain_reads_the_last_stretch(self):
         r = self.rig(words=speech(0, 600, {380.0: 'gala'}), covered=100, wholepass=True, model=lambda: 'cloud:x', auto=True,
                      moments_clock=StepClock(1.0))
