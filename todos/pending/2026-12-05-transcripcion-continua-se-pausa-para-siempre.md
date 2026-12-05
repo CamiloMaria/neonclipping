@@ -3,7 +3,7 @@ creado: 2026-12-05
 titulo: "Con Whisper lento, la transcripción continua se queda sin turno, se pausa para el resto de la sesión y el buscador cae a modo respaldo"
 area: product
 origen: "prueba real de 2 horas sobre el directo de La Casa de Alofoke, rama live-s4s5 (de736b5), 2026-12-04"
-prioridad: P2
+prioridad: P3
 archivos:
   - "live_transcript.py:23 (MAX_LAG = 300: más de 5 min de atraso y se pausa)"
   - "live_transcript.py:305 (la pausa por 'behind' termina el bucle; no vuelve en esa sesión)"
@@ -36,4 +36,9 @@ Beneficiario: quien deja el PC grabando sin mirar, sobre todo en un PC sin GPU o
 Sin definir. Investigar primero:
 - retomar la transcripción desde el presente (saltando el hueco) en vez de pausarla para siempre;
 - que los clips de respaldo esperen o usen palabras ya transcritas en vez de correr Whisper con prioridad;
-- medir lo mismo en Windows con GPU, que es el uso real (no medido todavía).
+- en Windows con GPU, que es el uso real, no pasó. Medido el 2026-12-05 de 00:47 a 01:53 en el mismo PC, en una copia nativa de 887f9c0 con las librerías de NVIDIA instaladas:
+  - Whisper en `cuda`, con rtf de 0.01 a 0.03;
+  - atraso máximo de 10 s, sin pausas, sin modo respaldo y sin ningún problema de salud en 66 min;
+  - 2 relevos sin hueco.
+
+  El problema queda para PCs donde Whisper corre en CPU.

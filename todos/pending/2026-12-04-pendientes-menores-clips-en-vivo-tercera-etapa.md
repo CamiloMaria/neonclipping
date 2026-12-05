@@ -73,5 +73,5 @@ La rama `live-s4s5` (hasta de736b5) pasó la revisión final después de una ron
 **Prueba real (2026-12-04, unas 2 h sobre el directo, Whisper en CPU)**
 - El título provisional se corta a media frase y sin "…". Ejemplos: "Discusión tensa sobre quién merece reconocimiento y las", "El cubano que tú veas hablando esa estupidez en internet,". Los clips de respaldo duran 30 s fijos y empiezan y terminan a media frase, como se esperaba de un corte por tiempo.
 - Se comprobó que el aviso "Límite de IA alcanzado" llega al teléfono: con el tope diario en 1, el problema salió en unos 4 s y Camilo confirmó el aviso. La parte de quitar el tope y ver que el problema se limpia no se probó en vivo; solo la cubren las pruebas.
-- No se ha hecho ninguna prueba real en Windows con GPU, que es el uso real. Esta se hizo en WSL con Whisper en CPU.
+- La prueba en Windows con GPU (2026-12-05, 66 min, a la 1 de la madrugada) dio 12 clips: 11 del repaso con IA y 1 por palabra clave. Las ventanas tuvieron de 71 a 1138 palabras y una salió vacía, porque casi nadie hablaba a esa hora. La cifra de ~30 clips por hora solo se midió en horario de noche temprana (29/h en WSL, 20:03-22:10). Falta medirla en Windows a una hora con más conversación.
 
