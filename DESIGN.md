@@ -210,8 +210,8 @@ inside their own boxes. Elevation is a hairline plus the shell and panel contras
 The live card shows chat speed as a barcode: one bar per 10-second bucket (`livechart.js`, `.live-bars` in `style.css`), the last
 60 buckets, drawn in `chart-on`. A bar that marks a clip cut is `chart-cut` (`hue-2`) and always full height, while a normal bar
 never passes 80%, so a cut is told by height and not by colour alone. The strip fills from the page's own polls of the live session
-and starts empty after a reload; the card says "desde que abriste esta pestaña". It reads the same wall-clock buckets the server's
-spike detector uses, so what the card shows is what the detector sees.
+and starts empty after a reload; the card says "desde que abriste esta pestaña". It reads the same wall-clock buckets the server counts
+chat in. The line above it says where the clips come from (the AI, a timer or the backup mode), not what the bars show.
 
 ## Components
 
