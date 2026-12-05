@@ -448,8 +448,18 @@
         control.removeAttribute('aria-invalid');
       }
     }
+    function showError(named, text) {
+      named.slot.textContent = text;
+      named.slot.hidden = false;
+      named.control.setAttribute('aria-invalid', 'true');
+      named.control.setAttribute('aria-describedby', named.slot.id);
+      named.control.focus();
+      status.textContent = '';
+    }
     async function onSave() {
       clearErrors();
+      // a half-typed number reads as an empty field, which would save "off": refuse instead
+      if (cap.validity.badInput) { showError(errors.ai_daily_cap, T('settings.ai_cap_invalid')); return; }
       const body = changes();
       if (!Object.keys(body).length) { status.textContent = T('settings.no_changes'); return; }
       const was = document.activeElement;
@@ -465,14 +475,8 @@
         form.disabled = false;
         if (was && was !== document.body && form.contains(was)) was.focus();
         const named = e.status === 400 ? errors[C.settingsErrorField(e.message)] : null;
-        if (named) {
-          named.slot.textContent = e.message;
-          named.slot.hidden = false;
-          named.control.setAttribute('aria-invalid', 'true');
-          named.control.setAttribute('aria-describedby', named.slot.id);
-          named.control.focus();
-          status.textContent = '';
-        } else status.textContent = T('settings.save_failed', { motivo: e.message });
+        if (named) showError(named, e.message);
+        else status.textContent = T('settings.save_failed', { motivo: e.message });
       }
     }
   }

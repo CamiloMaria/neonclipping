@@ -211,6 +211,7 @@
     'settings.tested_model': { es: 'Medido con {modelo}', en: 'Measured with {modelo}' },
     'settings.ai_cap': { es: 'Límite diario de IA', en: 'Daily AI limit' },
     'settings.ai_cap_hint': { es: 'Textos y repasos por día. 0 lo apaga.', en: 'Texts and reviews per day. 0 turns it off.' },
+    'settings.ai_cap_invalid': { es: 'Escribe un número entero de 0 a 100000 (0 lo apaga).', en: 'Enter a whole number from 0 to 100000 (0 turns it off).' },
     'settings.save': { es: 'Guardar cambios', en: 'Save changes' },
     'settings.saving': { es: 'Guardando…', en: 'Saving…' },
     'settings.saved': { es: 'Cambios guardados', en: 'Changes saved' },
