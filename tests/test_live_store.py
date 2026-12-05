@@ -1,4 +1,6 @@
 """The live clip store: a clip's state, its place in the recording, review transitions and the deletion log."""
+import os
+import sqlite3
 import sys
 import tempfile
 import threading
@@ -137,7 +139,7 @@ class LiveStore(unittest.TestCase):
         self.assertEqual(self.store.get_setting('speed_test'), 'on')
         self.assertIsNone(self.store.get_setting('missing'))
         self.assertEqual(len(self.store.deletions()), 1)
-        self.assertEqual(self.store._db.execute('PRAGMA user_version').fetchone()[0], 1)
+        self.assertEqual(self.store._db.execute('PRAGMA user_version').fetchone()[0], 2)
 
     def test_deletion_paths_are_stored_relative(self):
         self.store.log_deletion('a' * 32, self.data / 'sub' / 'x.mp4', 'deleted')
@@ -152,6 +154,146 @@ class LiveStore(unittest.TestCase):
         self.store.log_deletion(CLIP, self.data / '..' / self.data.name / 'z.mp4', 'deleted')
         self.assertEqual(self.store.deletions()[0]['path'], 'z.mp4')
 
+    def test_reserve_records_the_origin_and_rejects_unknown_ones(self):
+        self.store.reserve_clip(CLIP, 's1', 'creator', REC, 1.0, 2.0, 'clip.mp4', origin='whole')
+        self.assertEqual(self.store.clip(CLIP)['origin'], 'whole')
+        with self.assertRaises(ValueError):
+            self.store.reserve_clip('c' * 32, 's1', 'creator', REC, 1.0, 2.0, 'clip.mp4', origin='bogus')
+        self.assertIsNone(self.store.clip('c' * 32))
+
+    def test_clip_text_keeps_a_fixed_category_set(self):
+        self.reserve()
+        self.store.set_clip_text(CLIP, category='pelea')
+        self.assertEqual(self.store.clip(CLIP)['category'], 'otro')
+        self.store.set_clip_text(CLIP, category='morbo')
+        self.assertEqual(self.store.clip(CLIP)['category'], 'morbo')
+        self.store.set_clip_text(CLIP, key_line='x' * 300, provisional=True, judge_error='e' * 120)
+        row = self.store.clip(CLIP)
+        self.assertEqual((row['category'], len(row['key_line']), row['provisional'], len(row['judge_error'])), ('morbo', 200, 1, 80))
+
+    def test_usage_counts_calls_attempts_and_unknown_tokens(self):
+        day = '2026-12-04'
+        self.store.add_usage(day, 2, 100, 20)
+        self.store.add_usage(day, 1)
+        self.store.add_usage(day, 3, limited=True)
+        self.store.add_usage(day, 1)
+        row = self.store.usage(day)
+        self.assertEqual((row['calls'], row['attempts'], row['tokens_in'], row['tokens_out'], row['unknown'], row['limited']),
+                         (4, 7, 100, 20, 3, 1))
+        self.assertEqual(self.store.usage('2026-12-05'),
+                         dict(day='2026-12-05', calls=0, attempts=0, tokens_in=0, tokens_out=0, unknown=0, limited=0))
+
+
+# the schema exactly as version 1 wrote it
+SCHEMA_V1 = """
+CREATE TABLE IF NOT EXISTS clips(id TEXT PRIMARY KEY, session TEXT, creator TEXT, created_at REAL, status TEXT,
+  review TEXT DEFAULT 'new', discarded_at REAL, category TEXT, superseded INTEGER DEFAULT 0,
+  recording TEXT, rec_start REAL, rec_end REAL, cut TEXT);
+CREATE TABLE IF NOT EXISTS sessions(id TEXT PRIMARY KEY, folder TEXT, auto INTEGER, started_at REAL, ended_at REAL, removed_at REAL);
+CREATE TABLE IF NOT EXISTS deletions(at REAL, clip TEXT, path TEXT, reason TEXT);
+CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value TEXT);
+"""
+
+
+class Upgrade(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.data = Path(self.tmp.name)
+        db = sqlite3.connect(self.data / 'live.db')
+        db.executescript(SCHEMA_V1)
+        db.execute("INSERT INTO clips(id, session, creator, created_at, status) VALUES(?, 's1', 'creator', 1.0, 'done')", (CLIP,))
+        db.execute('PRAGMA user_version=1')
+        db.commit()
+        db.close()
+
+    def columns(self, name):
+        db = sqlite3.connect(self.data / name)
+        try:
+            return ({r[1] for r in db.execute('PRAGMA table_info(clips)')}, db.execute('PRAGMA user_version').fetchone()[0])
+        finally:
+            db.close()
+
+    def test_version_one_database_is_upgraded_in_place(self):
+        (self.data / 'live.db.v1.part').write_bytes(bytes(range(256)) * 16)    # a leftover from an interrupted copy
+        seen = []
+        real = live_store.sqlite3.connect
+        def connect(*a, **k):
+            seen.append(real(*a, **k))
+            return seen[-1]
+        with patch.object(live_store.sqlite3, 'connect', connect):
+            store = live_store.open_store(self.data)
+        for helper in seen[1:]:     # the first is the store's own; every connection the upgrade added is closed again
+            with self.assertRaises(sqlite3.ProgrammingError):
+                helper.execute('SELECT 1')
+        self.assertGreater(len(seen), 1)
+        self.addCleanup(store.close)
+        row = store.clip(CLIP)
+        self.assertIsNone(row['origin'])
+        self.assertEqual(row['provisional'], 0)
+        self.assertEqual(store._db.execute('PRAGMA user_version').fetchone()[0], 2)
+        self.assertEqual(store.usage('2026-12-04')['calls'], 0)
+        columns, version = self.columns('live.db.v1')
+        self.assertEqual(version, 1)
+        self.assertNotIn('origin', columns)
+        db = sqlite3.connect(self.data / 'live.db.v1')
+        self.addCleanup(db.close)
+        self.assertEqual(db.execute('SELECT id FROM clips').fetchall(), [(CLIP,)])
+
+    def test_a_second_opener_cannot_replace_the_backup_with_an_upgraded_copy(self):
+        real, state = live_store.sqlite3.connect, {'depth': 0, 'n': 0}
+        def connect(*a, **k):
+            state['n'] += 1
+            db = real(*a, **k)
+            if state['n'] == 2 and not state['depth']:      # the copy's connection of the first opener: another opener runs through now
+                state['depth'] = 1
+                live_store.open_store(self.data).close()
+            return db
+        with patch.object(live_store.sqlite3, 'connect', connect):
+            store = live_store.open_store(self.data)
+        self.addCleanup(store.close)
+        self.assertEqual(store._db.execute('PRAGMA user_version').fetchone()[0], 2)
+        self.assertEqual(store.clip(CLIP)['id'], CLIP)
+        columns, version = self.columns('live.db.v1')
+        self.assertEqual(version, 1)
+        self.assertNotIn('origin', columns)
+        self.assertEqual(sorted(p.name for p in self.data.glob('live.db.v1*')), ['live.db.v1'])
+
+    def test_an_upgrade_finished_by_another_opener_meanwhile_is_not_repeated(self):
+        real, state = live_store.os.replace, {'done': False}
+        def replace(*a, **k):
+            real(*a, **k)
+            if not state['done']:       # the backup is in place; another opener upgrades before this one begins its transaction
+                state['done'] = True
+                live_store.open_store(self.data).close()
+        with patch.object(live_store.os, 'replace', replace):
+            store = live_store.open_store(self.data)
+        self.addCleanup(store.close)
+        self.assertEqual(store._db.execute('PRAGMA user_version').fetchone()[0], 2)
+
+    def test_a_version_two_file_set_back_to_version_one_upgrades_again(self):
+        live_store.open_store(self.data).close()
+        db = sqlite3.connect(self.data / 'live.db')
+        db.execute('PRAGMA user_version=1')
+        db.close()
+        store = live_store.open_store(self.data)
+        self.addCleanup(store.close)
+        self.assertEqual(store._db.execute('PRAGMA user_version').fetchone()[0], 2)
+        self.assertEqual(store.clip(CLIP)['id'], CLIP)
+
+    def test_failed_upgrade_leaves_version_one_intact(self):
+        broken = live_store.UPGRADE_1_2[:2] + ('ALTER TABLE no_such_table ADD COLUMN x TEXT',) + live_store.UPGRADE_1_2[3:]
+        with patch.object(live_store, 'UPGRADE_1_2', broken):
+            with self.assertRaises(sqlite3.Error):
+                live_store.open_store(self.data)
+        columns, version = self.columns('live.db')
+        self.assertEqual(version, 1)
+        self.assertTrue(columns.isdisjoint({'origin', 'key_line', 'provisional', 'judge_error'}))
+        store = live_store.open_store(self.data)
+        self.addCleanup(store.close)
+        self.assertEqual(store._db.execute('PRAGMA user_version').fetchone()[0], 2)
+        self.assertEqual(store.clip(CLIP)['id'], CLIP)
+
 
 class OpenFailure(unittest.TestCase):
     """A live.db that cannot be used must not stay open: on Windows an open handle keeps the file from being deleted or replaced."""
@@ -159,9 +301,14 @@ class OpenFailure(unittest.TestCase):
     def opened(self, data):
         seen = []
         real = live_store.sqlite3.connect
+        target = (Path(data) / 'live.db').resolve()
         def connect(*a, **k):
-            seen.append(real(*a, **k))
-            return seen[-1]
+            db = real(*a, **k)
+            name = a[0] if a else k.get('database')
+            # Other threads of the process also use sqlite3.connect: count only this test's file.
+            if isinstance(name, (str, bytes, os.PathLike)) and Path(os.fsdecode(name)).resolve() == target:
+                seen.append(db)
+            return db
         with patch.object(live_store.sqlite3, 'connect', connect):
             with self.assertRaises(Exception):
                 live_store.open_store(data)

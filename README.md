@@ -51,7 +51,7 @@ Con una tarjeta AMD (por ejemplo una RX 580) los subtítulos y el render van por
 | YouTube + Twitch + Kick links | Yes | Yes | Mostly YouTube |
 | Very long streams | Audio-first (79 MB for 85 min); 24 h video: pick the part, never downloads all | Upload limits apply | Often limited by length or disk |
 | Gaming layouts (facecam + gameplay) | 11 layouts, automatic facecam finder | Limited | Varies |
-| Live stream clipping | Yes, chat-spike based, phone remote | No | Rarely |
+| Live stream clipping | Yes, transcript and keyword based, phone remote | No | Rarely |
 | Download quality | 1080p default, 4K option beside Get preview | n/a | Varies |
 | Captions | 5 styles, 52 languages, Hinglish, on/off, quiet-part aware | Templates | Varies |
 
@@ -118,7 +118,7 @@ Every candidate moment is scored from several signals, then the best ones are ke
 - **Hinglish captions**: Hindi speech is written in English letters ("kya haal hai bhai") by default. Pick Hinglish / हिंदी / English explicitly if you like. Fast uses available source captions; Best Hindi explicitly uses local large-v3 recognition and can be slower on small GPUs. Missing source captions require local recognition.
 - **Make clips uses your own setup**: facecam preset or the boxes you draw in step 03.
 - Optical-flow motion + audio highlight ranking, frame-accurate NVENC export (falls back to x264).
-- Processing and the clip library are local. Online imports, optional AI, stock search and explicit publishing contact their selected services. The desktop server binds to `127.0.0.1` by default.
+- Processing and the clip library are local. Online imports, optional AI, stock search, explicit publishing and live phone alerts (the public ntfy.sh service) contact their selected services. The desktop server binds to `127.0.0.1` by default.
 
 ## Change clips after generating them
 
@@ -179,15 +179,27 @@ Set `NEONCLIPPING_CPU=1` to force CPU. Set `NEONCLIPPING_PORT=9000` to use anoth
 
 ## Live clipping (while the stream is on)
 
-Paste a Twitch channel link or a YouTube Live link into the **Live clipping** panel and press Start. NeonClipping records the stream (Streamlink), reads chat anonymously, counts messages in 10 s buckets and cuts a clip around every chat spike (chat velocity more than 2.5 sigma and 2.5x the 5-minute baseline). The clip starts about 24 s *before* the spike, because chat reacts after the moment. It then gets captions, a hook and title, your layout and facecam boxes, and a viral score like any other clip. **Clip the last 30 s now** cuts on demand, **Stop** ends the session. It only works while the stream is live; for finished videos use Make clips.
+Paste a Twitch channel link or a YouTube Live link into the **Live clipping** panel and press Start. NeonClipping records the stream (Streamlink), reads chat anonymously and finds the moments to clip from what is said: the AI reads the transcript, and keywords trigger a clip too (see the clip finder below, which also says which chat detectors are off). It then gets captions, a hook and title, your layout and facecam boxes, and a viral score like any other clip. **Clip the last 30 s now** cuts on demand, **Stop** ends the session. It only works while the stream is live; for finished videos use Make clips.
 
 There is also a command-line version in `live/live_clip.py`.
 
 During a live session NeonClipping also transcribes the stream in small chunks as it records, so a clip reuses those words instead of transcribing again. This is on by default and uses the CPU or GPU while the session runs. It pauses itself when it falls more than 5 minutes behind the recording, and a failed speed test turns it off on that PC. The transcript is also saved in daily files, `transcripts_live/*.jsonl` in the data folder, which are kept for 3 days.
 
+### The live clip finder, health and phone alerts
+
+- **Whole-pass:** every 10 minutes the finder reads the new transcript with the AI and proposes moments with a category: funny (*gracioso*), interesting (*interesante*), gossip or drama (*morbo*), action (*acción*) or other (*otro*). Each proposal is snapped to sentence boundaries when the transcript allows it (otherwise to a word edge, or to the AI's own times when the words are missing or late), and lasts 15 to 90 s.
+- **How many clips:** the goal is about 30 automatic clips per hour, and never more than 40 per hour (the cap is shared by all running sessions). Clips over the limit wait in a queue (up to 15 minutes) and are made as room frees up; one that waits longer is dropped.
+- **Fallback mode:** the whole-pass needs the AI and a usable transcript. With no AI set up, with transcription off or paused, or after two failed passes in a row, the finder switches to cutting a clip every 2 minutes from the recording, marked *Modo respaldo*, so the stream is not left without clips. With no AI or no transcription it switches as soon as the recording starts, and a session that takes over at the 3-hour hand-over keeps the fallback of the one before. It leaves the fallback when a pass reads the transcript again. It only runs while the whole-pass is on, and it stays on for good on a PC whose speed test turned transcription off.
+- **Detectors:** only the keyword trigger is on by default. Its words are *nominación*, *eliminación*, *gala*, *prueba* and *pelea* (single words only; accents and capitals are ignored when matching). The chat, loudness, burst and paid-message detectors are off until their thresholds are calibrated on a real stream, so chat spikes alone no longer cut a clip.
+- **Title and hook:** the AI writes the title, hook, description and hashtags before the clip is rendered. When it cannot run (no AI set up, too few words, the daily cap or an error) the clip gets a provisional title cut from its key line, and the description and hashtags stay empty (the hook too, unless your hook setting is the stream title or your own text, which do not need the AI). Nothing replaces them later.
+- **Daily AI cap:** an optional limit of AI calls per day, off by default; this version has no screen to set it. When it is reached the AI call is skipped, so every clip made then gets the provisional title and no hook, description or hashtags. It also raises the AI limit alert.
+- **Health and phone alerts:** `GET /live/health` returns the current problems as JSON, refreshed every 30 s. Seven of them also reach your phone through ntfy (the public ntfy.sh service): disk, session, watcher, chat, transcript, AI limit and no clips. The fallback mode is shown in the health data but sends no alert. Set the phone up on the alerts page, <http://127.0.0.1:8770/alerts> (nothing in the app links to it; the port follows `NEONCLIPPING_PORT` when you set it). The alerts are sent by the PC itself: if the PC or NeonClipping is off, no alerts arrive. The AI limit alert appears for 15 minutes after the AI service reports its limit, and clears as soon as an AI call goes through. The alert for the daily cap stays while today's usage is at or above the cap.
+- **3-hour hand-over:** an unattended session stops after 3 hours and, while the creator is still on Auto, a new one is asked for 10 seconds before the end. The old one keeps recording up to 90 s past the limit until the new one records, so there is no gap as long as the new recording starts within 90 s.
+- **Going back to an older version:** this version upgrades `live.db` the first time it opens it and keeps the original as `live.db.v1`, written only on that first upgrade. An older build refuses the upgraded file and runs without its clip store. To go back, stop the app and either set `PRAGMA user_version=1` on `live.db` (safe: the upgrade only adds columns and a table; running this version again upgrades the file again), or restore `live.db.v1` (the rows for clips and sessions made since the upgrade are lost, and after a `PRAGMA` round trip those of both periods, so their recordings are no longer tracked or cleaned up; delete `live.db-wal` and `live.db-shm` if they exist, or a leftover log is replayed onto the restored file).
+
 ## Creators (clip a streamer automatically)
 
-Add a Twitch name or a Twitch / YouTube channel link in the **Creators** panel. NeonClipping checks every minute; when that creator goes live it records the stream and clips the chat spikes, using the layout, facecam boxes and caption style you had selected when you added them (“Use my current layout” updates it). Clips appear under the creator and in My clips.
+Add a Twitch name or a Twitch / YouTube channel link in the **Creators** panel. NeonClipping checks every minute; when that creator goes live it records the stream and clips the moments its clip finder picks (see Live clipping), using the layout, facecam boxes and caption style you had selected when you added them (“Use my current layout” updates it). Clips appear under the creator and in My clips.
 
 - One stream at a time (recording and rendering are heavy); other creators wait their turn.
 - NeonClipping must stay open. Unattended recordings stop after 3 hours (a new one starts if the creator is still live), and stop when less than 8 GB of disk is free. Recordings of watcher sessions are kept 6 hours after the session ends, then deleted; recordings of sessions started by hand stay until you delete them.

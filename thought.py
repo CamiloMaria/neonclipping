@@ -21,6 +21,10 @@ CONNECTORS = {
     'aur', 'ki', 'ke', 'ka', 'ko', 'se', 'mein', 'me', 'par', 'toh', 'to', 'matlab', 'lekin', 'kyunki', 'jab', 'agar', 'phir', 'fir', 'ye', 'yeh',
     'wo', 'woh', 'jo', 'ne', 'bhi', 'na', 'ya', 'kya', 'isliye', 'warna', 'jaise', 'mera', 'meri', 'tera', 'apna', 'is', 'us',
 }
+CONNECTORS_BY_LANGUAGE = {'es': frozenset({
+    'y', 'e', 'pero', 'que', 'porque', 'de', 'del', 'la', 'el', 'los', 'las', 'un', 'una', 'al', 'en', 'con', 'o', 'u', 'si', 'cuando',
+    'como', 'pa', "to'", 'por', 'para', 'ni', 'sino', 'aunque', 'mi', 'tu', 'su', 'se', 'me', 'te', 'lo', 'le', 'les', 'nos',
+})}
 END_MARKS = '.?!…।؟'
 MAX_EXTEND = 8.0
 
@@ -29,10 +33,16 @@ def _bare(text):
     return re.sub(r'[^\wऀ-ॿ\']', '', str(text).lower())
 
 
-def sentence_ends(words):
+def connectors(language=None):
+    extra = CONNECTORS_BY_LANGUAGE.get('es') if str(language or '').lower().startswith('es') else None
+    return frozenset(CONNECTORS | extra) if extra else frozenset(CONNECTORS)
+
+
+def sentence_ends(words, language=None):
     """Times (same clock as the words) at which a sentence finishes."""
     if not words:
         return []
+    skip = connectors(language)
     punctuated = sum(1 for w in words if str(w['text']).rstrip()[-1:] in END_MARKS) >= max(2, len(words) // 80)
     out = []
     for i, w in enumerate(words):
@@ -42,7 +52,7 @@ def sentence_ends(words):
         if text[-1:] in END_MARKS:
             out.append(w['end'])
             continue
-        if _bare(text) in CONNECTORS:
+        if _bare(text) in skip:
             continue
         if gap >= (0.6 if punctuated else 0.5):
             out.append(w['end'])
@@ -51,19 +61,28 @@ def sentence_ends(words):
     return out
 
 
-def snap_end(words, start, end, min_len, max_len, limit=None):
+def snap_end(words, start, end, min_len, max_len, limit=None, language=None):
     """New end (same clock as words) for a clip [start, end]. `limit` is the latest allowed end (source length or available words)."""
     limit = limit if limit is not None else (words[-1]['end'] + 1 if words else end)
     lo, hi = start + min_len, min(start + max_len, limit)
-    stops = [x for x in sentence_ends(words) if lo <= x <= hi]
+    skip = connectors(language)
+    stops = [x for x in sentence_ends(words, language) if lo <= x <= hi]
     if stops:
         after = [x for x in stops if x >= end - 1.0 and x - end <= MAX_EXTEND]
         before = [x for x in stops if x <= end and x - start >= .7 * (end - start)]
         new = after[0] if after else (before[-1] if before else min(stops, key=lambda x: abs(x - end)))
     else:
-        ends = [w['end'] for w in words if lo <= w['end'] <= hi and _bare(w['text']) not in CONNECTORS]
+        ends = [w['end'] for w in words if lo <= w['end'] <= hi and _bare(w['text']) not in skip]
         new = min(ends, key=lambda x: abs(x - end)) if ends else end
     new = max(min(new, hi), min(lo, hi))
     nxt = next((w['start'] for w in words if w['start'] > new - 0.01), None)
     tail = 0.3 if nxt is None else min(0.3, max(0.05, nxt - new - 0.05))
     return round(min(limit, new + tail), 2)
+
+
+def snap_start(words, start, max_back=10.0, language=None):
+    """Start (same clock as words) at the first word after the latest sentence end within `max_back` seconds before `start`."""
+    back = [x for x in sentence_ends(words, language) if start - max_back <= x <= start]
+    if back:
+        return next((w['start'] for w in words if w['start'] > back[-1] - 0.01), start)
+    return next((w['start'] for w in words if w['end'] > start), start)

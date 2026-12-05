@@ -9,10 +9,19 @@ or the environment variables NEONCLIPPING_LLM_BASE_URL, NEONCLIPPING_LLM_MODEL, 
 """
 from pathlib import Path
 from urllib.parse import urlparse
-import json, os, re, time, urllib.error, urllib.request
+import json, os, re, threading, time, urllib.error, urllib.request
 
 PREFIX = 'cloud:'
 OLLAMA = 'http://127.0.0.1:11434'
+METER = None      # METER(attempts, tokens_in, tokens_out, limited, ok), called once per complete(); the app sets it while it runs
+
+
+class _Spent(threading.local):
+    """What the call in progress on this thread spent. The defaults serve a thread where complete() has not run (test() calls cloud_complete directly)."""
+    attempts, tokens, limited = 0, (None, None), False
+
+
+_use = _Spent()
 ROOT = Path(__file__).resolve().parent
 DATA = Path(os.environ.get('NEONCLIPPING_DATA_DIR', str(ROOT / 'data')))
 PRESETS = {
@@ -145,12 +154,27 @@ def _scrub(text, key):
     return re.sub(r'(?i)(bearer\s+)[A-Za-z0-9._\-]+', r'\1***', text)[-300:]
 
 
+def _tokens(tin, tout):
+    """Add what one attempt cost to this call; an attempt whose counts are not both integers adds nothing, so unknown never becomes 0."""
+    if isinstance(tin, int) and isinstance(tout, int):
+        a, b = _use.tokens if _use.tokens != (None, None) else (0, 0)
+        _use.tokens = (a + tin, b + tout)
+
+
+def _tokens_from(d, key_in, key_out):
+    """Read the counts out of part of a reply of any shape without raising: the caller is about to return or raise its own result."""
+    d = d if isinstance(d, dict) else {}
+    _tokens(d.get(key_in), d.get(key_out))
+
+
 def _claude(cfg, prompt, budget, timeout):
     import anthropic
     client = anthropic.Anthropic(api_key=cfg['api_key'], base_url=re.sub(r'/v1$', '', cfg['base_url']), timeout=timeout)
     # Thinking off so the whole budget is the JSON answer; no temperature, Claude Haiku 5.5 rejects non-default sampling.
     r = client.messages.create(model=cfg['model'], max_tokens=int(budget), thinking={'type': 'disabled'},
                                messages=[{'role': 'user', 'content': prompt}])
+    u = getattr(r, 'usage', None)      # a refused reply was still paid for
+    _tokens(getattr(u, 'input_tokens', None), getattr(u, 'output_tokens', None))
     if r.stop_reason == 'refusal':
         raise RuntimeError('Claude declined this clip.')
     return ''.join(b.text for b in r.content if b.type == 'text')
@@ -168,7 +192,10 @@ def _chat(cfg, prompt, budget, temperature, json_mode, timeout=60):
     req = urllib.request.Request(cfg['base_url'] + '/chat/completions', json.dumps(body).encode(), headers)
     with urllib.request.urlopen(req, timeout=timeout) as r:
         data = json.loads(r.read(4_000_000).decode('utf-8', 'replace'))
-    return str(data['choices'][0]['message']['content'] or '')
+    try:
+        return str(data['choices'][0]['message']['content'] or '')
+    finally:
+        _tokens_from(data.get('usage') if isinstance(data, dict) else None, 'prompt_tokens', 'completion_tokens')
 
 
 def cloud_complete(prompt, budget=250, temperature=.25, json_mode=True):
@@ -177,6 +204,7 @@ def cloud_complete(prompt, budget=250, temperature=.25, json_mode=True):
         raise RuntimeError('Cloud AI is not set up.')
     last = None
     for attempt in range(3):
+        _use.attempts = attempt + 1
         try:
             return _chat(cfg, prompt, budget, temperature, json_mode)
         except urllib.error.HTTPError as e:
@@ -198,17 +226,38 @@ def cloud_complete(prompt, budget=250, temperature=.25, json_mode=True):
                 time.sleep(1)
                 continue
             break
+    _use.limited = (isinstance(last, urllib.error.HTTPError) and last.code == 429) or type(last).__name__ == 'RateLimitError'
     code = f'HTTP {last.code}' if isinstance(last, urllib.error.HTTPError) else type(last).__name__
     raise RuntimeError(f'Cloud AI request failed ({code}): ' + _scrub(last, cfg['api_key']))
 
 
 def complete(model, payload):
     """Text answer for an Ollama-style payload (as built by smart._payload), from the cloud provider or from Ollama."""
+    _use.attempts, _use.tokens, _use.limited = 0, (None, None), False
+    ok = False
+    try:
+        text = _complete(model, payload)
+        ok = True
+        return text
+    finally:
+        if METER is not None and _use.attempts:      # a call that sent no request is not an AI call
+            try:
+                METER(_use.attempts, *_use.tokens, _use.limited, ok)
+            except Exception:      # noqa: BLE001 - counting a call never breaks it
+                pass
+
+
+def _complete(model, payload):
     if str(model).startswith(PREFIX):
         opts = payload.get('options') or {}
         return cloud_complete(payload['prompt'], opts.get('num_predict', 250), opts.get('temperature', .25), payload.get('format') == 'json')
     req = urllib.request.Request(OLLAMA + '/api/generate', json.dumps(payload).encode(), {'Content-Type': 'application/json'})
-    return json.load(urllib.request.urlopen(req, timeout=90))['response']
+    _use.attempts = 1
+    data = json.load(urllib.request.urlopen(req, timeout=90))
+    try:
+        return data['response']
+    finally:
+        _tokens_from(data, 'prompt_eval_count', 'eval_count')
 
 
 def parse_json(text):

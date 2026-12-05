@@ -14,3 +14,4 @@ requests>=2.32,<3
 beautifulsoup4>=4.12,<5
 keyring>=25,<26
 anthropic>=2,<3
+segno>=1.6,<2

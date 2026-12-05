@@ -7,10 +7,13 @@ import tempfile
 import threading
 import time
 import unittest
+import wave
 from pathlib import Path
 from unittest.mock import Mock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+import numpy as np
 
 import captions
 import live_session
@@ -244,6 +247,81 @@ class TranscriberTests(unittest.TestCase):
         self.assertEqual(tr.thread.name, 'live-transcript-a1b2c3d4')
         self.assertTrue(tr.thread.daemon)
 
+    def test_levels_follow_the_audio(self):
+        rig = Rig()
+
+        def extract(rec, start, dur, out_wav):
+            rig.extract(rec, start, dur, out_wav)
+            t = np.arange(10 * 16000) / 16000
+            tone = (32767 * np.sin(2 * np.pi * 440 * t)).astype('<i2')
+            with wave.open(str(out_wav), 'wb') as f:
+                f.setnchannels(1)
+                f.setsampwidth(2)
+                f.setframerate(16000)
+                f.writeframes(np.zeros(10 * 16000, '<i2').tobytes() + tone.tobytes())
+        rig, sess, tr = self.build(rig, extract=extract)
+        tr._chunk(Path(self.tmp.name) / 'chunk.wav', 0.0, 30.0)
+        self.assertEqual(tr.covered_until, 30.0)
+        got = tr.levels(0, 20)
+        self.assertEqual(len(got), 20)
+        self.assertTrue(all(0 <= v <= 1 for v in got))
+        self.assertTrue(all(v < 0.1 for v in got[1:9]), got)
+        self.assertTrue(all(v > 0.9 for v in got[11:19]), got)
+        self.assertEqual(tr.levels(40, 43), [0.0, 0.0, 0.0])
+
+    def test_levels_stay_aligned_after_the_first_chunk(self):
+        rig = Rig()
+        signal = np.zeros(70 * 16000, '<i2')
+        signal[40 * 16000:50 * 16000] = 32767 * np.sin(2 * np.pi * 440 * np.arange(10 * 16000) / 16000)
+
+        def extract(rec, start, dur, out_wav):
+            rig.extract(rec, start, dur, out_wav)
+            with wave.open(str(out_wav), 'wb') as f:
+                f.setnchannels(1)
+                f.setsampwidth(2)
+                f.setframerate(16000)
+                f.writeframes(signal[round(start * 16000):round((start + dur) * 16000)].tobytes())
+        rig, sess, tr = self.build(rig, extract=extract)
+        wav = Path(self.tmp.name) / 'chunk.wav'
+        tr._chunk(wav, 0.0, 30.0)
+        tr._chunk(wav, 25.0, 60.0)
+        got = dict(enumerate(tr.levels(0, 58)))
+        self.assertTrue(all(got[s] > 0.9 for s in range(41, 49)), got)
+        self.assertTrue(all(got[s] < 0.1 for s in [*range(30, 39), *range(51, 55)]), got)
+
+    def test_unreadable_audio_keeps_the_chunk(self):
+        rig, sess, tr = self.build()
+        tr._chunk(Path(self.tmp.name) / 'chunk.wav', 0.0, 30.0)
+        self.assertEqual(tr.levels(0, 5), [0.0] * 5)
+        self.assertEqual(tr.covered_until, 30.0)
+        self.assertEqual(self.daily_words(), [f'w{n}' for n in range(55)])
+
+    def test_spans_skip_holes(self):
+        rig, sess, tr = self.build()
+        with tr.lock:
+            tr.covered_until = 30.0
+        tr._skip(45.0)
+        with tr.lock:
+            tr.covered_until = 90.0
+        self.assertEqual(tr.spans(0, 120), [(0, 30), (45, 90)])
+        self.assertEqual(tr.spans(50, 60), [(50, 60)])
+        self.assertEqual(tr.spans(31, 44), [])
+        self.assertEqual(tr.spans(100, 120), [])
+
+    def test_word_count_outlives_the_word_buffer(self):
+        rig, sess, tr = self.build()
+        wav, cover = Path(self.tmp.name) / 'chunk.wav', 0.0
+        while cover < 1000:
+            cover = min(1000.0, cover + 40.0)
+            tr._chunk(wav, max(0.0, tr.covered_until - live_transcript.OVERLAP), cover)
+        self.assertEqual(tr.floor, 1000 - live_transcript.KEEP_WORDS)
+        self.assertGreater(tr.buf[0]['s'], 99)
+        written = self.daily_words()
+        self.assertGreater(len(written), 1900)
+        self.assertEqual(tr.word_count(0, 1000), len(written))
+        self.assertEqual(tr.word_count(0, 10), 20)
+        self.assertEqual(tr.word_count(2000, 2010), 0)
+
 
 class AppRig(unittest.TestCase):
     """The app module with its data folder and clip database swapped for temporary ones."""
@@ -269,7 +347,7 @@ class AppRig(unittest.TestCase):
         self.store = live_store.open_store(self.data)
         self.addCleanup(self.store.close)
         for p in (patch.object(A, 'DATA', self.data), patch.object(A, 'STORE', self.store), patch.object(A, 'STORE_TRIED', False),
-                  patch('report.log_error'), patch.object(live_session.LiveSession, 'start', lambda self: None)):
+                  patch('report.log_error'), patch.object(live_session.LiveSession, 'start', lambda self: None), patch('live_moments.Moments.start')):
             p.start()
             self.addCleanup(p.stop)
         A.LIVE.clear()

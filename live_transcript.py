@@ -1,11 +1,15 @@
 """Rolling transcript of a live recording: audio chunks, the merge of their overlap and the daily transcript files."""
 import contextlib
 import json
+import math
 import subprocess
 import tempfile
 import threading
 import time
+import wave
 from pathlib import Path
+
+import numpy as np
 
 import captions
 import storage
@@ -20,6 +24,7 @@ MAX_LAG = 300.0         # behind the recording by more than this, the rolling tr
 DEFAULT_RTF = 0.5       # real-time factor assumed before one is measured
 MARGIN = 3.0            # seconds the recording needs past a chunk's end before it is read (the muxer is that far behind)
 KEEP_WORDS = 900.0      # seconds of words kept in memory for clips
+KEEP_COUNTS = 7200.0    # seconds of per-second word tallies kept, for the density the clip finder reads
 MIN_NET = 1.25          # chunks must be transcribed at least this much faster than real time, after the overlap each one re-reads
 
 
@@ -139,6 +144,31 @@ def _mid(w):
     return (w['s'] + w['e']) / 2
 
 
+def wav_levels(wav, begin, a, b):
+    """Loudness 0..1 of each recording second inside [a, b) of a WAV that starts at recording second begin.
+    {second: level}; the second b falls in holds only the part before it. Empty when the file cannot be read."""
+    out = {}
+    try:
+        with wave.open(str(wav), 'rb') as f:
+            rate = f.getframerate()
+            if f.getsampwidth() != 2 or f.getnchannels() != 1 or rate <= 0:
+                return out
+            pos, stop = int(max(0.0, a - begin) * rate), min(f.getnframes(), int((b - begin) * rate))
+            f.setpos(min(pos, f.getnframes()))
+            while pos < stop:
+                sec = math.floor(begin + pos / rate)
+                step = max(1, min(stop, math.ceil((sec + 1 - begin) * rate)) - pos)
+                x = np.frombuffer(f.readframes(step), '<i2').astype(np.float64)
+                if not len(x):
+                    break
+                db = 20 * math.log10(math.sqrt(float(np.mean(x * x))) / 32768 + 1e-9)
+                out[sec] = min(1.0, max(0.0, (db + 60) / 60))
+                pos += step
+    except (OSError, EOFError, wave.Error, ValueError):
+        pass
+    return out
+
+
 class Transcriber:
     """Transcribes a growing recording in small chunks on its own thread. Words are kept on the recording's clock as
     {'s','e','w'}; those before the next seam go to the daily file, the rest wait in memory for the next chunk to replace."""
@@ -157,6 +187,8 @@ class Transcriber:
         self.buf = []               # every word kept: the final ones of the last KEEP_WORDS seconds, then the tail
         self.floor = 0.0            # buf holds words only from here on
         self.holes = []             # stretches a failed chunk left without words
+        self.loud = {}              # recording second -> loudness 0..1, the last KEEP_WORDS seconds
+        self.counts = {}            # recording second -> final words that start in it, the last KEEP_COUNTS seconds
         self.speeds = []
         self.chunk = chunk_length(DEFAULT_RTF)
         self.hindi = False
@@ -201,6 +233,36 @@ class Transcriber:
                 return None
             return [{'start': max(0.0, w['s'] - a), 'end': min(b - a, w['e'] - a), 'text': w['w']} for w in self.buf if a <= _mid(w) <= b]
 
+    def levels(self, a, b):
+        """Loudness 0..1 of each whole second in [int(a), int(b)) of the recording; 0.0 where nothing was read."""
+        with self.lock:
+            return [self.loud.get(s, 0.0) for s in range(int(a), int(b))]
+
+    def spans(self, a, b):
+        """The parts of [a, b] that hold words and cross no hole, in order."""
+        with self.lock:
+            lo, hi = max(a, self.floor), min(b, self.covered_until)
+            out = []
+            for hole_start, hole_end in sorted(self.holes) + [(hi, hi)]:
+                if hole_start > lo:
+                    out.append((lo, min(hole_start, hi)))
+                lo = max(lo, hole_end)
+            return [(x, y) for x, y in out if x < y]
+
+    def word_count(self, a, b):
+        """Final words counted per whole recording second over the half-open range [int(a), int(b)): a word counts when
+        int(its start) is in it, so the second int(b) is excluded and a fractional a or b is truncated. Kept 7200 s,
+        beyond what buf keeps."""
+        with self.lock:
+            return sum(self.counts.get(s, 0) for s in range(int(a), int(b)))
+
+    def _tally(self, final):
+        """Count final words per second; the caller holds the lock."""
+        for w in final:
+            self.counts[int(w['s'])] = self.counts.get(int(w['s']), 0) + 1
+        old = self.covered_until - KEEP_COUNTS
+        self.counts = {s: n for s, n in self.counts.items() if s >= old}
+
     def _mirror(self):
         self.sess.state['transcript'] = self.status()
 
@@ -222,6 +284,7 @@ class Transcriber:
                 with self.lock:
                     tail = [w for w in self.buf if _mid(w) >= self.cut]
                     self.cut = self.covered_until
+                    self._tally(tail)
                 self._write(tail)
             except Exception:      # noqa: BLE001
                 pass
@@ -267,7 +330,7 @@ class Transcriber:
             self._mirror()
 
     def _chunk(self, wav, begin, until):
-        got = None
+        got, loud = None, {}
         for _ in range(2):
             try:
                 self.extract(self.sess.rec, begin, until - begin, wav)
@@ -275,6 +338,7 @@ class Transcriber:
                     t = self.clock()
                     result = self.whisper(wav, self.language, self.spec or self.model, self.data)
                     took = self.clock() - t
+                loud = wav_levels(wav, begin, max(begin, math.floor(self.cut)), until - OVERLAP / 2)      # before the unlink below; the whole second the seam splits is read again
                 got = result
                 break
             except Exception:      # noqa: BLE001 - the message can carry file paths; only the count is kept
@@ -292,6 +356,9 @@ class Transcriber:
             self.floor = max(self.floor, until - KEEP_WORDS)
             self.buf = [w for w in merged if w['e'] > self.floor]
             self.cut, self.covered_until = seam, until
+            self.loud.update(loud)
+            self.loud = {s: v for s, v in self.loud.items() if s >= self.floor}
+            self._tally(final)
             self.speeds = (self.speeds + [took / (until - begin)])[-5:]
             self.hindi = got.get('language') == 'hi'
         self._write(final)
@@ -304,4 +371,5 @@ class Transcriber:
             self.skipped_s += until - self.covered_until
             self.cut = self.covered_until
             self.covered_until = until
+            self._tally(tail)
         self._write(tail)

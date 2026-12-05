@@ -9,6 +9,7 @@ import hashlib
 import json
 import os
 import re
+import report
 import shutil
 import socket
 import statistics
@@ -32,11 +33,18 @@ try:MIN_FREE_GB = float(os.environ.get('NEONCLIPPING_MIN_FREE_GB', '8'))   # an 
 except ValueError:MIN_FREE_GB = 8.0
 RECONNECTS = 5     # attempts to resume the recording after the connection drops, before the session counts as lost
 RETRY_PAUSE = 5    # seconds x attempt number between two reconnect attempts
+ROLLOVER_LEAD = 10.0    # an unattended session asks for its successor this many seconds before its length limit ...
+ROLLOVER_GRACE = 90.0   # ... and keeps recording at most this long past the limit while the successor has not recorded yet
 CHAT_BACKOFF = 3       # seconds before the YouTube chat reader retries; doubles on every failure ...
 CHAT_BACKOFF_MAX = 120  # ... up to this
 CHATLOG_DIR = 'chatlogs'   # under the data folder, and never named live_*: the recordings clean-up deletes those
 CHATLOG_DAYS = 7
 CHAT_KINDS = {'textMessage': 'text', 'superChat': 'superchat', 'superSticker': 'sticker', 'newSponsor': 'member'}
+PAID_KINDS = frozenset(CHAT_KINDS.values()) - {'text'}
+# Spanish chat reactions, counted on top of chat_replay.KINDS (which stays as the VOD flow uses it)
+# a bare 'js' counts only as the whole message, so "node js" does not
+LIVE_REACTIONS = {'funny': re.compile(r'\b(?:ja){2,}a*\b|^\W*js+j*\W*$|\b(?:ja)*j+s[js]+\b|💀|:skull:', re.I),
+                  'hype': re.compile(r'\b(?:diablos?|wa+o+|wo+w+|qu[eé] lo qu[eé]|tremendo|se arm[oó]|pelea)\b', re.I)}
 
 
 def recorder_cmd(url):
@@ -166,8 +174,16 @@ class LiveSession:
         self.auto = False            # unattended: capped length, disk guard
         self.on_end = None           # called once with the session when it stops for any reason
         self.max_seconds = None
+        self.created = time.time()
+        self.on_rollover = None      # called once with the session shortly before its length limit; the app starts the successor
+        self.next_session = None     # the successor, set by the app while it starts
+        self._rolled = False
         self.clip_every = 0
+        self.moments = None          # the clip finder, when the app attached one
+        self._moments_logged = set()
+        self.chat_at = 0.0           # wall time of the last chat message
         self.counts = collections.Counter()
+        self.paid = collections.Counter()
         self.authors = collections.defaultdict(set)
         self.reactions = collections.defaultdict(collections.Counter)
         self.stop_ev = threading.Event()
@@ -179,6 +195,8 @@ class LiveSession:
                       'clips': [], 'chat_now': 0, 'chat_unique': 0, 'hist_n': 0, 'msgs30': 0, 'hype': 0, 'hype_label': 'quiet', 'title': '', 'baseline': 0.0, 'spikes': 0, 'elapsed': 0, 'chat': 'connecting', 'pending': 0, 'error': None,
                       'reconnecting': False, 'reconnects': 0, 'timer_skipped': 0, 'chat_errors': 0, 'chat_error': None, 'chatlog_error': None,
                       'chat_bucket': None, 'chat_last': 0, 'chat_ready': 0, 'chat_armed': False, 'started': None}
+
+        self.state.update(next=None, previous=None)      # ids of the sessions this one hands over to and takes over from
 
     # ---- helpers
     def _set(self, **kw):
@@ -193,12 +211,16 @@ class LiveSession:
         who = hashlib.sha256(self.chat_salt + author.encode('utf-8', 'surrogatepass')).hexdigest()[:16] if author else ''
         with self.lock:
             self.chatlog.append({'t': round(self.now(), 2), 'a': who, 'k': kind, 'x': text[:500], 'm': amount})
+            self.chat_at = time.time()
             self.counts[bucket] += 1
+            if kind in PAID_KINDS:
+                self.paid[bucket] += 1
             authors = self.authors[bucket]
             if author and len(authors) < 4096:
                 authors.add(author)
             for reaction in ('funny', 'hype', 'scare', 'fail'):
-                if KINDS[reaction].search(text):
+                live = LIVE_REACTIONS.get(reaction)
+                if KINDS[reaction].search(text) or (live and live.search(text)):
                     self.reactions[bucket][reaction] += 1
 
     def _flush_chatlog(self):
@@ -279,31 +301,55 @@ class LiveSession:
             delay = min(CHAT_BACKOFF_MAX, delay * 2)
 
     # ---- clips
-    def _schedule_cut(self, start, dur, why, chat_feature, delay=0):
+    def _schedule_cut(self, start, dur, why, chat_feature, delay=0, meta=None, done=None):
         with self.lock:
             self.state['pending'] += 1
-        timer = threading.Timer(delay, self._cut, args=(start, dur, why, chat_feature))
+        timer = threading.Timer(delay, self._cut, args=(start, dur, why, chat_feature, meta, done))
         timer.daemon = True
         timer.start()
 
-    def _cut(self, start, dur, why, chat_feature):
+    def _cut(self, start, dur, why, chat_feature, meta=None, done=None):
+        clip = None
         try:
-            clip = self.render(self, max(0.0, start), dur, why, chat_feature)
+            clip = self.render(self, max(0.0, start), dur, why, chat_feature, meta)
             if clip:
                 with self.lock:
                     self.state['clips'].append(clip)
         except Exception as e:                     # one failed clip must not stop the session
+            clip = None
             with self.lock:
                 self.state['clips'].append({'error': str(e)[-200:], 'title': 'Clip failed', 'why': why})
         finally:
+            if done:                               # the clip is in the list and the lock is free: the finder may take the lock to flag an earlier clip
+                try:
+                    done(clip)
+                except Exception as e:             # a failing callback never changes how the cut ended
+                    self._moments_error(e)
             with self.lock:
                 self.state['pending'] = max(0, self.state['pending'] - 1)
+
+    def _moments_error(self, e):
+        """Logs an error from the clip finder's side once per type; a failure that repeats every bucket must not fill the log."""
+        name = type(e).__name__
+        if name not in self._moments_logged:
+            self._moments_logged.add(name)
+            report.log_error('live moments', name)
+
+    def launch(self, start, dur, why, feature, meta=None, done=None):
+        self._schedule_cut(start, dur, why, feature, 0, meta, done)
+
+    def offer(self, origin, start, dur, why, feature=None):
+        """A clip candidate: the clip finder decides when and whether it renders; without one it renders at once."""
+        if self.moments is not None:
+            self.moments.offer(origin, start, dur, why, feature)
+        else:
+            self._schedule_cut(start, dur, why, feature)
 
     def clip_now(self, seconds=30):
         if not self.t0:
             raise RuntimeError('Recording has not started yet.')
         duration = min(seconds, self.now())
-        self._schedule_cut(self.now() - duration, duration, 'You pressed Clip now', None)
+        self.offer('manual', self.now() - duration, duration, 'You pressed Clip now')
 
     def _fetch_title(self):
         """Stream title (Twitch via Streamlink metadata, YouTube via yt-dlp) for the optional 'hook from the stream title'."""
@@ -343,11 +389,16 @@ class LiveSession:
         """Why an unattended session must stop now: 'length', 'disk' or None."""
         if not self.auto:
             return None
-        if self.max_seconds and self.now() > self.max_seconds:
+        if self.max_seconds and self.now() > self.max_seconds and not self._successor_starting():
             return 'length'
         if shutil.disk_usage(self.dir).free < MIN_FREE_GB * 1024 ** 3:
             return 'disk'
         return None
+
+    def _successor_starting(self):
+        """True while the session that takes over has not recorded its first bytes yet, for at most ROLLOVER_GRACE past the limit."""
+        nxt = self.next_session
+        return nxt is not None and nxt.state['status'] == 'starting' and self.now() <= self.max_seconds + ROLLOVER_GRACE
 
     def _note_limit(self):
         if self.stop_ev.is_set():                      # a manual stop that raced the limit keeps its own status
@@ -390,9 +441,53 @@ class LiveSession:
         return False
 
     def stop(self):
+        nxt = self.next_session
+        if nxt is not None and nxt.state['status'] == 'starting':      # a hand-over in progress: Stop means stop, not only this session
+            nxt.stop()
         self.stop_ev.set()
         self._terminate()
         self._set(status='stopped', stage='Stopped. Clips already made stay in My clips.')
+
+    def _bucket(self, done_bucket, last_clip):
+        """The step for one finished chat bucket: refresh the baseline, tell the clip finder, and without one apply the spike rule. -> last_clip."""
+        first = int(self.t0 // BUCKET)            # buckets before the session started are not 'usual chat', they are just empty
+        with self.lock:
+            hist = [self.counts.get(b, 0) for b in range(max(first, done_bucket - HISTORY), done_bucket)]
+            c = self.counts.get(done_bucket, 0)
+            people = len(self.authors.get(done_bucket, ()))
+            paid = self.paid.get(done_bucket, 0)
+            reactions = self.reactions.get(done_bucket, {})
+            reaction = max(reactions, key=reactions.get) if reactions else ''
+            for bucket in list(self.counts):
+                if bucket < done_bucket - HISTORY:
+                    del self.counts[bucket]
+                    self.authors.pop(bucket, None)
+                    self.reactions.pop(bucket, None)
+                    self.paid.pop(bucket, None)
+        self._set(hist_n=len(hist))
+        self._set(baseline=round(statistics.mean(hist), 1) if hist else 0.0)
+        ready = chat_ready(hist)                       # last COMPLETED bucket and the gate below, for the page
+        self._set(chat_bucket=done_bucket, chat_last=c, chat_ready=ready, chat_armed=ready >= ARMED_AT)
+        if self.moments is not None:
+            try:
+                self.moments.note_bucket(done_bucket * BUCKET - self.t0, c, people, paid)   # the bucket start, in session seconds
+            except Exception as e:                 # the finder never ends the session
+                self._moments_error(e)
+        if ready < ARMED_AT:
+            return last_clip                               # not enough chat history yet
+        mu = statistics.mean(hist)
+        at = done_bucket * BUCKET + BUCKET / 2 - self.t0
+        if self.moments is None and broad_spike(c, hist, people) and at - last_clip > COOLDOWN:
+            last_clip = at
+            feature = min(1.0, c / (max(mu, 1.0) * 6.0))
+            self._set(spikes=self.state['spikes'] + 1)
+            why = f'Chat spike: {c} msgs/10s vs {mu:.0f} normal'
+            if people:
+                why += f' · {people} chatters'
+            if reaction:
+                why += f' · {reaction}'
+            self._schedule_cut(at - self.before, self.before + self.after, why, feature, self.after + 4)
+        return last_clip
 
     # ---- main loop
     def start(self):
@@ -433,6 +528,9 @@ class LiveSession:
                         break
                     continue
                 done_bucket = int(time.time() // BUCKET) - 1
+                if self.auto and self.max_seconds and self.on_rollover and not self._rolled and self.now() >= self.max_seconds - ROLLOVER_LEAD:
+                    self._rolled = True
+                    threading.Thread(target=self.on_rollover, args=(self,), daemon=True).start()
                 self.limit = self._limit_reason()
                 if self.limit:
                     self._terminate()
@@ -451,40 +549,11 @@ class LiveSession:
                 if fire:
                     last_clip = elapsed
                     duration = self.before + self.after
-                    self._schedule_cut(elapsed - duration - 4, duration, f'Automatic clip every {self.clip_every} min', None)
+                    self.offer('timer', elapsed - duration - 4, duration, f'Automatic clip every {self.clip_every} min')
                 if done_bucket == seen:
                     continue
                 seen = done_bucket
-                first = int(self.t0 // BUCKET)            # buckets before the session started are not 'usual chat', they are just empty
-                with self.lock:
-                    hist = [self.counts.get(b, 0) for b in range(max(first, done_bucket - HISTORY), done_bucket)]
-                    c = self.counts.get(done_bucket, 0)
-                    people = len(self.authors.get(done_bucket, ()))
-                    reactions = self.reactions.get(done_bucket, {})
-                    reaction = max(reactions, key=reactions.get) if reactions else ''
-                    for bucket in list(self.counts):
-                        if bucket < done_bucket - HISTORY:
-                            del self.counts[bucket]
-                            self.authors.pop(bucket, None)
-                            self.reactions.pop(bucket, None)
-                self._set(hist_n=len(hist))
-                self._set(baseline=round(statistics.mean(hist), 1) if hist else 0.0)
-                ready = chat_ready(hist)                       # last COMPLETED bucket and the gate below, for the page
-                self._set(chat_bucket=done_bucket, chat_last=c, chat_ready=ready, chat_armed=ready >= ARMED_AT)
-                if ready < ARMED_AT:
-                    continue                                   # not enough chat history yet
-                mu = statistics.mean(hist)
-                at = done_bucket * BUCKET + BUCKET / 2 - self.t0
-                if broad_spike(c, hist, people) and at - last_clip > COOLDOWN:
-                    last_clip = at
-                    feature = min(1.0, c / (max(mu, 1.0) * 6.0))
-                    self._set(spikes=self.state['spikes'] + 1)
-                    why = f'Chat spike: {c} msgs/10s vs {mu:.0f} normal'
-                    if people:
-                        why += f' · {people} chatters'
-                    if reaction:
-                        why += f' · {reaction}'
-                    self._schedule_cut(at - self.before, self.before + self.after, why, feature, self.after + 4)
+                last_clip = self._bucket(done_bucket, last_clip)
             self._note_limit()
             if lost:
                 self._set(status='error', reconnecting=False, stage='Connection lost',
@@ -498,6 +567,11 @@ class LiveSession:
             self.stop_ev.set()
             self._terminate()
             self._flush_chatlog()
+            if self.moments is not None:
+                try:
+                    self.moments.drain()
+                except Exception as e:   # the held clips are lost, but on_end below still runs
+                    self._moments_error(e)
             if self.on_end:
                 try:
                     self.on_end(self)

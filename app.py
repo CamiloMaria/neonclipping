@@ -36,7 +36,9 @@ def quiet_resets(loop,context):
  loop.default_exception_handler(context)
 @asynccontextmanager
 async def lifespan(application):
+ global HEALTH
  asyncio.get_running_loop().set_exception_handler(quiet_resets)
+ import llm;llm.METER=live_meter
  lock_=None
  try:       # settle clips a crash left half-made; a broken live database must never stop the app
   import live_store
@@ -52,9 +54,17 @@ async def lifespan(application):
    except Exception as e:report.log_error('live store','start-up: '+str(e))
    try:live_store.start_janitor(s_,DATA,transcripts_prune=lambda now:live_transcript.prune_daily(DATA,now,log=log_transcript))
    except Exception as e:report.log_error('live store','start-up: '+str(e))
+  if lock_:
+   try:HEALTH=live_health.Health(DATA,lambda:list(LIVE.values()),live_call,WATCHER,alerts(),ai_limited).start()      # one period passes before its first look
+   except Exception as e:report.log_error('live health','could not start: '+type(e).__name__)
  except Exception as e:report.log_error('live store','start-up: '+str(e))
  try:yield
  finally:
+  llm.METER=None
+  try:
+   if HEALTH:HEALTH.stop()
+  except Exception as e:report.log_error('live health','could not stop: '+type(e).__name__)
+  HEALTH=None
   application.processing_queue.close()
   if lock_:live_store.release_lock(lock_)
 
@@ -737,6 +747,7 @@ def start_make(b, previous=None):
  threading.Thread(target=work,daemon=True).start();return {'job':job}
 LIVE={}
 LIVE_LOCK=threading.Lock()
+MOMENTS_BOARD=None      # one board for every session, made on the first live start (never at import)
 STORE=None;STORE_TRIED=False;STORE_LOCK=threading.Lock()
 def live_store_handle():
  """The live clip database, opened on first use (never at import). None, with the error logged once, when it cannot be opened."""
@@ -770,34 +781,76 @@ def live_remove(clip_id,path,reason):
  except OSError as e:report.log_error('live store','could not delete '+path.name+': '+str(e))
 def live_busy():
  """A session that records, or a stopped one still cutting clips (live_render has no VOD row until export starts)."""
- return any(s_.state['status'] in ('starting','recording') or s_.state.get('pending',0)>0 for s_ in list(LIVE.values()))
+ return any(s_.state['status'] in ('starting','recording') or s_.state.get('pending',0)>0 or s_.state.get('held',0)>0 for s_ in list(LIVE.values()))
 def busy():
  return any(row.get('status') in ('running','queued','starting','recording') for row in list(state.values())) or live_busy()
 def prune_live(keep=3):
  """Drop finished sessions beyond the newest `keep`; in place, because creators.attach holds this same dict."""
- done=[k for k,s_ in LIVE.items() if s_.state['status'] in ('stopped','ended','error') and not s_.state.get('pending',0)]
+ done=[k for k,s_ in LIVE.items() if s_.state['status'] in ('stopped','ended','error') and not s_.state.get('pending',0) and not s_.state.get('held',0)]
  for k in done[:max(0,len(done)-keep)]:LIVE.pop(k,None)
 
-def live_title(text,language):
- title,hook,llm='Live clip','',None
- try:
-  import smart
-  m=smart._model()
-  if m and len(text.split())>=4:
-   sc,t,h=smart._ask(m,text,language=language);title,hook,llm=t or title,h,sc/10
- except Exception:pass
- return title,hook,llm
+def cut_words(text,n):
+ """text cut to at most n characters, on a whole word when it has a space to cut at."""
+ text=' '.join(str(text).split())
+ if len(text)<=n:return text
+ head=text[:n]
+ return head if text[n]==' ' else (head.rsplit(' ',1)[0] if ' ' in head else head)
+def key_line(words,why='',language=None):
+ """The clip's one-line reason: the given why, else its longest sentence cut to 90 characters."""
+ if str(why).strip():return str(why).strip()
+ if not words:return ''
+ import thought
+ ends=set(thought.sentence_ends(words,language));best,cur=[],[]
+ for w in words:
+  cur.append(str(w['text']).strip())
+  if w['end'] in ends:
+   if len(cur)>len(best):best=cur
+   cur=[]
+ if len(cur)>len(best):best=cur
+ return cut_words(' '.join(best),90)
 
-def live_render(sess,start,dur,why,chat_feature):
+AI_LIMIT={'at':None}      # when the provider last answered 429; a call that went through clears it
+def live_meter(attempts,tin,tout,limited,ok):
+ """One AI call, counted on today's row; never raises (live_call logs a store failure)."""
+ if limited:AI_LIMIT['at']=time.time()
+ elif ok:AI_LIMIT['at']=None
+ live_call('add_usage',time.strftime('%Y-%m-%d'),attempts,tin,tout,limited)
+def ai_limited(now):
+ return AI_LIMIT['at'] is not None and now-AI_LIMIT['at']<900
+def ai_allowed():
+ """False once today's AI calls reach the optional daily cap; no cap, an unreadable cap or a store that is down all allow it."""
+ try:cap=int(live_call('get_setting','ai_daily_cap') or 0)
+ except (ValueError,TypeError):return True
+ used=live_call('usage',time.strftime('%Y-%m-%d')) if cap>0 else None
+ return not used or used['calls']<cap
+
+def live_judge(text,language,key,allowed=True):
+ """One Spanish judge call for a live clip; when it cannot run the clip gets a provisional title cut from its key line."""
+ import smart,live_store
+ error=None;out={}
+ if not allowed:error='cap'
+ else:
+  try:
+   m=smart._model()
+   if not m:error='no model'
+   elif len(text.split())<4:error='short'
+   else:out=smart._judge(m,text,language=language,categories=live_store.CATEGORIES)
+  except Exception as e:error=type(e).__name__;report.log_error('live judge',error)
+ title=' '.join(smart._LINKS.sub('',str(out.get('title') or '')).split())
+ if not out or not title:title=cut_words(smart._LINKS.sub('',key),60) or 'Clip en vivo'
+ return {'title':title,'hook':out.get('hook',''),'description':out.get('description',''),'hashtags':out.get('hashtags',[]),'highlight_words':out.get('highlight_words',[]),
+         'category':out.get('category'),'llm':out['score']/10 if out else None,'provisional':not out,'error':error}
+
+def live_render(sess,start,dur,why,chat_feature,meta=None):
  """Record the clip, cut and export it, then delete the intermediate cut. The row exists before the cut does, so a crash leaves it to be settled on the next start."""
  clip_id=uuid.uuid4().hex;name=uuid.uuid4().hex
  try:rec=Path(sess.rec).resolve().relative_to(DATA.resolve()).as_posix()
  except ValueError:rec=None;report.log_error('live store','the recording is outside the data folder; the clip is recorded without its place in it')
- live_call('reserve_clip',clip_id,sess.id,sess.opts.get('creator'),rec,start,start+dur,name)
+ live_call('reserve_clip',clip_id,sess.id,sess.opts.get('creator'),rec,start,start+dur,name,None,(meta or {}).get('origin'))
  try:
-  made=live_clip(sess,start,dur,why,chat_feature,clip_id,name)
+  made=live_clip(sess,start,dur,why,chat_feature,clip_id,name,meta)
   live_call('finish_clip',clip_id,True)
-  return made
+  return {**made,'clip_id':clip_id}
  except Exception:
   live_call('finish_clip',clip_id,False)
   for f in storage.clip_files(DATA,clip_id):live_remove(clip_id,f,'failed')
@@ -805,7 +858,7 @@ def live_render(sess,start,dur,why,chat_feature):
  finally:
   for f in [DATA/(name+'.mp4'),*DATA.glob(name+'-*.words.json')]:live_remove(clip_id,f,'cut')
 
-def live_clip(sess,start,dur,why,chat_feature,clip_id,name):
+def live_clip(sess,start,dur,why,chat_feature,clip_id,name,meta=None):
  """Cut the backdated window out of the growing recording, caption it, write a hook, export with the user's layout."""
  import learn,excite
  from translit import to_hinglish
@@ -829,7 +882,10 @@ def live_clip(sess,start,dur,why,chat_feature,clip_id,name):
     words=[dict(w,text=to_hinglish(w['text'])) for w in words]
  else:words=[]
  text=' '.join(w['text'] for w in words);lap('captions')
- title,hook,llm=live_title(text,lang)
+ meta=meta or {};key=key_line(words,meta.get('why',''),lang)
+ judged=live_judge(text,lang,key,allowed=ai_allowed());title,hook,llm=judged['title'],judged['hook'],judged['llm']
+ category=meta.get('category') or judged['category']
+ live_call('set_clip_text',clip_id,category,key,judged['provisional'],judged['error'] or None)
  loud=None
  try:
   import numpy as np
@@ -844,7 +900,7 @@ def live_clip(sess,start,dur,why,chat_feature,clip_id,name):
  feats={'chat':chat_feature,'words':excite.window_score(words,real),'llm':llm,'loud':loud}
  W=learn.load_weights(DATA);viral=min(99,round(100*learn.score(feats,W)))
  body={'id':name,'start':0,'end':real,'layout':o.get('layout','blur'),'captions':want_caps,'caption_style':o.get('caption_style',captions.DEFAULT_STYLE),'language':lang,'hook':hook,
-       'aspect':o.get('aspect','vertical'),'resolution':o.get('resolution',1080),'fps':o.get('fps',0),'title':title,'post_caption':title,'cam':o['cam'],'game':o['game'],'top':o.get('top',.32),'words':words,'features':feats,'weights_used':W,'creator':o.get('creator')}
+       'aspect':o.get('aspect','vertical'),'resolution':o.get('resolution',1080),'fps':o.get('fps',0),'title':title,'post_caption':post_text({'title':title,'description':judged['description'],'hashtags':judged['hashtags']}),'description':judged['description'],'hashtags':judged['hashtags'],'punch_words':judged['highlight_words'],'cam':o['cam'],'game':o['game'],'top':o.get('top',.32),'words':words,'features':feats,'weights_used':W,'creator':o.get('creator')}
  for k in styling.KEYS+brands.KEYS+hooks.KEYS:
   if o.get(k) not in (None,''):body[k]=o[k]
  lap('score')
@@ -854,22 +910,33 @@ def live_clip(sess,start,dur,why,chat_feature,clip_id,name):
  r=state[ej]
  if r.get('error'):raise RuntimeError(r['error'])
  lap('render')
- return {'secs':T,'file':ej,'title':title,'hook':hook,'why':why,'viral':viral,'axes':axes(feats),'at':int(sess.now()),'reason':why,'start':round(start),'end':round(start+real)}
+ return {'secs':T,'file':ej,'title':title,'hook':hook,'why':why,'viral':viral,'axes':axes(feats),'at':int(sess.now()),'reason':why,'start':round(start),'end':round(start+real),'category':category,'key_line':key,'provisional':judged['provisional'],'origin':meta.get('origin')}
 
 def live_window(opts):
  import live_session
  return live_session.live_window(opts)
 
-def start_live(target,opts,creator=None,before=24,after=14):
- """Start one live-clipping session (used by the Live panel and by the creator watcher). Only one runs at a time."""
- import live_session
+def start_live(target,opts,creator=None,before=24,after=14,rollover_of=None):
+ """Start one live-clipping session (used by the Live panel and by the creator watcher). Only one runs at a time,
+ except that rollover_of names the running session this one takes over from."""
+ import live_session,live_moments,llm,smart
+ global MOMENTS_BOARD
  with LIVE_LOCK:
-  if any(s_.state['status'] in ('starting','recording') for s_ in LIVE.values()):raise RuntimeError('A live session is already running. Stop it first.')
+  if any(s_.state['status'] in ('starting','recording') and s_.id!=rollover_of for s_ in LIVE.values()):raise RuntimeError('A live session is already running. Stop it first.')
   clip_every=live_session.clip_interval(opts.get('clip_every',0))
   language=live_session.live_language(opts.get('live_language') if creator is not None else opts.get('language'))
   sess=live_session.LiveSession(target,DATA,live_render,before,after)
   sess.creator=creator;sess.auto=bool(creator);sess.max_seconds=LIVE_AUTO_HOURS*3600 if creator else None
   sess.clip_every=clip_every;sess.transcriber=None
+  def roll(old):      # the creator row as it is now decides, like the watcher; a failed hand-over leaves the old session to end at its limit
+   try:
+    import creators
+    row=next((r_ for r_ in creators.read_store(DATA) if r_.get('id')==creator),None)
+    if not row or not row.get('auto'):return
+    o=row.get('opts') or {}
+    start_live((old.kind,old.ref,old.url),o,creator,*live_window(o),rollover_of=old.id)
+   except Exception as e:report.log_error('live rollover',type(e).__name__)
+  if creator:sess.on_rollover=roll
   sess.opts={'layout':opts.get('layout','blur'),'caption_style':opts.get('caption_style',captions.DEFAULT_STYLE),'language':language,
              'cam':opts.get('cam') or {'x':0,'y':0,'w':.25,'h':.3},'game':opts.get('game') or {'x':.25,'y':0,'w':.75,'h':1},
              'aspect':opts.get('aspect','vertical'),'resolution':opts.get('resolution',1080),'fps':opts.get('fps',0),'top':opts.get('top') if isinstance(opts.get('top'),(int,float)) else .32,'creator':creator,
@@ -877,11 +944,26 @@ def start_live(target,opts,creator=None,before=24,after=14):
   for k in styling.KEYS+brands.KEYS+hooks.KEYS:
    if opts.get(k) not in (None,''):sess.opts[k]=opts[k]
   live_call('session_started',sess.id,sess.dir.name,bool(creator));sess.on_end=lambda s_:live_call('session_ended',s_.id)
+  def stored(key,kind,default):
+   try:v=json.loads(live_call('get_setting',key) or 'null')
+   except (ValueError,TypeError):v=None
+   return v if isinstance(v,kind) else default
+  detectors=stored('live_detectors',dict,{})
+  if MOMENTS_BOARD is None:MOMENTS_BOARD=live_moments.Board()
+  sess.moments=live_moments.Moments(sess,{'wholepass':live_call('get_setting','live_wholepass')!='off','language':language,'clip_every':clip_every if clip_every>0 else 0,
+   'detectors':{k:detectors.get(k,d) is True for k,d in live_moments.DEFAULT_DETECTORS.items()},
+   'keywords':[str(k) for k in stored('live_keywords',list,live_moments.DEFAULT_KEYWORDS)],'supersede':lambda cid:live_call('mark_superseded',cid)},
+   MOMENTS_BOARD,model=lambda:llm.model_name() or smart._model(False))
+  old=LIVE.get(rollover_of) if rollover_of else None
+  if old is not None:old._set(next=sess.id);old.next_session=sess;sess._set(previous=old.id);sess.moments.inherit(getattr(old,'moments',None))
   prune_live();sess.state['transcript']=None;LIVE[sess.id]=sess;sess.start()      # the key is there before a poll can see the session
   if live_store_handle() and live_call('get_setting','live_transcript')!='off':
    import live_transcript
    sess.transcriber=live_transcript.Transcriber(sess,DATA,language,live_call('get_setting','live_model') or None).start()
-  return sess.id
+  sess.moments.start()      # outside the check above: Clip now and the timer go through the finder even without a transcript
+ follow=getattr(WATCHER,'follow',None)      # after the lock: the watcher holds its own lock while it starts a session
+ if creator and follow:follow(creator,sess.id)
+ return sess.id
 
 @app.post('/live/start')
 def live_start(b:dict):
@@ -894,10 +976,10 @@ def live_start(b:dict):
 
 @app.get('/live-active')
 def live_active():
- """The running live session, if any, so the page can re-attach to it after a reload."""
- for s_ in LIVE.values():
-  if s_.state['status'] in ('starting','recording'):return {'live':s_.id}
- return {'live':None}
+ """The running live session, if any (the newest while one hands over to the next, a recording one before one still starting), so the page can re-attach to it after a reload."""
+ running=[s_ for s_ in list(LIVE.values()) if s_.state['status'] in ('starting','recording')]
+ running=[s_ for s_ in running if s_.state['status']=='recording'] or running
+ return {'live':sorted(running,key=lambda s_:getattr(s_,'created',0))[-1].id if running else None}      # a stable sort: sessions stamped alike keep their creation order in LIVE
 
 SPEED={'running':False,'last':None,'error':None}
 SPEED_MODELS=('tiny','base','small','medium','large-v3','large-v3-turbo','default')
@@ -941,6 +1023,33 @@ def live_speed_start(b:dict=None):
 @app.get('/live/speed-test')
 def live_speed_state():
  return dict(SPEED)
+
+import live_health
+ALERTS=None      # the phone-alert sender, made on first use (never at import)
+HEALTH=None      # the app-wide health loop, started with the lifespan and stopped with it
+ALERTS_LOCK=threading.Lock()
+def alerts():
+ global ALERTS
+ with ALERTS_LOCK:
+  if ALERTS is None:ALERTS=live_health.Alerts(DATA)
+  return ALERTS
+@app.get('/live/alerts')
+def live_alerts():return alerts().setup()
+@app.post('/live/alerts/code')
+def live_alerts_code(b:dict):
+ """The topic is a secret; this desktop-only POST is the one place it is shown, so no GET can cache or prefetch it."""
+ topic=alerts().topic(create=True);link='ntfy://ntfy.sh/'+topic
+ return {'topic':topic,'link':link,'qr':live_health.qr_svg(link)}
+@app.post('/live/alerts/test')
+def live_alerts_test(b:dict):
+ alerts().test();return alerts().setup()
+@app.post('/live/alerts/received')
+def live_alerts_received(b:dict):
+ alerts().received();return alerts().setup()
+@app.get('/live/health')
+def live_health_status():return HEALTH.status() if HEALTH else live_health.idle_status()
+@app.get('/alerts')
+def alerts_page():return HTMLResponse((ROOT/'alerts.html').read_text(encoding='utf-8'))
 
 @app.get('/live/{lid}')
 def live_state(lid:str):
@@ -1178,7 +1287,7 @@ import vision
 vision.attach(app,DATA,state,probe)
 
 import creators
-creators.attach(app,DATA,LIVE,lambda target,opts,cid:start_live(target,opts,cid,*live_window(opts)))
+WATCHER=creators.attach(app,DATA,LIVE,lambda target,opts,cid:start_live(target,opts,cid,*live_window(opts)))
 
 import timeline
 timeline.attach(app,DATA,state,probe)

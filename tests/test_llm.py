@@ -1,7 +1,8 @@
 """Optional cloud AI: OpenAI-compatible provider layer, tested against a local mock server (real HTTP)."""
-import json, os, sys, tempfile, threading, unittest
+import io, json, os, sys, tempfile, threading, unittest
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
+from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import llm
 
@@ -155,6 +156,100 @@ class LlmTests(unittest.TestCase):
         with self.assertRaises(RuntimeError) as e:
             llm.cloud_complete('clip text')
         self.assertNotIn('sk-ant-SECRET', str(e.exception))
+
+    def metered(self):
+        calls = []
+        llm.METER = lambda *a: calls.append(a)
+        self.addCleanup(setattr, llm, 'METER', None)
+        return calls
+
+    def ask(self, model='cloud:test-model'):
+        return llm.complete(model, {'prompt': 'hi', 'format': 'json', 'options': {'num_predict': 50}})
+
+    def test_meter_gets_tokens_from_an_openai_style_reply(self):
+        Mock.script = [(200, {'choices': [{'message': {'content': '{"a": 1}'}}], 'usage': {'prompt_tokens': 120, 'completion_tokens': 30}})]
+        calls = self.metered()
+        self.assertEqual(self.ask(), '{"a": 1}')
+        self.assertEqual(calls, [(1, 120, 30, False, True)])
+
+    def test_meter_counts_retries_and_limit(self):
+        Mock.script = [(429, {'error': 'slow down'})]
+        calls = self.metered()
+        with self.assertRaises(RuntimeError) as e:
+            self.ask()
+        self.assertIn('HTTP 429', str(e.exception))
+        self.assertEqual(len(Mock.log), 3)      # the loop gives up after its third request
+        self.assertEqual(calls, [(3, None, None, True, False)])
+
+    def test_meter_without_usage_is_unknown(self):
+        calls = self.metered()
+        self.ask()
+        self.assertEqual(calls, [(1, None, None, False, True)])
+
+    def test_meter_failure_never_breaks_a_call(self):
+        def broken(*a):
+            raise ValueError('store is down')
+        llm.METER = broken
+        self.addCleanup(setattr, llm, 'METER', None)
+        self.assertEqual(self.ask(), '{"ok": true}')
+
+    def test_claude_usage_is_read(self):
+        llm.save(True, f'http://127.0.0.1:{self.port}/v1', 'claude-haiku-5-5', 'sk-ant-SECRET')
+        status, body = self.claude('{"score": 8}')
+        Mock.script = [(status, {**body, 'usage': {'input_tokens': 50, 'output_tokens': 10}})]
+        calls = self.metered()
+        self.assertEqual(self.ask('cloud:claude-haiku-5-5'), '{"score": 8}')
+        self.assertEqual(calls, [(1, 50, 10, False, True)])
+
+    def test_meter_marks_claude_rate_limit(self):
+        llm.save(True, f'http://127.0.0.1:{self.port}/v1', 'claude-haiku-5-5', 'sk-ant-SECRET')
+        Mock.script = [(429, {'type': 'error', 'error': {'type': 'rate_limit_error', 'message': 'slow down'}})]
+        calls = self.metered()
+        with patch('time.sleep'), self.assertRaises(RuntimeError) as e:      # the SDK and the retry loop both back off
+            self.ask('cloud:claude-haiku-5-5')
+        self.assertIn('RateLimitError', str(e.exception))
+        self.assertEqual(len(calls), 1)
+        self.assertIs(calls[0][3], True)
+        self.assertIs(calls[0][4], False)
+
+    def test_bad_replies_keep_their_error_and_their_paid_tokens(self):
+        Mock.script = [(200, [])]
+        calls = self.metered()
+        with self.assertRaises(RuntimeError) as e:
+            self.ask()
+        self.assertTrue(str(e.exception).startswith('Cloud AI request failed (TypeError): '))      # the same error a body that is not an object always raised
+        self.assertEqual(calls, [(2, None, None, False, False)])
+        Mock.script = [(200, {'choices': [], 'usage': {'prompt_tokens': 3, 'completion_tokens': 4}})]
+        calls.clear()
+        with self.assertRaises(RuntimeError):
+            self.ask()
+        self.assertEqual(calls, [(2, 6, 8, False, False)])      # a bad shape is retried once, and both paid replies count
+        with patch('urllib.request.urlopen', return_value=io.BytesIO(b'[]')), self.assertRaises(TypeError):      # the local model keeps its exception class
+            self.ask('llama3')
+
+    def test_a_call_that_sends_no_request_is_not_metered(self):
+        llm.save(False, None, None)
+        calls = self.metered()
+        with self.assertRaisesRegex(RuntimeError, 'not set up'):
+            self.ask()
+        self.assertEqual(calls, [])
+
+    def test_a_refused_claude_reply_still_counts_its_tokens(self):
+        llm.save(True, f'http://127.0.0.1:{self.port}/v1', 'claude-haiku-5-5', 'sk-ant-SECRET')
+        status, body = self.claude('', 'refusal')
+        Mock.script = [(status, {**body, 'usage': {'input_tokens': 7, 'output_tokens': 1}})]
+        calls = self.metered()
+        with self.assertRaises(RuntimeError):
+            self.ask('cloud:claude-haiku-5-5')
+        self.assertEqual(calls, [(2, 14, 2, False, False)])
+
+    def test_test_helper_works_on_a_thread_that_never_ran_complete(self):
+        Mock.script = [(200, {'choices': [{'message': {'content': '{"ok": true}'}}], 'usage': {'prompt_tokens': 3, 'completion_tokens': 4}})]
+        out = []
+        t = threading.Thread(target=lambda: out.append(llm.test()))
+        t.start()
+        t.join(10)
+        self.assertEqual([r['ok'] for r in out], [True], out)
 
     def test_env_variables_switch_it_on(self):
         llm.save(False, None, None)

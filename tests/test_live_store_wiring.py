@@ -16,6 +16,7 @@ sys.path.insert(0, str(ROOT))
 
 import live_session
 import live_store
+import llm
 from fastapi import HTTPException
 from fastapi.testclient import TestClient
 
@@ -238,7 +239,7 @@ class LiveRender(Wired):
                 return fail
         with patch.object(self.A, 'STORE', Broken()):
             out = self.A.live_render(self.sess, 0, 21, 'why', 0.5)
-        self.assertEqual(out['title'], 'Live clip')
+        self.assertEqual(out['title'], 'uno')      # no model: the provisional title is the clip's key line (each word is its own sentence here)
         self.assertTrue(out['file'])
         self.assertFalse((self.data / (self.cut_name + '.mp4')).exists())
         self.assertTrue(self.A.report.log_error.called)
@@ -247,9 +248,9 @@ class LiveRender(Wired):
 class StartLive(Wired):
     def setUp(self):
         super().setUp()
-        p = patch.object(live_session.LiveSession, 'start', lambda self: None)
-        p.start()
-        self.addCleanup(p.stop)
+        for p in (patch.object(live_session.LiveSession, 'start', lambda self: None), patch('live_moments.Moments.start')):      # no recorder, no finder thread
+            p.start()
+            self.addCleanup(p.stop)
         self.store.set_setting('live_transcript', 'off')      # no rolling transcriber thread here
 
     def test_start_live_records_the_session(self):
@@ -285,7 +286,8 @@ class StartUp(Wired):
         A = self.A
         (self.data / 'live.db').write_bytes(os.urandom(4096))
         with TestClient(A.app):
-            pass
+            self.assertIs(llm.METER, A.live_meter)      # the meter lives exactly as long as the app
+        self.assertIsNone(llm.METER)
         self.assertTrue(A.report.log_error.called)
         self.assertIsNone(A.STORE)
         (self.data / 'live.db').unlink()

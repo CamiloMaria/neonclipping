@@ -13,6 +13,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import languages
 import live_session
+import live_store
 import smart
 
 TARGET = ('youtube', 'abcdefghijk', 'https://www.youtube.com/watch?v=abcdefghijk')
@@ -78,7 +79,7 @@ class StartLive(unittest.TestCase):
         cls.tmp.cleanup()
 
     def setUp(self):
-        for p in (patch.object(live_session.LiveSession, 'start', lambda self: None), patch('live_transcript.Transcriber')):
+        for p in (patch.object(live_session.LiveSession, 'start', lambda self: None), patch('live_transcript.Transcriber'), patch('live_moments.Moments.start')):
             p.start()
             self.addCleanup(p.stop)
         self.A.LIVE.clear()
@@ -102,12 +103,18 @@ class StartLive(unittest.TestCase):
         self.assertEqual(self.language({'language': 'hi'}, 'creator1'), 'es')
         self.assertEqual(self.language({'live_language': 'en'}, 'creator1'), 'en')
 
-    def test_live_title_passes_the_language(self):
-        ask = Mock(return_value=(8, 'T', 'H'))
-        with patch('smart._model', return_value='m'), patch('smart._ask', ask):
-            self.assertEqual(self.A.live_title('uno dos tres cuatro', 'es'), ('T', 'H', 0.8))
-            self.assertEqual(self.A.live_title('uno dos', 'es'), ('Live clip', '', None))
-        ask.assert_called_once_with('m', 'uno dos tres cuatro', language='es')
+    def test_live_judge_passes_the_language(self):
+        judge = Mock(return_value={'title': 'T', 'hook': 'H', 'score': 8, 'category': 'morbo', 'hashtags': ['a'], 'description': 'D', 'highlight_words': ['uno']})
+        with patch('smart._model', return_value='m'), patch('smart._judge', judge):
+            out = self.A.live_judge('uno dos tres cuatro', 'es', 'clave')
+            self.assertEqual((out['title'], out['hook'], out['llm'], out['category'], out['provisional'], out['error']), ('T', 'H', 0.8, 'morbo', False, None))
+            short = self.A.live_judge('uno dos', 'es', 'clave')
+            self.assertEqual((short['title'], short['provisional'], short['error']), ('clave', True, 'short'))
+            capped = self.A.live_judge('uno dos tres cuatro', 'es', '', allowed=False)
+            self.assertEqual((capped['title'], capped['provisional'], capped['error']), ('Clip en vivo', True, 'cap'))
+        with patch('smart._model', return_value=None):
+            self.assertEqual(self.A.live_judge('uno dos tres cuatro', 'es', 'clave')['error'], 'no model')
+        judge.assert_called_once_with('m', 'uno dos tres cuatro', language='es', categories=live_store.CATEGORIES)
 
     def test_live_render_passes_the_session_language_to_the_title_and_the_export(self):
         A = self.A
@@ -116,7 +123,7 @@ class StartLive(unittest.TestCase):
             Path(cmd[-1]).write_bytes(b'0' * 20000)
             return Mock(returncode=0, stderr='')
         words = [{'text': t, 'start': i, 'end': i + .5} for i, t in enumerate('uno dos tres cuatro cinco'.split())]
-        ask = Mock(return_value=(8, 'T', 'H'))
+        judge = Mock(return_value={'title': 'T', 'hook': 'H', 'score': 8})
 
         def fake_export(body, job=None):
             A.state[job] = {'status': 'done'}
@@ -128,10 +135,10 @@ class StartLive(unittest.TestCase):
         with patch('subprocess.run', cut), patch('encoders.h264', return_value=[['-c:v', 'libx264']]), patch.object(A, '_dur', return_value=20.0), \
                 patch.object(A, 'transcribe', return_value={'words': words, 'language': 'es'}), \
                 patch('highlights._audio', side_effect=RuntimeError('no audio')), \
-                patch('smart._model', return_value='m'), patch('smart._ask', ask), patch.object(A, 'start_export', export):
+                patch('smart._model', return_value='m'), patch('smart._judge', judge), patch.object(A, 'start_export', export):
             out = A.live_render(sess, 0, 20, 'why', 0.5)
         self.addCleanup(lambda: (A.DATA / (out['file'] + '.mp4')).unlink(missing_ok=True))
-        self.assertEqual(ask.call_args.kwargs['language'], 'es')
+        self.assertEqual(judge.call_args.kwargs['language'], 'es')
         self.assertEqual(export.call_args[0][0]['language'], 'es')
         self.assertEqual(export.call_args.kwargs['job'], out['file'])
         self.assertEqual(out['title'], 'T')

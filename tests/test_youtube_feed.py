@@ -1,6 +1,7 @@
 import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
 from fastapi import FastAPI
@@ -63,6 +64,7 @@ class YouTubeFeedTests(unittest.TestCase):
             app = FastAPI()
             record = Mock(return_value="session")
             with patch.object(creators.threading, "Thread", side_effect=capture_worker), \
+                 patch.object(creators.shutil, "disk_usage", return_value=SimpleNamespace(free=2 ** 60)), \
                  patch.object(creators, "live_target", return_value=("youtube", "id", "url")):
                 creators.attach(app, Path(folder), {}, record)
                 routes = {route.path: route.endpoint for route in app.routes}
