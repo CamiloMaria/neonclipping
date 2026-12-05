@@ -299,8 +299,12 @@
     if (ui.video.dataset.id !== id) {
       ui.video.pause(); ui.video.dataset.id = id; ui.video.src = '/media/' + id;
       ui.play.hidden = true;
-      const started = ui.video.play();
-      if (started && started.catch) started.catch(() => { if (ui.video.paused) ui.play.hidden = false; });
+      // with reduced motion asked for, a clip waits for the play button instead of starting alone
+      if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) ui.play.hidden = false;
+      else {
+        const started = ui.video.play();
+        if (started && started.catch) started.catch(() => { if (ui.video.paused) ui.play.hidden = false; });
+      }
     }
     ui.play.textContent = '▶'; ui.play.setAttribute('aria-label', T('action.play'));
     ui.cat.textContent = C.categoryLabel(item.category, lang);
