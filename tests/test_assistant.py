@@ -34,6 +34,14 @@ class RuleTests(unittest.TestCase):
         for phrase in ('gta captions', 'neon captions'):
             self.assertEqual(opts(self.plan(f'use {phrase}')['actions'])['caption_style'], 'gta', phrase)
         self.assertNotIn('caption_style', opts(self.plan('neon hook')['actions']))
+        self.assertEqual(opts(self.plan('use the neon style')['actions'])['caption_style'], 'gta')
+
+    def test_ordinary_sentences_do_not_pick_a_layout_or_a_style(self):
+        o = opts(self.plan('only set the length to 30 seconds')['actions'])
+        self.assertNotIn('layout', o)
+        self.assertEqual(o['length'], 30)
+        self.assertNotIn('layout', opts(self.plan('set only 3 clips')['actions']))
+        self.assertNotIn('caption_style', opts(self.plan('use the neon heading and turn on captions')['actions']))
 
     def test_visible_names_say_nothing_about_gaming(self):
         shown = [text for row in layouts.CATALOG for text in row[1:]] + list(assistant.STYLE_LABELS.values())

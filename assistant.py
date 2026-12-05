@@ -21,11 +21,11 @@ CLIP_EDIT_KEYS = ('caption_style', 'layout', 'captions', 'aspect')
 
 # what a person can say -> style id
 STYLE_WORDS = [(r'one[\s-]?word', 'oneword'), (r'karaoke', 'karaoke'), (r'tik[\s-]?tok', 'tiktok'), (r'\bpill\b', 'pill'), (r'cinematic|\bcine\b', 'cine'),
-               (r'\bboxed\b', 'boxed'), (r'outlined?', 'outlined'), (r'comic', 'comic'), (r'gta|\bneon\b', 'gta'), (r'hormozi', 'hormozi'), (r'mr\s?beast', 'mrbeast'),
+               (r'\bboxed\b', 'boxed'), (r'outlined?', 'outlined'), (r'comic', 'comic'), (r'gta|\bneon\s+(?:captions?|subtitles?|style)\b', 'gta'), (r'hormozi', 'hormozi'), (r'mr\s?beast', 'mrbeast'),
                (r'\bbold\b', 'bold'), (r'\bclean\b|minimal', 'clean')]
 LAYOUT_WORDS = [(r'(gameplay|set)\s*\+\s*(face|host)|camera\s+(below|at the bottom)|facecam\s+(below|bottom)|face\s+(below|at the bottom)', 'bottom'),
                 (r'(face|host)\s*\+\s*(gameplay|set)|camera\s+(above|on top)|facecam\s+(above|on top)|\bstack(ed)?\b', 'stack'),
-                (r'gameplay only|only gameplay|\bset only\b|\bonly (the )?set\b|without (the )?(face|camera|facecam)', 'game'), (r'\bblur(red)?\b', 'blur'),
+                (r'gameplay only|only gameplay|\b(?:set only|only (?:the )?set)\b(?=\s*(?:layout|view)\b|\s*(?:[,.;!?]|$|and\b|with\b|no\b))|without (the )?(face|camera|facecam)', 'game'), (r'\bblur(red)?\b', 'blur'),
                 (r'full[\s-]?screen|\bfill\b', 'fill'), (r'top[\s-]?left', 'pip_tl'), (r'top[\s-]?right', 'pip_tr'), (r'bottom[\s-]?left', 'pip_bl'),
                 (r'bottom[\s-]?right', 'pip_br'), (r'\bcircle\b|\bround\b', 'circle'), (r'side[\s-]?by[\s-]?side', 'side')]
 URL = re.compile(r'https?://\S+', re.I)
