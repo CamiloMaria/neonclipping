@@ -607,6 +607,7 @@ function setInputMode(next) {
   $('live-panel').hidden = inputMode !== 'live';
   lightLiveNav();
   updatePrimary();
+  document.dispatchEvent(new Event('pegao-input')); // the summary line under the field follows the source, whichever control changed it
 }
 // While Create clips is on screen, the sidebar item of the source shown is the lit one: Live for the live source, Create clips for a video.
 // Every way into a source goes through setInputMode or the view buttons, so this is the one place that decides.

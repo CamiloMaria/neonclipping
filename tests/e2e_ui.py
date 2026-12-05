@@ -2991,6 +2991,11 @@ def check_live_form(args):
                             got = page.evaluate(summary)
                             if not got.startswith("4 clips · 30–60 s"):
                                 failures.append({"at": at, "step": "the video summary reads the video options", "got": got})
+                            side_click(page, "#side-live")  # the sidebar is another way into the live source
+                            page.wait_for_timeout(300)
+                            got = page.evaluate(summary)
+                            if not got.startswith("clips de 10 s") or "4 clips" in got:
+                                failures.append({"at": at, "step": "the live summary reads the live options after the sidebar Live item", "got": got})
                             page.click(f'{INPUT_SEG} [data-mode="live"]')
                         # a running session: the card is above the start form on a phone, and back below it when the session is over
                         for name, card_first in (("recording", width < 600), ("warmup", width < 600), ("stopped", False)):

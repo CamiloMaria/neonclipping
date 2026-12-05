@@ -163,6 +163,7 @@
     let timer = null;
     const later = () => { clearTimeout(timer); timer = setTimeout(() => { summarize(); savePrefs(); }, 120); };
     ['input', 'change', 'click'].forEach(ev => view.addEventListener(ev, later, true));
+    document.addEventListener('pegao-input', summarize);
     summarize();
 
     // preview frames arrived: show the frame tab so the facecam and gameplay boxes can be drawn
