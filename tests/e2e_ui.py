@@ -2799,11 +2799,13 @@ def check_load(args):
 
         def load(width, theme, abort=None):
             ctx = browser.new_context(viewport={"width": width, "height": 900})
+            ctx.add_init_script("localStorage.setItem('nc_auto_update','0');")
             ctx.add_init_script(JS_LOAD_PROBE)
             ctx.route(re.compile(r"/youtube-feed$"), lambda r: r.fulfill(json=feed_payload()))  # the real route refreshes from YouTube
             if abort:
                 ctx.route(re.compile(abort), lambda r: r.abort())
             page = ctx.new_page()
+            watch(page)
             t0 = time.time()
             page.goto(f"{args.base}/?theme={theme}")
             page.wait_for_function("window.__first !== null", timeout=8000)
