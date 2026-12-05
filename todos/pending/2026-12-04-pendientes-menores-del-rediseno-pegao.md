@@ -103,7 +103,7 @@ Revisión de las rondas de arreglos de diseño y de decisiones del dueño (9a31b
 - La prueba de foco de Actividad no distingue el arreglo en "Reintentar": con el `replaceChildren` incondicional de vuelta sigue en verde en Chromium headless. Sí distinguen el arreglo "Detalles", "Copiar texto" y "Cancelar" en una fila que cambia.
 - Las pruebas de `mountRows` en `tests/js/primary.test.js` usan un anfitrión falso sin DOM real, así que no ven lo que pasa al quitar y volver a insertar nodos.
 - La comprobación `load` con `i18n.js` abortado no puede fallar por inglés, porque la compuerta de primera pintura no espera al traductor. Solo prueba que la página no queda en blanco.
-- `test_wholepass` formatea el prompt con `game=''`, así que quitar `{game}` no lo pone en rojo. Las pruebas de la tarjeta de Campañas y del texto por defecto de la publicación solo leen el código, no comprueban el comportamiento.
+- (Lo de `game=''` en `test_wholepass` quedó arreglado en 11a1958: ahora formatea con un `game` no vacío.) Las pruebas de la tarjeta de Campañas y del texto por defecto de la publicación solo leen el código, no comprueban el comportamiento.
 - `test_shortcut` en Windows: el PowerShell falso crea el `.lnk`, y eso es lo que satisface la comprobación `link.exists()`. La llamada real a `CreateShortcut` nunca corre.
 - En Actividad, "Reintentar" queda deshabilitado si el POST falla y la fila no cambia (ya pasaba antes). `#composer-summary` tiene `role=status`, así que se vuelve a anunciar en cada cambio.
 - `NeonClipping-Setup.bat` está guardado con fines de línea LF y `.gitattributes` no tiene regla para `*.bat`. Nunca se ha ejecutado en cmd.
@@ -111,11 +111,27 @@ Revisión de las rondas de arreglos de diseño y de decisiones del dueño (9a31b
 - El banner del instalador ya no dice "By Ajay K Meena", porque la prueba de cambio de nombre marca el nombre del autor original. La atribución sigue en LICENSE y NOTICE.
 - Ninguno de los instaladores ni lanzadores `.ps1`, `.bat` y `.sh` se ha ejecutado en Windows ni macOS. El texto es ASCII a propósito (sin tildes), porque PowerShell 5.1 y cmd leen mal otras codificaciones.
 
-Preguntas para el dueño que salieron después:
+Preguntas al dueño ya respondidas (Camilo, 2026-12-05):
 
-- Valores de videojuegos que siguen tras cambiar el texto de la publicación y el prompt de la IA (cfd35fe): los diseños "Face + gameplay" y "Gameplay only", la plantilla "Gaming neon", el estilo de subtítulos "GTA Neon" por defecto, los textos de los modos "Game aware" y "Game sounds", las palabras clave de intención y emoción, los prompts de videojuegos en captions, capfix y vision, y el filtro "Gaming" de Campañas. `games.GENERIC` no se usa en ningún lado.
-- Los tres canales Alofoke extra de `youtube_feed.py` (`CHANNELS`): AlofokeElIluminado, AlofokeMusicSounds y alofokepodcast.
+- Textos de videojuegos: se adaptó lo visible a programas en vivo (e6eb7a4, 9ecf1da, 11a1958, fa8be62). Los ids internos (`game`, `gaming`, `gta`) no cambiaron, así que los ajustes guardados siguen sirviendo. "Game aware" y "Game sounds" quedan apagados por defecto, también para quien ya usaba la app. "Game sounds" ahora sí se lee (fb8404e): apagado, los disparos y explosiones no suman. El filtro "Gaming" de Campañas sigue porque viene del catálogo externo.
+- Canales de `youtube_feed.py`: se quedan los cuatro canales Alofoke.
+
+Cambio de textos de videojuegos y "Game sounds" (1890190..677b72c), menores:
+
+- Para evitar que frases comunes cambiaran el encuadre o el estilo, se ajustaron las reglas del asistente (`assistant.py:24`, `:28`). Ahora ignoran en silencio frases naturales que antes sí entendía:
+  - de encuadre: "set only please", "switch to set only now", "show only the set please", "set only without captions", "only the set is visible";
+  - de estilo: "make captions neon", "captions in neon", "caption style neon", "neon text", "neon look".
+  - Hoy ninguna pantalla llama a `/assistant`, así que no afecta a nadie. Si se conecta, hay que aceptar esas variantes y fijarlas en `tests/test_assistant.py`.
+- `smart.py:285-286`: con "Game aware" apagado, `excite.game_events` todavía añade " · game: …" a la razón de un clip. No cambia la puntuación. Para cortarlo hay que pasar el indicador por las dos llamadas a `smart.find`.
+- `highlights.py:118`: con "Game sounds" apagado, los pesos no se reparten de nuevo. La señal suma 0,87, o 0,8 sin movimiento, y con transcripción el texto pesa un poco más. El orden entre picos de audio y de movimiento no cambia.
+- `highlights.py:128`: ninguna prueba fija por separado el filtro que quita "game sounds" de la razón. Es redundante con la señal en cero, y con la señal en cero la razón nunca aparece.
+- `wholepass.py:18` todavía le dice al modelo que LOUD marca "a bang". Con "Game sounds" apagado, LOUD es solo volumen.
+- `tests/test_game_sounds.py:9` (`test_gunfire_and_boom_stand_out`) necesita `ffmpeg` en el PATH. Sin él da error en vez de saltarse.
+- `test_live_store OpenFailure.test_a_database_from_another_version_is_closed_after_the_failure` falló una vez en una corrida completa: vio 3 conexiones y esperaba 1. Pasa sola y en la corrida siguiente.
+- El nombre en inglés del encuadre ("Host + set") no dice lo mismo que el español ("Invitado + set"), que ya estaba en el diccionario. Falta decidir un solo nombre.
+- La línea de encuadres del README y `docs/index.html` ("Made for gamers and streamers") siguen hablando de videojuegos.
+- La preparación de Whisper para hindi (`DEVA_PROMPT`) se reescribió, pero no se ha probado con audio hindi real.
 
 ## Solución
 
-Sin definir. Cada punto de diseño es un cambio pequeño de CSS; las preguntas necesitan una decisión del dueño antes de tocar nada.
+Sin definir. Cada punto de diseño es un cambio pequeño de CSS. Las preguntas al dueño ya tienen respuesta; lo que queda es trabajo menor.
