@@ -4,7 +4,7 @@
   'use strict';
   const C = window.BandejaCore;
   if (!C) return;
-  const POLL_MS = 15000, BATCH = 50, UNDO_MS = 8000, NARROW_PX = 900, THUMB_ROWS = 5;
+  const POLL_MS = 10000, HEALTH_MS = 15000, BATCH = 50, UNDO_MS = 8000, NARROW_PX = 900, THUMB_ROWS = 5;
   const OLD_VIEWS = ['editor-view', 'library-view', 'youtube-view', 'creators-view', 'clip-editor-view'];
   const FILTERS = ['', 'morbo', 'gracioso', 'interesante', 'acción', 'otro', 'none'];
   const TABS = [['new', 'tab.new'], ['kept', 'tab.kept'], ['discarded', 'tab.discarded']];
@@ -23,7 +23,7 @@
   };
   const stored = key => { try { return localStorage.getItem(key); } catch (e) { return null; } };
   // single-letter shortcuts are on unless the stored switch says off
-  const lettersOn = () => stored('pegao-bandeja-letter-keys') !== 'off';
+  const lettersOn = () => stored('bandeja-shortcuts') !== 'off';
 
   let lang = C.currentLang(stored('pegao-lang'), document.documentElement.lang, false);
   const T = (key, vars) => C.t(key, lang, vars);
@@ -118,7 +118,7 @@
     ui.healthNote = make('small');
     ui.healthBox.append(ui.healthList, ui.healthNote);
     healthWrap.append(ui.healthBtn, ui.healthBox);
-    head.append(labelled(make('h2'), 'inbox.title'), ui.counts, healthWrap);
+    head.append(labelled(make('h2', 'lv-h2'), 'inbox.title'), ui.counts, healthWrap);
 
     const bar = make('div', 'lv-bar');
     ui.tabs = make('div', 'seg');
@@ -223,14 +223,14 @@
     ui.err.hidden = true;
     const titleLine = make('div', 'lv-titleline');
     ui.cat = make('span', 'pill');
-    ui.title = make('h3');
+    ui.title = make('h3', 'lv-h3');
     ui.regenShort = button('btn-text', undefined, () => regenerate(S.queue.selected));
     bind(ui.regenShort, 'action.regenerate');
     titleLine.append(ui.cat, ui.title, ui.regenShort);
     ui.keyline = make('p', 'lv-keyline');
     ui.meta = make('p', 'lv-meta');
     ui.post = make('div', 'lv-post');
-    ui.post.setAttribute('role', 'group');
+    ui.post.setAttribute('role', 'region');
     const postHead = labelled(make('h4'), 'clip.post_text');
     postHead.id = 'lv-post-head';
     ui.post.setAttribute('aria-labelledby', 'lv-post-head');
@@ -292,7 +292,7 @@
     const expiry = S.tab === 'new' ? C.expiryText(item, S.now, lang) : null;
     parts.exp.textContent = expiry || '';
     parts.exp.hidden = !expiry;
-    parts.time.textContent = C.clock(item.created_at);
+    parts.time.textContent = C.clockWithDay(item.created_at, S.now, lang);
     if (parts.copy) { parts.copy.textContent = T('action.copy'); parts.dl.textContent = T('action.download_short'); }
     if (parts.undo) parts.undo.textContent = T('action.undo');
     if (parts.deletes) parts.deletes.textContent = T('discarded.deletes_at', { hora: C.clock(item.delete_at) });
@@ -548,27 +548,28 @@
   }
   async function poll() {
     if (document.hidden) return;
-    const open = !!root && !root.hidden, sig = S.tab + '|' + S.cat;
+    const open = !!root && !root.hidden, gen = S.gen;
     let data;
     try { data = await api('/live/inbox?' + (open ? query() : 'tab=new&category=&expiring=0')); } catch (e) { return; }
     S.newCount = data.counts.new;
     renderNavCount();
-    if (!open || root.hidden || sig !== S.tab + '|' + S.cat || S.state !== 'ready') return;
+    if (!open || root.hidden || gen !== S.gen || S.state !== 'ready') return;
     S.counts = data.counts; S.nextPass = data.next_pass; S.now = data.now;
     if (S.tab === 'new') {
       S.lastIds = data.ids;
-      const queue = C.arrivals(S.queue, data.ids);
-      if (queue !== S.queue) {
+      const fresh = C.arrivals(S.queue, data.ids);
+      if (fresh !== S.queue) {
+        try { await fetchItems(fresh.pending); } catch (e) { return; }
+        if (gen !== S.gen) return;
+        // the user may have selected or decided while the details were loading: apply to the queue as it is now
         const before = S.queue.pending.length;
-        try { await fetchItems(queue.pending); } catch (e) { return; }
-        S.queue = queue;
-        announce(T('inbox.new_clips_announce', { n: queue.pending.length - before }));
+        S.queue = C.arrivals(S.queue, data.ids);
+        if (S.queue.pending.length > before) announce(T('inbox.new_clips_announce', { n: S.queue.pending.length - before }));
       }
       if (!openIds().length && S.queue.pending.length) mergeAndSelect();
     }
     renderHead();
     renderState();
-    pollHealth();
   }
   async function pollHealth() {
     try { S.health = await api('/live/health'); } catch (e) { return; }
@@ -620,32 +621,42 @@
     id = id || S.queue.selected;
     const item = id && S.items[id];
     if (!item || item.exists === false || S.busy || S.tab !== 'new') return;
+    const gen = S.gen;
     S.busy = true;
     S.err = null;
     renderPlayer();
     try {
       S.items[id] = await api('/live/inbox/' + id + '/review', { review: kind });
-      bump(kind);
       if (kind === 'kept') S.lastKept = id;
+      // the tab or filter changed while the request ran: the new queue already came from the server
+      if (gen !== S.gen) { if (kind === 'kept') renderLast(); else offerUndo(id); poll(); return; }
+      bump(kind);
       const next = leave(id);
       if (kind === 'kept') { renderLast(); if (next) announce(T('inbox.kept_next', { frase: S.items[next].key_line || S.items[next].title || '' })); } else offerUndo(id);
       poll();
     } catch (e) {
-      await failed(id, kind, e);
+      await failed(id, kind, e, gen);
     } finally {
       S.busy = false;
       renderPlayer();
     }
   }
-  async function failed(id, kind, e) {
+  async function failed(id, kind, e, gen) {
+    if (gen !== S.gen) { toast(e.status ? e.message : T('inbox.save_failed')); return; }
     if (e.status !== 409 && e.status !== 404) {
       S.err = { id, text: T('inbox.save_failed'), retry: () => decide(kind, id), detail: e.message };
       return;
     }
     toast(e.message);
     try { await fetchItems([id], true); } catch (x) { /* the next poll reconciles */ }
+    if (gen !== S.gen) return;
     const item = S.items[id];
-    if (item && item.exists === false) { const li = rows.get(id); if (li) fillRow(li); select(pickNext(id), true); return; }
+    if (item && item.exists === false) {
+      const li = rows.get(id);
+      if (li) fillRow(li);
+      if (S.queue.selected === id) select(pickNext(id), true); else renderAfterQueue();
+      return;
+    }
     if (item && item.review !== 'new') leave(id); else S.err = { id, text: e.message };
   }
   function offerUndo(id) {
@@ -653,20 +664,24 @@
     undoToast = toast(T('inbox.discarded'), { label: T('action.undo'), run: () => undoReview(id) }, UNDO_MS);
   }
   async function undoReview(id) {
+    const gen = S.gen;
     let item;
     try { item = await api('/live/inbox/' + id + '/review', { review: 'new' }); } catch (e) { toast(e.network ? T('inbox.save_failed') : e.message); return; }
     S.items[id] = item;
+    if (gen !== S.gen) { poll(); return; }
     if (S.tab === 'discarded') { S.queue = C.markDecided(S.queue, id); renderAfterQueue(); } else if (S.queue.ids.includes(id)) { S.queue = C.markUndecided(S.queue, id); select(id, true); } else load(id);
     poll();
   }
   async function regenerate(id) {
     const item = id && S.items[id];
     if (!item || S.regen) return;
+    const gen = S.gen;
     S.regen = id;
     S.err = null;
     renderPlayer();
     try {
       S.items[id] = await api('/live/inbox/' + id + '/regenerate', {});
+      if (gen !== S.gen) return;
       const li = rows.get(id);
       if (li) fillRow(li);
       S.regen = null;
@@ -674,7 +689,7 @@
       if (S.cat && S.cat !== (now.category || 'none')) leave(id); else renderAfterQueue();
       poll();
     } catch (e) {
-      S.err = { id, text: T('regen.failed', { motivo: e.message.replace(/^No se pudo regenerar:\s*/, '') }), retry: () => regenerate(id) };
+      if (gen === S.gen) S.err = { id, text: T('regen.failed', { motivo: e.message.replace(/^No se pudo regenerar:\s*/, '') }), retry: () => regenerate(id) };
     } finally {
       S.regen = null;
       renderPlayer();
@@ -774,6 +789,7 @@
     nav.dataset.view = 'bandeja';
     const name = make('span');
     bind(name, 'inbox.title');
+    name.className = 'lv-navlabel';
     nav.append('▤   ', name, ' ', make('span', 'lv-navcount num'));
     library.after(nav);
     creators.after(buildView());
@@ -784,10 +800,22 @@
     const side = document.querySelector('aside.sidebar');
     if (side) side.addEventListener('click', e => {
       const item = e.target.closest && e.target.closest('.nav');
-      // a nav that only opens a dialog leaves the current view in place
-      if (item && item !== nav && item.getAttribute('aria-haspopup') !== 'dialog' && !root.hidden) hide();
+      // only a nav that switches the main view hides this one: Settings and Campaigns just open a dialog
+      if (item && item !== nav && (item.dataset.view || item.id === 'nav-clip-editor') && !root.hidden) hide();
     }, true);
-    new ResizeObserver(() => root.toggleAttribute('data-narrow', root.clientWidth < NARROW_PX)).observe(root);
+    // the sidebar gains buttons after load (the clip editor adds one after My clips): stay right after My clips
+    if (side) new MutationObserver(() => { if (library.nextElementSibling !== nav) library.after(nav); }).observe(side, { childList: true });
+    // the observer callback must not change layout itself: apply the width class on the next frame, only when it flips
+    let narrowFrame = 0;
+    new ResizeObserver(() => {
+      if (narrowFrame) return;
+      narrowFrame = requestAnimationFrame(() => {
+        narrowFrame = 0;
+        if (!root.clientWidth) return;
+        const narrow = root.clientWidth < NARROW_PX;
+        if (root.hasAttribute('data-narrow') !== narrow) root.toggleAttribute('data-narrow', narrow);
+      });
+    }).observe(root);
     new MutationObserver(() => {
       const next = C.currentLang(null, document.documentElement.lang, true);
       if (next === lang) return;
@@ -802,6 +830,7 @@
     renderAll();
     poll();
     setInterval(poll, POLL_MS);
+    setInterval(() => { if (!root.hidden && !document.hidden) pollHealth(); }, HEALTH_MS);
   }
 
   window.Bandeja = { open: () => { if (nav) open(); }, count: () => S.newCount || 0 };

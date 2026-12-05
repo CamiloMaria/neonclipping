@@ -33,7 +33,13 @@
 }
 
 
-#side-bandeja .lv-navcount{margin-left:6px;opacity:.65}
+/* the sidebar styles every span of a nav as a right-floated count: keep the label in line and only the count floated */
+#side-bandeja .lv-navlabel{float:none;display:inline;padding:0;border-radius:0;background:none;font-size:inherit}
+#side-bandeja .lv-navcount{float:right}
+/* like the other full-width views, hide the page hero and side bar while the inbox is open */
+body:has(#bandeja-view:not([hidden])){padding-right:0}
+body:has(#bandeja-view:not([hidden])) :is(main > header, main > footer, #readiness, #update-bar, .right-bar){display:none}
+@media (max-width:760px){body:has(#bandeja-view:not([hidden])) :is(#side-storage, #side-version, #report-side, .side-toggle, #supporters, #rp-btn){display:none}}
 
 /* the view */
 .lv-root{display:block;margin:18px 0;padding:20px;border:1px solid var(--hairline);border-radius:var(--r-xl);background:var(--panel-bg);color:var(--text);font:400 14px/1.5 var(--font-sans)}
@@ -41,8 +47,10 @@
 .lv-root:focus{outline:none}
 .lv-root :focus-visible{outline:2px solid var(--focus);outline-offset:2px}
 .lv-root h2,.lv-root h3,.lv-root p,.lv-root ul{margin:0;padding:0}
-.lv-root h2{font:500 24px/1.2 var(--font-title);color:var(--text)!important}
-.lv-root h3{font:600 17px/1.35 var(--font-sans);color:var(--text)!important;overflow-wrap:anywhere}
+.lv-root h2{font:500 24px/1.2 var(--font-title)}
+.lv-root h3{font:600 17px/1.35 var(--font-sans);overflow-wrap:anywhere}
+/* the page-wide heading rule is !important and more specific than a bare tag selector */
+.lv-root h2.lv-h2,.lv-root h3.lv-h3{color:var(--text)!important}
 .lv-root p{font:400 14px/1.5 var(--font-sans);color:var(--text-2)}
 .lv-root ul{list-style:none}
 .lv-root .num{font-variant-numeric:tabular-nums}

@@ -187,3 +187,15 @@ test('post text marks hashtag-only lines', () => {
   assert.equal(lines[4].text, '#uno #dos');
   assert.deepEqual(core.postLines(null), [{ text: '', tags: false }]);
 });
+
+test('clock with day shows the day only when the moment is not today', () => {
+  const at = new Date(2026, 11, 3, 13, 57).getTime() / 1000;          // Thursday
+  const sameDay = new Date(2026, 11, 3, 18, 0).getTime() / 1000;
+  const twoDays = new Date(2026, 11, 5, 9, 0).getTime() / 1000;
+  const longAgo = new Date(2026, 10, 20, 9, 0).getTime() / 1000;
+  assert.equal(core.clockWithDay(at, sameDay, 'es'), '13:57');
+  assert.match(core.clockWithDay(at, twoDays, 'es'), /^jue\.? 13:57$/);
+  assert.equal(core.clockWithDay(at, twoDays, 'en'), 'Thu 13:57');
+  assert.match(core.clockWithDay(at, longAgo, 'en'), /^(Dec 3|3 Dec) 13:57$/);
+  assert.equal(core.clockWithDay(null, twoDays, 'es'), '');
+});

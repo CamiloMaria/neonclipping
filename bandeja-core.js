@@ -199,6 +199,16 @@
     const d = new Date(epoch * 1000);
     return pad2(d.getHours()) + ':' + pad2(d.getMinutes());
   }
+  // the clock time, with the weekday (or day and month after a week) when the moment is not today
+  function clockWithDay(epoch, now, lang) {
+    const time = clock(epoch);
+    if (!time) return '';
+    const at = new Date(epoch * 1000), ref = new Date((typeof now === 'number' && now <= 1e11 ? now : Date.now() / 1000) * 1000);
+    if (at.toDateString() === ref.toDateString()) return time;
+    const days = Math.abs(ref - at) / 864e5, locale = lang === 'en' ? 'en' : 'es';
+    const format = days < 6 ? { weekday: 'short' } : { day: 'numeric', month: 'short' };
+    return new Intl.DateTimeFormat(locale, format).format(at).replace(/\.$/, '') + ' ' + time;
+  }
   function durationText(seconds) {
     if (typeof seconds !== 'number' || !isFinite(seconds) || seconds < 0) return '';
     const total = Math.round(seconds);
@@ -209,5 +219,5 @@
   // post text split by line; a line made only of hashtags is marked so the page can colour it
   const postLines = text => String(text || '').split('\n').map(line => ({ text: line, tags: /^\s*#\S+(\s+#\S+)*\s*$/.test(line) }));
 
-  return { clock, durationText, clipMeta, postLines, createQueue, nextAfter, markDecided, arrivals, mergeArrivals, markUndecided, position, shortcut, expiryText, categoryLabel, t, currentLang, strings };
+  return { clock, clockWithDay, durationText, clipMeta, postLines, createQueue, nextAfter, markDecided, arrivals, mergeArrivals, markUndecided, position, shortcut, expiryText, categoryLabel, t, currentLang, strings };
 });
