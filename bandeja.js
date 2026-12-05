@@ -107,6 +107,7 @@
     root.hidden = true;
     root.tabIndex = -1;
     root.dataset.i18n = 'off';
+    root.lang = lang;
 
     const head = make('div', 'lv-head');
     ui.counts = make('p', 'lv-counts num');
@@ -1009,6 +1010,7 @@
       const next = C.currentLang(null, document.documentElement.lang, true);
       if (next === lang) return;
       lang = next;
+      root.lang = lang;
       applyLabels();
       rows.forEach(fillRow);
       stateKey = '';

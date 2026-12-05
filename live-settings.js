@@ -97,12 +97,13 @@
     if (!box || panel) return;
     const bar = make('div', 'lv-root lv-inline lv-panelbar');
     bar.dataset.i18n = 'off';
+    bar.lang = lang;
     const open = button('secondary', '', () => { if (window.Bandeja) window.Bandeja.open(); });
     const health = healthBlock();
     bar.append(open, health.node);
     box.before(bar);
     const grid = $('live-grid');
-    if (grid) grid.className = 'lv-root lv-inline lv-recent';
+    if (grid) { grid.className = 'lv-root lv-inline lv-recent'; grid.lang = lang; }
     panel = { bar, open, health, grid, titles: [], shown: null, lastHealth: 0 };
     paintPanel();
     setInterval(panelTick, COUNT_MS);
@@ -481,6 +482,7 @@
     host.replaceChildren();
     const wrap = make('div', 'lv-root lv-settings');
     wrap.dataset.i18n = 'off';
+    wrap.lang = lang;
     const loading = make('div', 'skeleton lv-loading');
     loading.setAttribute('role', 'status');
     labels = [];
@@ -507,8 +509,8 @@
 
   new MutationObserver(() => {
     lang = C.currentLang(stored('pegao-lang'), document.documentElement.lang, true);
-    if (current && current.isConnected) { applyLabels(); relabelers.forEach(fn => fn()); }
-    if (panel) panel.shown = null;
+    if (current && current.isConnected) { current.lang = lang; applyLabels(); relabelers.forEach(fn => fn()); }
+    if (panel) { panel.shown = null; panel.bar.lang = lang; if (panel.grid) panel.grid.lang = lang; }
     paintPanel();
   }).observe(document.documentElement, { attributes: true, attributeFilter: ['lang'] });
 
