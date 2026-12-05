@@ -580,13 +580,16 @@
   function renderState() {
     const kind = stateKind(), c = S.counts || {};
     const hora = S.nextPass ? C.clock(S.nextPass) : '';
-    const key = [kind, lang, S.loadError, hora, c.reviewed_today, c.kept_today].join('|');
+    // the one-clip layout hides the list that holds the loading rows: say it in the main area instead
+    const wait = kind === 'loading' && root.hasAttribute('data-narrow') && S.tab === 'new' && !S.listOpen;
+    const key = [kind, wait, lang, S.loadError, hora, c.reviewed_today, c.kept_today].join('|');
     ui.body.hidden = !!kind && kind !== 'loading';
-    ui.state.hidden = !kind || kind === 'loading';
+    ui.state.hidden = !wait && (!kind || kind === 'loading');
     if (key === stateKey) return;
     stateKey = key;
     ui.state.replaceChildren();
     if (ui.state.hidden) return;
+    if (wait) { ui.state.append(make('span', 'skeleton lv-skelclip'), make('p', null, T('inbox.loading'))); return; }
     if (kind === 'error') {
       const box = make('div', 'error-box');
       box.setAttribute('role', 'alert');
@@ -1001,7 +1004,7 @@
         narrowFrame = 0;
         if (!root.clientWidth) return;
         const narrow = root.clientWidth < NARROW_PX;
-        if (root.hasAttribute('data-narrow') !== narrow) { root.toggleAttribute('data-narrow', narrow); orderActions(narrow); }
+        if (root.hasAttribute('data-narrow') !== narrow) { root.toggleAttribute('data-narrow', narrow); orderActions(narrow); renderState(); }
         fitVideo();
       });
     }).observe(root);

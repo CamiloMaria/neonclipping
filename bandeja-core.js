@@ -62,7 +62,7 @@
     // inbox shell
     'inbox.title': { es: 'Bandeja', en: 'Inbox' },
     'inbox.counts': { es: '{n} nuevos · {m} revisados hoy', en: '{n} new · {m} reviewed today' },
-    'inbox.loading': { es: 'Cargando clips', en: 'Loading clips' },
+    'inbox.loading': { es: 'Cargando clips…', en: 'Loading clips…' },
     'tab.new': { es: 'Nuevos', en: 'New' },
     'tab.kept': { es: 'Guardados de hoy', en: 'Kept today' },
     'tab.discarded': { es: 'Descartados (10 min)', en: 'Discarded (10 min)' },
