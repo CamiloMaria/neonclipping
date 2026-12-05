@@ -178,7 +178,8 @@ body:has(#bandeja-view:not([hidden])) :is(main > header, main > footer, #readine
 .lv-help{margin-top:12px;padding:12px 14px;border:1px solid var(--line-strong);border-radius:var(--r-md);background:var(--raised)}
 .lv-help[hidden]{display:none}
 .lv-help li{display:flex;gap:10px;align-items:center;padding:3px 0}
-.lv-switch{display:flex;align-items:center;gap:10px;min-height:44px;margin-top:6px;cursor:pointer;color:var(--text)}
+.lv-switch{display:flex;align-items:center;gap:10px;min-height:44px;margin-top:6px;cursor:pointer}
+.lv-root .lv-switch{color:var(--text)!important}
 .lv-switch input{width:20px;height:20px;margin:0;accent-color:var(--brand)}
 .lv-help>.secondary{margin-top:6px}
 .lv-row:focus-visible{outline-offset:-2px}

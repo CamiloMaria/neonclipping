@@ -201,13 +201,46 @@ test('clock with day shows the day only when the moment is not today', () => {
 });
 
 test('batch discard text names the count of each side', () => {
-  const out = core.batchOutcome({ done: ['a', 'b', 3], failed: [{ id: 'c', reason: 'Ya está guardado' }, { id: 'd' }, null] });
-  assert.deepEqual(out.done, ['a', 'b']);
+  const out = core.batchOutcome({ done: ['a', 'b', 'x', 3], failed: [{ id: 'c', reason: 'Ya está guardado' }, { id: 'd' }, null] });
+  assert.deepEqual(out.done, ['a', 'b', 'x']);
   assert.deepEqual(out.failed, [{ id: 'c', reason: 'Ya está guardado' }, { id: 'd', reason: '' }]);
-  assert.equal(core.batchText(out, 'es'), '2 clips descartados, 2 no se pudieron descartar');
-  assert.equal(core.batchText(out, 'en'), '2 clips discarded, 2 could not be discarded');
-  assert.equal(core.batchText({ done: ['a', 'b', 'c'], failed: [] }, 'es'), '3 clips descartados');
-  assert.equal(core.batchText({ done: [], failed: [{ id: 'a', reason: '' }] }, 'es'), 'No se pudo descartar 1 clips');
+  assert.equal(core.batchText(out, 'es'), '3 clips descartados, 2 no se pudieron descartar');
+  assert.equal(core.batchText(out, 'en'), '3 clips discarded, 2 could not be discarded');
+  assert.equal(core.batchText({ done: ['a', 'b', 'c', 'd'], failed: [] }, 'es'), '4 clips descartados');
+  assert.equal(core.batchText({ done: [], failed: [{ id: 'a', reason: '' }, { id: 'b', reason: '' }] }, 'es'), 'No se pudieron descartar 2 clips');
   assert.deepEqual(core.batchOutcome(null), { done: [], failed: [] });
   assert.deepEqual(core.batchOutcome({ done: 'x', failed: {} }), { done: [], failed: [] });
+});
+
+test('batch discard goes out in chunks the server accepts and the answers merge', () => {
+  const ids = Array.from({ length: 1201 }, (_, i) => 'id' + i);
+  const chunks = core.batchChunks(ids);
+  assert.deepEqual(chunks.map(c => c.length), [500, 500, 201]);
+  assert.deepEqual([].concat(...chunks), ids);
+  assert.deepEqual(core.batchChunks([]), []);
+  assert.deepEqual(core.batchChunks(ids.slice(0, 500)).map(c => c.length), [500]);
+  const merged = core.mergeOutcomes([
+    { done: ['a', 'b'], failed: [{ id: 'c', reason: 'x' }] }, { done: ['d'], failed: [] }, { done: [], failed: [{ id: 'e', reason: 'y' }, { id: 'f', reason: 'y' }] },
+  ]);
+  assert.deepEqual(merged.done, ['a', 'b', 'd']);
+  assert.deepEqual(merged.failed.map(f => f.id), ['c', 'e', 'f']);
+  assert.equal(core.batchText(merged, 'es'), '3 clips descartados, 3 no se pudieron descartar');
+  assert.deepEqual(core.mergeOutcomes([]), { done: [], failed: [] });
+});
+
+test('a count of exactly one picks the singular copy, in both languages', () => {
+  const pairs = [
+    ['inbox.new_clips', '1 clip nuevo · Mostrar', '1 new clip · Show'], ['inbox.new_clips_announce', '1 clip nuevo', '1 new clip'],
+    ['filter.expiring', '1 clip se borra hoy', '1 clip expiring today'], ['batch.done', '1 clip descartado', '1 clip discarded'],
+    ['batch.failed', 'No se pudo descartar 1 clip', 'Could not discard 1 clip'],
+    ['batch.confirm', '¿Descartar 1 clip? Podrás deshacerlo durante 10 min.', 'Discard 1 clip? You can undo for 10 min.'],
+  ];
+  for (const [key, es, en] of pairs) {
+    assert.equal(core.t(key, 'es', { n: 1 }), es, key);
+    assert.equal(core.t(key, 'en', { n: 1 }), en, key);
+    assert.match(core.t(key, 'es', { n: 2 }), /clips/, key);
+    assert.match(core.t(key, 'es', { n: 0 }), /clips/, key);
+  }
+  assert.equal(core.t('inbox.counts', 'es', { n: 1, m: 1 }), '1 nuevos · 1 revisados hoy');      // no singular variant: unchanged
+  for (const key of Object.keys(core.strings).filter(k => k.endsWith('_one'))) assert.ok(core.strings[key.slice(0, -4)], key + ' has a base key');
 });

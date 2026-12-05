@@ -115,12 +115,19 @@
     // arrivals, expiry filter, batch discard
     'inbox.new_clips': { es: '{n} clips nuevos · Mostrar', en: '{n} new clips · Show' },
     'inbox.new_clips_announce': { es: '{n} clips nuevos', en: '{n} new clips' },
+    // a `_one` variant is picked when the count is exactly 1
+    'inbox.new_clips_one': { es: '{n} clip nuevo · Mostrar', en: '{n} new clip · Show' },
+    'inbox.new_clips_announce_one': { es: '{n} clip nuevo', en: '{n} new clip' },
     'filter.expiring': { es: '{n} clips se borran hoy', en: '{n} clips expiring today' },
+    'filter.expiring_one': { es: '{n} clip se borra hoy', en: '{n} clip expiring today' },
     'batch.discard_rest': { es: 'Descartar los que quedan de este filtro', en: 'Discard the rest of this filter' },
     'batch.confirm': { es: '¿Descartar {n} clips? Podrás deshacerlo durante 10 min.', en: 'Discard {n} clips? You can undo for 10 min.' },
+    'batch.confirm_one': { es: '¿Descartar {n} clip? Podrás deshacerlo durante 10 min.', en: 'Discard {n} clip? You can undo for 10 min.' },
     'batch.done': { es: '{n} clips descartados', en: '{n} clips discarded' },
+    'batch.done_one': { es: '{n} clip descartado', en: '{n} clip discarded' },
     'batch.partial': { es: '{ok} clips descartados, {fail} no se pudieron descartar', en: '{ok} clips discarded, {fail} could not be discarded' },
-    'batch.failed': { es: 'No se pudo descartar {n} clips', en: 'Could not discard {n} clips' },
+    'batch.failed': { es: 'No se pudieron descartar {n} clips', en: 'Could not discard {n} clips' },
+    'batch.failed_one': { es: 'No se pudo descartar {n} clip', en: 'Could not discard {n} clip' },
     'batch.confirm_yes': { es: 'Descartar {n}', en: 'Discard {n}' },
     'action.cancel': { es: 'Cancelar', en: 'Cancel' },
     'action.close': { es: 'Cerrar', en: 'Close' },
@@ -186,7 +193,7 @@
   };
 
   function t(key, lang, vars) {
-    const row = strings[key];
+    const row = vars && vars.n === 1 && strings[key + '_one'] || strings[key];
     if (!row) return key;
     const text = row[lang === 'en' ? 'en' : 'es'];
     return vars ? text.replace(/\{(\w+)\}/g, (m, name) => (name in vars ? String(vars[name]) : m)) : text;
@@ -207,6 +214,10 @@
     const failed = result && Array.isArray(result.failed) ? result.failed.filter(f => f && typeof f.id === 'string') : [];
     return { done, failed: failed.map(f => ({ id: f.id, reason: String(f.reason || '') })) };
   }
+  // the server refuses more than this many ids per discard request
+  const BATCH_MAX = 500;
+  const chunk = (list, size) => Array.from({ length: Math.ceil(list.length / size) }, (_, i) => list.slice(i * size, (i + 1) * size));
+  const mergeOutcomes = parts => ({ done: [].concat(...parts.map(p => p.done)), failed: [].concat(...parts.map(p => p.failed)) });
   // one sentence for the toast: a clean batch says the count, a partial one says the count of each, a total failure says how many
   function batchText(outcome, lang) {
     const ok = outcome.done.length, fail = outcome.failed.length;
@@ -241,5 +252,5 @@
   // post text split by line; a line made only of hashtags is marked so the page can colour it
   const postLines = text => String(text || '').split('\n').map(line => ({ text: line, tags: /^\s*#\S+(\s+#\S+)*\s*$/.test(line) }));
 
-  return { clock, clockWithDay, durationText, clipMeta, postLines, createQueue, nextAfter, markDecided, arrivals, mergeArrivals, markUndecided, position, shortcut, expiryText, batchOutcome, batchText, categoryLabel, t, currentLang, strings };
+  return { clock, clockWithDay, durationText, clipMeta, postLines, createQueue, nextAfter, markDecided, arrivals, mergeArrivals, markUndecided, position, shortcut, expiryText, batchOutcome, batchText, batchChunks: ids => chunk(ids, BATCH_MAX), mergeOutcomes, categoryLabel, t, currentLang, strings };
 });

@@ -168,7 +168,7 @@
     ui.batchDetail.append(make('summary'), ui.batchDetailText);
     bind(ui.batchDetail.firstChild, 'action.details');
     ui.batchYes = button('primary', undefined, discardRest);
-    ui.batchNo = button('secondary', undefined, () => { S.batch = null; renderBatch(); refocus(true); });
+    ui.batchNo = button('secondary', undefined, closeBatch);
     bind(ui.batchNo, 'action.cancel');
     const confirmActions = make('div', 'lv-confirmactions');
     confirmActions.append(ui.batchYes, ui.batchNo);
@@ -662,9 +662,12 @@
     renderHealth();
   }
   function mergeAndSelect() {
+    // the empty state may hold focus and is about to be hidden: hand the focus to the row that replaces it
+    const lost = ui.state.contains(document.activeElement);
     S.queue = C.mergeArrivals(S.queue, S.lastIds);
     S.queue = Object.assign({}, S.queue, { selected: openIds().find(id => !isGone(id)) || null });
     renderAfterQueue();
+    if (lost) focusRow(S.queue.selected);
   }
   function showArrivals() {
     const keepSelected = S.queue.selected;
@@ -760,8 +763,26 @@
     if (S.tab === 'discarded') { S.queue = C.markDecided(S.queue, id); renderAfterQueue(); } else if (S.queue.ids.includes(id)) { S.queue = C.markUndecided(S.queue, id); select(id, true); } else load(id);
     poll();
   }
+  // Sends the ids in requests the server accepts, one after the other. It never rejects: a request that fails marks its ids and
+  // every id not yet sent as refused with the reason, because the earlier requests were already applied on the server.
+  async function sendDiscards(ids) {
+    const parts = [], chunks = C.batchChunks(ids);
+    for (let i = 0; i < chunks.length; i++) {
+      try {
+        parts.push(C.batchOutcome(await api('/live/inbox/discard', { ids: chunks[i] })));
+      } catch (e) {
+        const rest = [].concat(...chunks.slice(i));
+        parts.push({ done: [], failed: rest.map(id => ({ id, reason: e.message })) });
+        break;
+      }
+    }
+    const outcome = C.mergeOutcomes(parts);
+    // a refused clip was usually decided or deleted elsewhere: learn its real state
+    if (outcome.failed.length) await fetchItems(outcome.failed.map(f => f.id), true).catch(() => {});
+    return outcome;
+  }
   // Discards every clip still open in the expiring filter. The answer is applied to the queue as it is NOW: a tab change
-  // during the request rebuilt it from the server, and a write from the old snapshot would bring discarded clips back.
+  // during the requests rebuilt it from the server, and a write from the old snapshot would bring discarded clips back.
   async function discardRest() {
     const ids = batchIds();
     if (!ids.length || S.busy) return;
@@ -769,33 +790,32 @@
     S.busy = true;
     renderPlayer();
     renderBatch();
-    let outcome = null, error = null;
+    let outcome;
+    try { outcome = await sendDiscards(ids); } finally { S.busy = false; }
+    let retry = false;
     try {
-      outcome = C.batchOutcome(await api('/live/inbox/discard', { ids }));
-      // a refused clip was usually decided or deleted elsewhere: learn its real state
-      if (outcome.failed.length) await fetchItems(outcome.failed.map(f => f.id), true).catch(() => {});
-    } catch (e) { error = e; }
-    S.busy = false;
-    if (error) {
-      if (gen === S.gen) S.batch = { error: T('batch.failed', { n: ids.length }), detail: error.message };
-      else toast(T('batch.failed', { n: ids.length }));
+      const text = C.batchText(outcome, lang);
+      if (gen !== S.gen) { toast(text, null, UNDO_MS); poll(); return; }
+      const stale = outcome.failed.filter(f => isGone(f.id) || (S.items[f.id] && S.items[f.id].review !== 'new')).map(f => f.id);
+      const left = new Set(outcome.done.concat(stale)), selected = S.queue.selected;
+      outcome.done.forEach(() => bump('discarded'));
+      for (const id of left) if (id !== selected) S.queue = C.markDecided(S.queue, id);
+      // the panel stays only when nothing was discarded and some clips remain to retry; every other outcome is a toast
+      retry = !outcome.done.length && batchIds().some(id => !left.has(id));
+      S.batch = retry ? { error: text, detail: [...new Set(outcome.failed.map(f => f.reason).filter(Boolean))].join('\n') } : null;
+      if (!retry) toast(text, outcome.done.length ? { label: T('tab.discarded_short'), run: showDiscarded } : null, UNDO_MS);
+      if (left.has(selected)) leave(selected); else renderAfterQueue();
+      poll();
+    } finally {
       renderPlayer();
-      renderAfterQueue();
-      refocus(true);
-      return;
+      renderBatch();
+      if (retry) ui.batchYes.focus({ preventScroll: true }); else refocus(true);
     }
-    const text = C.batchText(outcome, lang);
-    if (gen !== S.gen) { toast(text, null, UNDO_MS); poll(); return; }
-    const stale = outcome.failed.filter(f => isGone(f.id) || (S.items[f.id] && S.items[f.id].review !== 'new')).map(f => f.id);
-    const left = new Set(outcome.done.concat(stale)), selected = S.queue.selected;
-    outcome.done.forEach(() => bump('discarded'));
-    for (const id of left) if (id !== selected) S.queue = C.markDecided(S.queue, id);
-    if (outcome.done.length || !outcome.failed.length) toast(text, { label: T('tab.discarded_short'), run: showDiscarded }, UNDO_MS);
-    S.batch = outcome.done.length ? null : { error: text, detail: outcome.failed.map(f => f.reason).filter(Boolean).join('\n') };
-    if (left.has(selected)) leave(selected); else renderAfterQueue();
-    renderPlayer();
-    refocus(true);
-    poll();
+  }
+  function closeBatch() {
+    S.batch = null;
+    renderBatch();
+    if (!ui.batchBtn.hidden) ui.batchBtn.focus({ preventScroll: true }); else refocus(true);
   }
   function showDiscarded() {
     S.tab = 'discarded';
@@ -884,7 +904,7 @@
   }
   // Escape closes the innermost open panel; true when it closed one
   function closeTopPanel() {
-    if (S.batch) { S.batch = null; renderBatch(); refocus(true); return true; }
+    if (S.batch) { closeBatch(); return true; }
     if (!ui.help.hidden) { setHelp(false); return true; }
     if (!ui.healthBox.hidden) { ui.healthBtn.click(); ui.healthBtn.focus(); return true; }
     return false;
