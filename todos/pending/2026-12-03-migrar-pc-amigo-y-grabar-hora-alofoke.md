@@ -11,6 +11,7 @@ prioridad: P1
 La primera etapa de clips en vivo ya está en `main` del fork (60d7207). El CI pasó las pruebas unitarias en Windows, Ubuntu y macOS (run 47263297638, lanzado a mano). Pero quedan dos pasos manuales que solo Camilo y su amigo pueden hacer:
 
 1. **Migrar el PC del amigo (Windows).** Su instalación todavía apunta al proyecto original, así que **Update now** no le trae nada.
+   - Actualización 2026-12-04 (según Camilo): el PC del amigo ya sigue el fork, así que cada push a `main` le llega como actualización. El amigo no está disponible para probar antes de un push. Las comprobaciones de abajo siguen sin hacerse.
    - Con instalador: descargar `NeonClipping-Setup.bat` del fork (https://raw.githubusercontent.com/CamiloMaria/neonclipping/main/NeonClipping-Setup.bat) en una carpeta sin `install.ps1` y ejecutarlo. Conserva `data/`, `models/` y los ajustes (lista `KEEP` en `updater.py`).
    - Con `git clone`: `git remote set-url origin https://github.com/CamiloMaria/neonclipping` y luego `git pull`.
    - Comprobar:
