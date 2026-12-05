@@ -165,6 +165,7 @@ class Settings(Wired):
         os.environ['NEONCLIPPING_DATA_DIR'] = str(self.data)
         importlib.reload(self.A)
         self.store = live_store.open_store(self.data)
+        self.addCleanup(self.store.close)
         with patch.object(self.A, 'STORE', self.store), patch.object(self.A, 'STORE_TRIED', False):
             client = TestClient(self.A.app, client=('127.0.0.1', 40001), base_url=PC)
             self.assertEqual(client.get('/live/settings').json()['speed'], {'small': result})
