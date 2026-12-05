@@ -197,10 +197,8 @@ body:has(#bandeja-view:not([hidden])) :is(main > header, main > footer, #readine
 .lv-root[data-narrow] .lv-player[hidden]{display:none}
 .lv-root[data-narrow] .lv-left{flex:0 0 min(100%,270px);width:min(100%,270px)}
 .lv-root[data-narrow] .lv-right{flex:1 1 280px}
-.lv-root[data-narrow] .lv-actions{display:grid;grid-template-columns:1fr 1fr;grid-template-areas:"discard keep"}
+.lv-root[data-narrow] .lv-actions{display:grid;grid-template-columns:1fr 1fr}
 .lv-root[data-narrow] .lv-actions .primary,.lv-root[data-narrow] .lv-actions .secondary{min-height:56px}
-.lv-root[data-narrow] .lv-keep{grid-area:keep}
-.lv-root[data-narrow] .lv-discard{grid-area:discard}
 .lv-root[data-narrow] .lv-more,.lv-root[data-narrow] .lv-pos{display:inline-flex}
 .lv-root[data-narrow] .lv-more,.lv-root[data-narrow] .lv-extra{grid-column:1/-1}
 .lv-root[data-narrow] .lv-extra{display:none}

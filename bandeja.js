@@ -474,6 +474,12 @@
     ui.more.setAttribute('aria-expanded', String(S.extraOpen));
     fitVideo();
   }
+  // Tab order follows the picture: Descartar left of Guardar in the one-clip layout, Guardar first otherwise
+  function orderActions(narrow) {
+    const focused = document.activeElement;
+    ui.actions.insertBefore(narrow ? ui.discard : ui.keep, ui.actions.firstChild);
+    if (focused && focused !== document.activeElement && ui.actions.contains(focused)) focused.focus({ preventScroll: true });
+  }
   // the video takes what is left of the window under the header and above the actions, so every button and the title stay on screen
   function fitVideo() {
     if (!root || root.hidden || ui.player.hidden) return;
@@ -994,7 +1000,7 @@
         narrowFrame = 0;
         if (!root.clientWidth) return;
         const narrow = root.clientWidth < NARROW_PX;
-        if (root.hasAttribute('data-narrow') !== narrow) root.toggleAttribute('data-narrow', narrow);
+        if (root.hasAttribute('data-narrow') !== narrow) { root.toggleAttribute('data-narrow', narrow); orderActions(narrow); }
         fitVideo();
       });
     }).observe(root);
