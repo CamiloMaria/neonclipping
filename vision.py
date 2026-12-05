@@ -37,8 +37,8 @@ def model():
 
 def describe(name,jpeg):
     import smart
-    prompt=('Describe only what is visibly present in this gameplay/video frame in one short sentence. '
-            'Ignore webcam faces, subtitles, HUD and interface text. Name a vehicle/object only if clear. '
+    prompt=('Describe only what is visibly present in this frame from a live show, podcast or reality TV video in one short sentence. '
+            'Ignore webcam faces, subtitles, on-screen graphics and interface text. Name a vehicle/object only if clear. '
             'Do not infer a story, intent, outcome or an event between frames. If blank or unclear, say so.')
     payload=smart._payload(name,prompt,110,0)
     payload.pop('format',None)

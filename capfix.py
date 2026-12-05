@@ -35,7 +35,7 @@ def _prompt(words, title):
     safe_title = _CTRL.sub(' ', str(title or '')).replace('<', '(')[:160]
     return ('These are the words of a short video clip\'s captions, one per line with its number, written by a speech model or YouTube. '
             'Rewrite each word so the captions read correctly: numbers as digits (eleven -> 11, twenty five -> 25), correct spelling of names, '
-            'games and brands (GTA, Vice City, Rockstar, Lamborghini), fix obvious mishearings, capitalise sentence starts and names, and put '
+            'places, shows and brands (Alofoke, Santo Domingo, Netflix, Lamborghini), fix obvious mishearings, capitalise sentence starts and names, and put '
             'sentence punctuation (. ? !) on the word it follows. Hindi words are written in Roman letters (Hinglish) the way people type in chats '
             '(ja raha hoon, kya hua, bhai): keep them in Roman letters, never translate them into English and never use Devanagari. '
             'Do not reword, summarise or censor. Return JSON {"words": [...]} with EXACTLY one string per input line, in the same order. '

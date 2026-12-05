@@ -28,7 +28,8 @@ class WholePass(unittest.TestCase):
     def test_prompt_scouts_live_entertainment_and_still_formats(self):
         self.assertTrue(wholepass.PROMPT.startswith('You are a clip scout for short videos from live entertainment shows, podcasts and reality TV'))
         self.assertNotIn('gaming', wholepass.PROMPT.lower())
-        got = wholepass.PROMPT.format(game='', n=3, lo=20, hi=45, lines='[1.0] hola')
+        got = wholepass.PROMPT.format(game='Known game: Fortnite. ', n=3, lo=20, hi=45, lines='[1.0] hola')
+        self.assertIn('Known game: Fortnite. Pick up to 3 moments', got)
         self.assertIn('Pick up to 3 moments', got)
         self.assertIn('20 to 45 seconds', got)
         self.assertIn('<transcript>\n[1.0] hola\n</transcript>', got)

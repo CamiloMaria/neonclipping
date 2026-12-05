@@ -1,4 +1,4 @@
-import io,json,tempfile,unittest
+import base64,io,json,tempfile,unittest
 from pathlib import Path
 from unittest.mock import patch
 from fastapi import FastAPI,HTTPException
@@ -11,6 +11,17 @@ class VisualReview(unittest.TestCase):
             result=vision.inspect_facecam('source.mp4',2,{'x':.1,'y':.1,'w':.2,'h':.3},'gemma4:test',True)
         image.assert_called_once()
         self.assertEqual({'facecam':'yes','reaction':'laugh'},result)
+    def test_frame_prompt_describes_live_show_frames_and_sends_the_image(self):
+        sent={}
+        def payload(model,prompt,tokens,temperature):
+            sent['prompt']=prompt;return {'model':model}
+        response=io.BytesIO(json.dumps({'response':'A host sits at a desk.'}).encode())
+        with patch('smart._payload',payload),patch('vision.urllib.request.urlopen',return_value=response) as call:
+            self.assertEqual(vision.describe('gemma4:test',b'jpeg'),'A host sits at a desk.')
+        self.assertTrue(sent['prompt'].startswith('Describe only what is visibly present in this frame from a live show, podcast or reality TV video in one short sentence. '))
+        self.assertNotRegex(sent['prompt'].lower(),r'gameplay|\bhud\b')
+        self.assertIn('Do not infer a story',sent['prompt'])
+        self.assertIn(base64.b64encode(b'jpeg').decode(),call.call_args[0][0].data.decode())
     def test_structured_model_output_is_readable_text(self):
         self.assertEqual(vision.clean_description('{"description":"A plane is visible."}'),'A plane is visible.')
     def test_unsupported_vision_only_model_is_not_advertised(self):

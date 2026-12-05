@@ -93,6 +93,14 @@ class Nukta(unittest.TestCase):
         got = [translit.to_hinglish(w) for w in ('कपड़े', 'पड़ेगा', 'थोड़ा', 'थोड़ा')]
         self.assertEqual(got, ['kapde', 'padega', 'thoda', 'thoda'])
 
+class SpeechPrompts(unittest.TestCase):
+    def test_hindi_priming_is_about_live_shows_not_games(self):
+        for text in (captions.ROMAN_PROMPT, captions.DEVA_PROMPT):
+            self.assertNotRegex(text, r'(?i)GTA|गेमिंग|गेमप्ले|gaming|gameplay')
+        self.assertIn('live show', captions.ROMAN_PROMPT)
+        self.assertIn('लाइव शो', captions.DEVA_PROMPT)
+        self.assertIn('पॉडकास्ट', captions.DEVA_PROMPT)
+
 
 if __name__ == '__main__':
     unittest.main()

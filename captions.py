@@ -4,8 +4,8 @@ from translit import to_hinglish
 import contextlib,json,os,re,threading,subprocess,time
 MODELS={}
 FALLBACK={}   # set while the speech model is the small fallback, so the UI can say so
-ROMAN_PROMPT='Aaj hum GTA 6 ke baare mein baat karenge, yeh bahut mast hai. Kya haal hai bhai, chalo shuru karte hain. Matlab ekdum sahi hai, nahi yaar, bilkul.'
-DEVA_PROMPT='यह हिंदी और अंग्रेज़ी में गेमिंग वीडियो है। GTA, गेमप्ले, क्लिपिंग, वीडियो, टूल।'
+ROMAN_PROMPT='Aaj hum is live show ke baare mein baat karenge, yeh bahut mast hai. Kya haal hai bhai, chalo shuru karte hain. Matlab ekdum sahi hai, nahi yaar, bilkul.'
+DEVA_PROMPT='यह हिंदी और अंग्रेज़ी में लाइव शो या पॉडकास्ट का वीडियो है। रियलिटी टीवी, क्लिपिंग, वीडियो, इंटरव्यू।'
 
 def large_v3():
     snaps=list((Path.home()/'.cache/huggingface/hub/models--Systran--faster-whisper-large-v3/snapshots').glob('*'))
