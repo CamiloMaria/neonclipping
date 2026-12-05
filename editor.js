@@ -27,7 +27,7 @@
     const g = '#4a4a5a', c = 'var(--hue-5)';
     const r = (x, y, w, h, f) => '<rect x="' + x + '" y="' + y + '" width="' + w + '" height="' + h + '" rx="2" style="fill:' + f + '"/>';
     const body = {
-      stack: r(0, 0, 36, 22, c) + r(0, 22, 36, 42, g), bottom: r(0, 0, 36, 42, g) + r(0, 42, 36, 22, c), blur: r(0, 0, 36, 64, '#2a2a38') + r(0, 18, 36, 28, g), fill: r(0, 0, 36, 64, g), game: r(0, 0, 36, 64, g) + '<text x="18" y="36" font-size="9" fill="#fff" text-anchor="middle">🎮</text>',
+      stack: r(0, 0, 36, 22, c) + r(0, 22, 36, 42, g), bottom: r(0, 0, 36, 42, g) + r(0, 42, 36, 22, c), blur: r(0, 0, 36, 64, '#2a2a38') + r(0, 18, 36, 28, g), fill: r(0, 0, 36, 64, g), game: r(0, 0, 36, 64, g) + r(5, 16, 26, 32, '#6a6a7e'),
       pip_tl: r(0, 0, 36, 64, g) + r(3, 3, 14, 14, c), pip_tr: r(0, 0, 36, 64, g) + r(19, 3, 14, 14, c), pip_bl: r(0, 0, 36, 64, g) + r(3, 47, 14, 14, c), pip_br: r(0, 0, 36, 64, g) + r(19, 47, 14, 14, c),
       circle: r(0, 0, 36, 64, g) + '<circle cx="18" cy="48" r="9" style="fill:' + c + '"/>', side: r(0, 0, 18, 64, c) + r(18, 0, 18, 64, g),
     }[id] || r(0, 0, 36, 64, g);
@@ -406,7 +406,7 @@
         '<p class="muted">Tip: drag the captions on the preview to move them.</p>';
     } else if (tab === 'framing') {
       pane.innerHTML = '<h4>Layout</h4><div class="ed-lays">' + LAYOUTS.map(([k, n]) => '<button type="button" class="ed-lay' + (st.layout === k ? ' on' : '') + '" data-layout="' + k + '">' + layoutSvg(k) + '<small>' + n + '</small></button>').join('') + '</div>' +
-        '<h4>Camera and game boxes: drag a box, drag its corner to resize</h4><div class="ed-framewrap"><canvas id="ed-frame" class="ed-frame"></canvas></div>' +
+        '<h4>Camera and set boxes: drag a box, drag its corner to resize</h4><div class="ed-framewrap"><canvas id="ed-frame" class="ed-frame"></canvas></div>' +
         '<h4>Shape</h4><div class="ed-row">' + ASPECTS.map(([k, n]) => chip('data-aspect="' + k + '"', n, st.aspect === k)).join('') + '</div>' +
         '<h4>Export for</h4><div class="ed-row">' + PRESETS.map(([k, n]) => chip('data-preset="' + k + '"', n, st.preset === k)).join('') + '</div><p class="muted">' + presetNote() + '</p>';
       drawFrame();
@@ -438,7 +438,7 @@
     const x = c.getContext('2d'); if (v.readyState >= 2 && v.videoWidth) x.drawImage(v, 0, 0, c.width, c.height); else { x.fillStyle = '#111'; x.fillRect(0, 0, c.width, c.height); }
     // Colours come from the page's tokens at draw time, so both themes get theirs; the labels are the dictionary's SET and CÁMARA.
     const token = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
-    [['game', '--hue-5', 'GAME'], ['cam', '--hue-1', 'CAM']].forEach(([k, hue, name]) => {
+    [['game', '--hue-5', 'SET'], ['cam', '--hue-1', 'CAM']].forEach(([k, hue, name]) => {
       const r = st[k], col = token(hue), label = window.I18n ? I18n.t(name) : name;
       x.lineWidth = 3; x.strokeStyle = col; x.fillStyle = col; x.globalAlpha = .13; x.fillRect(r.x * c.width, r.y * c.height, r.w * c.width, r.h * c.height); x.globalAlpha = 1;
       x.strokeRect(r.x * c.width, r.y * c.height, r.w * c.width, r.h * c.height);

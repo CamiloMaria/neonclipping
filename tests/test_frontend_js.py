@@ -34,7 +34,7 @@ class FrontendJsTests(unittest.TestCase):
         self.assertIn("gaming: { label: 'Live neon', caption_style: 'gta'", read('editor.js'))
         for name in ('index.html', 'mobile.html', 'editor.js', 'right-bar.js', 'composer.js'):
             source = read(name)
-            for old in ('GTA Neon', 'Gaming neon', 'Face + gameplay', 'Gameplay + face', 'Gameplay only', 'Gameplay area'):
+            for old in ('🎮', 'GTA Neon', 'Gaming neon', 'Face + gameplay', 'Gameplay + face', 'Gameplay only', 'Gameplay area'):
                 self.assertNotIn(old, source, name + ': ' + old)
 
 
