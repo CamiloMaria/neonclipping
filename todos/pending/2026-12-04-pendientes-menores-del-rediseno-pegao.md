@@ -23,19 +23,22 @@ Diseño:
 Comprobaciones del navegador sensibles al reloj (`tests/e2e_ui.py`), sin arreglar:
 
 - `live-panel` espera 3 s el selector de archivos y `i18n` espera 12 s la actividad; no fallaron en las corridas completas, pero dependen del reloj real. (El paso "retry pauses" de `live-card`, que fallaba porque también medía la consulta de `/live-active` cada 8 s, ya mide solo `/live/<id>` desde b63ceea.)
+- Pruebas intermitentes medidas el 2026-12-04, todas anteriores a las últimas rondas: `live-panel` "Enter on the button did not open the file chooser" falló 1 de 6 en una copia limpia de b7a2231 y 1 vez en la corrida completa de 31a37c9 sobre la carpeta vacía. `library` "Tab out: focus fell to the page body" falla 3 de 10 en una copia limpia de 31a37c9. `load` con `right-bar.js` abortado abrió una vez a los 5,79 s en vez de unos 2,5 s; 4 repeticiones dieron 2,53 a 2,55 s. `test_live_chat_gate.test_armed_only_after_six_non_empty_buckets` falló en 2 corridas completas de la suite unitaria con servidores de prueba encendidos, y pasa con ellos apagados y 8 de 8 sola.
+- El recorrido `views` de `tests/e2e_ui.py` no intercepta `/campaigns/deals`, así que el servidor descarga las ofertas reales del sitio de Content Rewards. Además, cada carga de página consulta `/youtube-feed`, y el servidor actualiza la lista desde YouTube. La batería depende de la red en esos dos puntos.
 - En una corrida en Windows, en Firefox, en un dispositivo táctil real, con lector de pantalla o con un directo real no se ha probado nada del rediseño.
 
-Preguntas para el dueño (nada de esto es texto de la interfaz que se renderiza, por eso no se tocó):
+Nombre anterior fuera de la interfaz. El dueño decidió el 2026-12-04 renombrar solo lo visible, y eso se hizo en 31a37c9 y d3eaa3c: los mensajes de los instaladores y lanzadores están en español con el nombre Pegao, el webhook envía `"app": "Pegao"` y el User-Agent `Pegao`, y el issue de GitHub sale solo en español. Se quedan con el nombre anterior, a propósito y por compatibilidad:
 
-- `report.py:149-150`: el cuerpo prellenado del issue de GitHub sigue bilingüe inglés y hindi ("What happened / क्या हुआ"). Se ve en la página de GitHub, no en la aplicación.
-- `i18n-es.js:9`, `i18n-es.js:1550` y `i18n-es.js:1634` (líneas con `NEONCLIPPING_COOKIES_BROWSER` y `NEONCLIPPING_PEXELS_KEY`) y la guía de `ytdl.py:10-11`: las instrucciones que se muestran al usuario nombran variables de entorno `NEONCLIPPING_*`. Renombrarlas rompería instalaciones existentes.
-- `automation.py:103-105`: el webhook envía `"app": "NeonClipping"` y el User-Agent `NeonClipping` a servicios del usuario.
-- Los instaladores (`install.ps1`, `install.sh`, `NeonClipping-Setup.bat`, `run.ps1`, `run.sh`), la carpeta de datos, los módulos de Python, las claves de `localStorage` (`neonclipping-preset`, `ajay-crop`) y los PDF de `docs/guide/` conservan el nombre y los créditos anteriores.
-- La URL del repositorio para reportar problemas contiene `neonclipping` (`CamiloMaria/neonclipping`, `report.py:16`); el enlace "abrir en GitHub" del diálogo de reporte se arma con ella (`report.py:152`).
+- las variables de entorno `NEONCLIPPING_*` que nombran las instrucciones (`i18n-es.js` con `NEONCLIPPING_COOKIES_BROWSER` y `NEONCLIPPING_PEXELS_KEY`, y la guía de `ytdl.py:10-11`);
+- las carpetas de instalación y de datos, los módulos de Python y las claves de `localStorage` (`neonclipping-preset`, `ajay-crop`);
+- los nombres de archivo de los que dependen enlaces y pruebas (`NeonClipping-Setup.bat`, `Start-NeonClipping*.bat`, `neonclipping.ico`);
+- la URL del repositorio `CamiloMaria/neonclipping` (`report.py:16`, y el enlace "abrir en GitHub" de `report.py:152`).
+
+Los PDF de `docs/guide/` siguen con el nombre y los créditos anteriores.
 
 Revisión final de toda la rama `pegao-ui` (2026-12-04, sobre 5ab47af; la corrección posterior llegó hasta b63ceea), menores que no entraron en la corrección:
 
-- `shortcut.py:48`, `:62`, `:70`: el botón "Escritorio + menú Inicio" ahora escribe `Pegao.lnk` (`Pegao.command`, `pegao.desktop`) y deja el `NeonClipping.lnk` que crea `install.ps1:223`, así que quien lo pulsa queda con dos accesos directos. Antes reemplazaba el mismo. Arreglo propuesto: borrar solo los nombres viejos exactos que `create()` escribía antes. Visto en el código, no probado en Windows.
+- Resuelto en e4c9b60 y d3eaa3c: el botón "Escritorio + menú Inicio" (`shortcut.py`) dejaba un segundo acceso directo con el nombre anterior. Ahora borra solo los nombres exactos que escribía antes, y el instalador hace lo mismo con los suyos.
 - Foco del teclado: después de borrar un clip desde el menú ⋯ de la tarjeta, `refreshLibrary` (`library.js:21`) reconstruye todas las tarjetas y el foco cae en `<body>`. Lo mismo pasa con el botón "Crear clips" del estado vacío (`app.js:183`, `app.js:211`), que cambia de vista y deja el foco en un botón oculto. Ya pasaba en `main`.
 - El estado detenido o terminado del directo no enlaza a Mis clips (`app.js:452`, `LIVE_OVER`). La tabla de estados del diseño pide un resumen con enlace; hoy solo se ve el texto del servidor (`live_session.py:395`, `:493`).
 - El error de Mis clips no tiene botón "Reintentar" (`app.js:12`, `failLibrary`). Campañas (`campaigns.js:226-230`) y YouTube (`youtube-feed.js:154`) sí lo tienen.
@@ -84,9 +87,33 @@ Revisión de la corrección final (5ab47af..b63ceea), menores:
 - El conteo de botones primarios (`JS_PRIMARIES` en `tests/e2e_ui.py`) ya no cuenta casillas, radios, `summary`, `select` ni `label`. En Creadores, cada interruptor Auto marcado va relleno de naranja (`youtube-feed.css:51`) junto al botón primario `#creator-add`. Falta que el dueño decida si un interruptor cuenta como control relleno.
 - `app.js:14` (`failOpening`) depende de `checkVisibility` (Firefox 106 o superior, Safari 17.4 o superior). No se probó en navegadores más viejos.
 
+Revisión visual del diseño (2026-12-04, sobre 9a31b9c), detalles de pulido que no entraron en la ronda de arreglos:
+
+- Tamaño del título de cada vista: 30 px en Crear clips, Mis clips y Editor de clips, pero 33,6 px en YouTube y Creadores. A 375 px mide 26, 25,6 y 30 px. El título de Mis clips además queda unos 30 px más abajo (visto en capturas, no medido). Una sola regla para el `h2` de cada vista (30 px; 26 px a 760 px o menos) y un mismo margen superior.
+- El lema del pie (`main > footer span`) lleva `letter-spacing: 1px` sobre minúsculas, solo aparece en Crear clips y Mis clips, y su texto es de ambiente, no de utilidad. Quitarlo, o quitarle el espaciado, y usar el mismo pie en todas las vistas o en ninguna.
+- El título de Mis clips es un titular publicitario a dos tonos ("Tus clips, *listos para usar.*") mientras la navegación dice "Mis clips". Titularlo "Mis clips", en un solo color.
+- Detalles del texto: el paso 3 dice "Prensa Hacer clips" (en otros lugares "pulsa") y el paso 2 dice "Elegir" entre imperativos ("Elige"). Hay un espacio antes del punto en "acceso desde el teléfono . Windows". Los cargadores usan tres puntos en vez de "…" ("Revisando YouTube...", "Revisando las campañas abiertas...", "Esperando una sesión en vivo..."). Las horas siguen la configuración del navegador ("Actualizado 5:34 PM" con `lang=es`; con `es-DO` sale "5:34 p. m."). El ejemplo del glosario usa inglés ("pulis" → "police"). Mis clips vacío dice "Exporta un momento" mientras la acción se llama de otra forma.
+- El estado "no disponible" de YouTube repite "YouTube no está disponible por ahora. Se reintenta automáticamente." dos veces y aun así dice "No hay directos entre los creadores revisados." Mostrar un solo mensaje con "Intentar de nuevo" y ocultar el contenido de las secciones.
+- "Descargar MP4" es un botón con borde en las tarjetas de Mis clips, pero un enlace de texto en la tarjeta del directo. Los `<video>` de los clips no tienen póster, así que se ven cajas grises hasta que carga el video. Dos `<canvas>` no tienen etiqueta ni `aria-hidden`.
+- Seis puntos medios en la línea de resumen y en los datos de las tarjetas. En una herramienta es aceptable; el resumen se leería mejor como fichas.
+- Ampliaciones a puntos de arriba: también son íconos emoji 🤖 🧰 🗑 ☑. En la barra derecha, un H4 "Posición" sigue directo al H2 de la página, sin H3 de por medio. Mis clips no tiene búsqueda ni filtro de texto, algo que hará falta cuando la biblioteca crezca.
+
+Revisión de las rondas de arreglos de diseño y de decisiones del dueño (9a31b9c..b950b66), menores:
+
+- La prueba de foco de Actividad no distingue el arreglo en "Reintentar": con el `replaceChildren` incondicional de vuelta sigue en verde en Chromium headless. Sí distinguen el arreglo "Detalles", "Copiar texto" y "Cancelar" en una fila que cambia.
+- Las pruebas de `mountRows` en `tests/js/primary.test.js` usan un anfitrión falso sin DOM real, así que no ven lo que pasa al quitar y volver a insertar nodos.
+- La comprobación `load` con `i18n.js` abortado no puede fallar por inglés, porque la compuerta de primera pintura no espera al traductor. Solo prueba que la página no queda en blanco.
+- `test_wholepass` formatea el prompt con `game=''`, así que quitar `{game}` no lo pone en rojo. Las pruebas de la tarjeta de Campañas y del texto por defecto de la publicación solo leen el código, no comprueban el comportamiento.
+- `test_shortcut` en Windows: el PowerShell falso crea el `.lnk`, y eso es lo que satisface la comprobación `link.exists()`. La llamada real a `CreateShortcut` nunca corre.
+- En Actividad, "Reintentar" queda deshabilitado si el POST falla y la fila no cambia (ya pasaba antes). `#composer-summary` tiene `role=status`, así que se vuelve a anunciar en cada cambio.
+- `NeonClipping-Setup.bat` está guardado con fines de línea LF y `.gitattributes` no tiene regla para `*.bat`. Nunca se ha ejecutado en cmd.
+- Los User-Agent de `updater.py:27` y `llm.py:41`, `:165` siguen diciendo `NeonClipping`. El servicio del llavero `NeonClipping Social` se dejó igual a propósito: renombrarlo dejaría huérfanos los inicios de sesión guardados. El README y `docs/index.html` siguen con el nombre viejo, y no se regeneraron las capturas de `docs/guide/`.
+- El banner del instalador ya no dice "By Ajay K Meena", porque la prueba de cambio de nombre marca el nombre del autor original. La atribución sigue en LICENSE y NOTICE.
+- Ninguno de los instaladores ni lanzadores `.ps1`, `.bat` y `.sh` se ha ejecutado en Windows ni macOS. El texto es ASCII a propósito (sin tildes), porque PowerShell 5.1 y cmd leen mal otras codificaciones.
+
 Preguntas para el dueño que salieron después:
 
-- Valores por defecto de videojuegos: `app.js:63` rellena el texto de la publicación con "#Gaming #Clips" y `wholepass.py:17` le pide a la IA ser "clip scout for short gaming and streaming videos".
+- Valores de videojuegos que siguen tras cambiar el texto de la publicación y el prompt de la IA (cfd35fe): los diseños "Face + gameplay" y "Gameplay only", la plantilla "Gaming neon", el estilo de subtítulos "GTA Neon" por defecto, los textos de los modos "Game aware" y "Game sounds", las palabras clave de intención y emoción, los prompts de videojuegos en captions, capfix y vision, y el filtro "Gaming" de Campañas. `games.GENERIC` no se usa en ningún lado.
 - Los tres canales Alofoke extra de `youtube_feed.py` (`CHANNELS`): AlofokeElIluminado, AlofokeMusicSounds y alofokepodcast.
 
 ## Solución

@@ -8,6 +8,8 @@ archivos:
   - "composer.js:251-254 (si cambia el HTML de la lista, la reconstruye y llama a showError en cada recuadro ya montado)"
   - "ui-state.js:62 (showError hace scrollIntoView del recuadro)"
   - "jobs.py:93 (el trabajo en curso reescribe `updated` cada 0,4 s)"
+cerrado: 2026-12-05
+estado: "completado — ab7627d arma las filas fuera de la página y conserva los recuadros de error; 0c2c086 evita reinsertar filas que no cambiaron, para no perder el foco; el control activity-stable de `tests/e2e_ui.py` (página abajo, Detalles abierto, 17 consultas de la cola con un trabajo avanzando) dejó la posición fija (1564 → 1564) en ambos temas y pasó en b950b66 sobre datos vacíos y con datos; al volver al `innerHTML` con `showError` se pone en rojo (1515 → 980, Detalles cerrado)"
 ---
 
 ## Problema
