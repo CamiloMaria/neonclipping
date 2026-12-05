@@ -32,6 +32,15 @@ def _write(path, text, mode=None):
         os.chmod(path, mode)
 
 
+def _drop_old(place, *names):
+    """Remove the shortcuts earlier versions made under their old name, by exact name, in the folder the new one went to."""
+    for name in names:
+        try:
+            (place / name).unlink(missing_ok=True)
+        except OSError:
+            pass
+
+
 def create():
     """Make the shortcuts for this computer. Returns {'made': [paths], 'note': text}."""
     system = platform.system()
@@ -54,6 +63,7 @@ def create():
             r = subprocess.run(['powershell', '-NoProfile', '-NonInteractive', '-Command', script], capture_output=True, text=True, timeout=30)
             if r.returncode == 0 and link.exists():
                 made.append(str(link))
+                _drop_old(place, 'NeonClipping.lnk')
         return {'made': made, 'note': 'Desktop and Start Menu shortcuts made.' if made else 'Windows did not allow the shortcut.'}
     opener = ROOT / 'open.sh'
     _write(opener, OPEN_SH, 0o755)
@@ -62,6 +72,7 @@ def create():
         cmd = desk / 'Pegao.command'
         _write(cmd, f'#!/bin/sh\n"{opener}"\n', 0o755)
         made.append(str(cmd))
+        _drop_old(desk, 'NeonClipping.command')
     elif desk.is_dir() or (Path.home() / '.local/share/applications').is_dir():
         entry = ('[Desktop Entry]\nType=Application\nName=Pegao\nComment=Long video to captioned clips\n'
                  f'Exec=sh "{opener}"\nTerminal=false\n')
@@ -70,6 +81,7 @@ def create():
                 f = place / 'pegao.desktop'
                 _write(f, entry, 0o755)
                 made.append(str(f))
+                _drop_old(place, 'neonclipping.desktop')
     return {'made': made, 'note': 'Shortcut made.' if made else 'No Desktop folder found.'}
 
 
