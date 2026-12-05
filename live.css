@@ -219,7 +219,7 @@ body.lv-phonebody{margin:0;background:var(--shell,#141210)}
 .lv-root.lv-phone .lv-back{padding:0 12px!important}
 .lv-root.lv-phone .lv-pos-btn{padding:0 14px!important;font-variant-numeric:tabular-nums}
 /* a tab never shrinks below its label: with a long count or a large font the row scrolls instead of one label running into the next */
-.lv-root .lv-phone-tabs{display:flex;width:100%;margin-top:6px;padding:2px;box-sizing:border-box;overflow-x:auto;-webkit-overflow-scrolling:touch}
+.lv-root .lv-phone-tabs{display:flex;flex-wrap:nowrap;width:100%;margin-top:6px;padding:2px;box-sizing:border-box;overflow-x:auto;-webkit-overflow-scrolling:touch}
 .lv-root .lv-phone-tabs button{flex:1 0 auto;padding:0 8px!important;white-space:nowrap}
 .lv-phone-chips{display:flex;gap:6px;margin:4px -4px 0;padding:4px;overflow-x:auto;-webkit-overflow-scrolling:touch}
 .lv-phone-chips .lv-chip{flex:none}
