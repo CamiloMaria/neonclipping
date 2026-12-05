@@ -816,7 +816,7 @@ def ai_allowed():
  used=live_call('usage',time.strftime('%Y-%m-%d')) if cap>0 else None
  return not used or used['calls']<cap
 
-def live_judge(text,language,key,allowed=True):
+def live_judge(text,language,key,allowed=True,style=None):
  """One Spanish judge call for a live clip; when it cannot run the clip gets a provisional title cut from its key line."""
  import smart,live_store
  error=None;out={}
@@ -826,7 +826,7 @@ def live_judge(text,language,key,allowed=True):
    m=smart._model()
    if not m:error='no model'
    elif len(text.split())<4:error='short'
-   else:out=smart._judge(m,text,language=language,categories=live_store.CATEGORIES)
+   else:out=smart._judge(m,text,language=language,categories=live_store.CATEGORIES,**({'style':style} if style else {}))
   except Exception as e:error=type(e).__name__;report.log_error('live judge',error)
  title=' '.join(smart._LINKS.sub('',str(out.get('title') or '')).split())
  if not out or not title:title=cut_words(smart._LINKS.sub('',key),60) or 'Clip en vivo'
@@ -875,7 +875,7 @@ def live_clip(sess,start,dur,why,chat_feature,clip_id,name,meta=None):
  else:words=[]
  text=' '.join(w['text'] for w in words);lap('captions')
  meta=meta or {};key=key_line(words,meta.get('why',''),lang)
- judged=live_judge(text,lang,key,allowed=ai_allowed());title,hook,llm=judged['title'],judged['hook'],judged['llm']
+ judged=live_judge(text,lang,key,allowed=ai_allowed(),style=live_routes.saved_style(live_call('get_setting','post_style')));title,hook,llm=judged['title'],judged['hook'],judged['llm']
  category=meta.get('category') or judged['category']
  live_call('set_clip_text',clip_id,category,key,judged['provisional'],judged['error'] or None)
  loud=None
@@ -916,7 +916,12 @@ def start_live(target,opts,creator=None,before=24,after=14,rollover_of=None):
  with LIVE_LOCK:
   if any(s_.state['status'] in ('starting','recording') and s_.id!=rollover_of for s_ in LIVE.values()):raise RuntimeError('A live session is already running. Stop it first.')
   clip_every=live_session.clip_interval(opts.get('clip_every',0))
-  language=live_session.live_language(opts.get('live_language') if creator is not None else opts.get('language'))
+  chosen=opts.get('live_language') if creator is not None else opts.get('language')
+  if chosen in (None,''):      # nobody chose: the PC default, unless it is unreadable
+   chosen=live_call('get_setting','live_language_default')
+   try:live_session.live_language(chosen)
+   except ValueError:chosen=None
+  language=live_session.live_language(chosen)
   sess=live_session.LiveSession(target,DATA,live_render,before,after)
   sess.creator=creator;sess.auto=bool(creator);sess.max_seconds=LIVE_AUTO_HOURS*3600 if creator else None
   sess.clip_every=clip_every;sess.transcriber=None
@@ -993,7 +998,7 @@ def speed_run(src,model):
   void=busy()      # a session or an export that ran meanwhile shared the machine: the numbers are kept but prove nothing
   if void:res=dict(res,void=True)
   live_call('set_setting','speed_test:'+model,json.dumps(res))
-  if not res['ok'] and not void and (live_call('get_setting','live_model') or 'default')==model:live_call('set_setting','live_transcript','off')    # rolling transcription would fall behind on this PC
+  if not void and (live_call('get_setting','live_model') or 'default')==model:live_call('set_setting','live_transcript','on' if res['ok'] else 'off')    # off: rolling transcription would fall behind on this PC; on again once the model keeps up
   SPEED['last']=res
  except Exception as e:
   SPEED['error']=f'The speed test failed ({type(e).__name__}).';report.log_error('speed test',str(e))     # the type only: the message can carry paths
@@ -1044,7 +1049,8 @@ def live_health_status():return HEALTH.status() if HEALTH else live_health.idle_
 def alerts_page():return HTMLResponse((ROOT/'alerts.html').read_text(encoding='utf-8'))
 
 import types,live_routes
-live_routes.register(app,types.SimpleNamespace(data=DATA,root=ROOT,store=live_store_handle,call=live_call,sessions=lambda:list(LIVE.values()),post_text=post_text))
+live_routes.register(app,types.SimpleNamespace(data=DATA,root=ROOT,store=live_store_handle,call=live_call,sessions=lambda:list(LIVE.values()),post_text=post_text,
+ judge=live_judge,ai_allowed=ai_allowed,speed_models=SPEED_MODELS,speed_state=lambda:dict(SPEED)))
 
 @app.get('/live/{lid}')
 def live_state(lid:str):

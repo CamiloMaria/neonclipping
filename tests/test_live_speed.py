@@ -239,6 +239,27 @@ class SpeedRoutes(Wired):
                 self.wait_idle()
             self.assertEqual(self.store.get_setting('live_transcript'), 'off')
 
+    def test_passing_test_turns_rolling_transcription_back_on(self):
+        self.recording('live_a')
+        self.store.set_setting('live_transcript', 'off')
+        with patch.object(self.A, '_dur', return_value=130.0):
+            with patch('live_transcript.speed_test', Mock(return_value=result(True, 'tiny'))):      # not the model rolling transcription uses
+                self.pc.post('/live/speed-test', json={'model': 'tiny'})
+                self.wait_idle()
+            self.assertEqual(self.store.get_setting('live_transcript'), 'off')
+            with patch('live_transcript.speed_test', Mock(return_value=result(True))):
+                self.pc.post('/live/speed-test', json={})
+                self.wait_idle()
+            self.assertEqual(self.store.get_setting('live_transcript'), 'on')
+            self.store.set_setting('live_transcript', 'off')
+            late = Mock(side_effect=lambda *a, **kw: self.A.state.update({'f' * 32: {'status': 'running'}}) or result(True))      # an export starts meanwhile
+            self.addCleanup(self.A.state.pop, 'f' * 32, None)
+            with patch('live_transcript.speed_test', late):
+                self.pc.post('/live/speed-test', json={})
+                done = self.wait_idle()
+        self.assertTrue(done['last']['void'])
+        self.assertEqual(self.store.get_setting('live_transcript'), 'off')      # a void pass proves nothing
+
     def test_speed_test_refused_while_live(self):
         self.recording('live_a')
         spy = Mock(return_value=result(True))

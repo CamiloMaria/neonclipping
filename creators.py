@@ -314,6 +314,25 @@ def attach(app, data, live, start_live):
             save(rows)
         return {'ok': True}
 
+    @app.post('/creators/{cid}/language')
+    def creators_language(cid: str, b: dict):
+        import live_session
+        value = b.get('live_language')
+        if not isinstance(value, str):
+            raise HTTPException(400, 'Choose Auto or a language from the list.')
+        try:
+            live_session.live_language(value)
+        except ValueError as err:
+            raise HTTPException(400, str(err)) from err
+        with lock:
+            rows = load()
+            c = find(rows, cid)
+            c['opts'] = {k: v for k, v in (c.get('opts') or {}).items() if k != 'live_language'}
+            if value:
+                c['opts']['live_language'] = value
+            save(rows)
+        return {'ok': True}
+
     @app.post('/creators/{cid}/check')
     def creators_check(cid: str):
         with lock:

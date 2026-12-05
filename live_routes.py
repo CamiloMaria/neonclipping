@@ -1,12 +1,16 @@
 """The review inbox routes: the queue of new live clips, keep and discard with undo, and the phone page.
 Everything the routes need from the app arrives in `ctx`; this module never imports the app."""
 import json
+import os
+import threading
 import time
 
 from fastapi import HTTPException
 from fastapi.responses import FileResponse
 
 import learn
+import live_moments
+import live_session
 import live_store
 import report
 import storage
@@ -18,6 +22,10 @@ DELETED = 'Este clip ya se borró.'
 KEPT = 'Este clip ya está guardado.'
 DISCARDED = 'Este clip ya está descartado.'
 MAX_ITEMS, MAX_BATCH = 50, 500
+CAPPED = 'Llegaste al tope diario de IA; el texto anterior se queda.'
+NOT_REGENERATED = 'No se pudo regenerar: '
+REASONS = {'cap': 'llegaste al tope diario de IA', 'no model': 'no hay un modelo de IA configurado', 'short': 'el clip casi no tiene texto'}
+MAX_KEYWORDS, MAX_KEYWORD, MAX_CAP, MAX_INSTRUCTION, MAX_EXAMPLES, MAX_EXAMPLE = 50, 40, 100000, 500, 3, 600
 LIVE_WEIGHTS = 'live_'     # the learning files of live clips, apart from the ones of VOD clips
 
 
@@ -37,7 +45,89 @@ def refusal(was, review, row, now):
     return None
 
 
+def style_of(raw):
+    """The saved post style as `{on, instruction, examples}`; anything unreadable is off and empty."""
+    try:
+        value = json.loads(raw or 'null')
+    except (TypeError, ValueError):
+        value = None
+    value = value if isinstance(value, dict) else {}
+    instruction, examples = value.get('instruction'), value.get('examples')
+    return {'on': value.get('on') is True, 'instruction': instruction if isinstance(instruction, str) else '',
+            'examples': [e for e in examples if isinstance(e, str)] if isinstance(examples, list) else []}
+
+
+def saved_style(raw):
+    """What the judge gets: the instruction and examples when the style is on, else None."""
+    style = style_of(raw)
+    return {k: style[k] for k in ('instruction', 'examples')} if style['on'] else None
+
+
+def invalid(field, why):
+    return HTTPException(400, f'{field}: {why}')
+
+
+def valid_settings(b, current_style, models):
+    """The `{setting key: stored value}` a settings body asks for, or the first 400 it earns; nothing is written here."""
+    writes = {}
+    if 'language' in b:
+        try:
+            live_session.live_language(b['language'])
+        except ValueError:
+            raise invalid('Idioma', 'elige Automático o un idioma de la lista.') from None
+        writes['live_language_default'] = b['language'] or 'es'
+    for key, setting, field in (('wholepass', 'live_wholepass', 'Pasada completa'), ('transcript', 'live_transcript', 'Transcripción continua')):
+        if key in b:
+            if not isinstance(b[key], bool):
+                raise invalid(field, 'debe ser sí o no.')
+            writes[setting] = 'on' if b[key] else 'off'
+    if 'keywords' in b:
+        words = b['keywords']
+        if not isinstance(words, list) or len(words) > MAX_KEYWORDS or not all(isinstance(w, str) and 1 <= len(w.strip()) <= MAX_KEYWORD for w in words):
+            raise invalid('Palabras clave', f'máximo {MAX_KEYWORDS}, de 1 a {MAX_KEYWORD} caracteres cada una.')
+        seen, unique = set(), []
+        for w in (w.strip() for w in words):
+            if w.casefold() not in seen:      # the first spelling stays
+                seen.add(w.casefold())
+                unique.append(w)
+        writes['live_keywords'] = json.dumps(unique, ensure_ascii=False)
+    if 'ai_daily_cap' in b:
+        cap = b['ai_daily_cap']
+        if not isinstance(cap, int) or isinstance(cap, bool) or not 0 <= cap <= MAX_CAP:
+            raise invalid('Tope diario de IA', f'un número entero de 0 a {MAX_CAP} (0 lo apaga).')
+        writes['ai_daily_cap'] = str(cap)
+    if 'model' in b:
+        if b['model'] not in models:
+            raise invalid('Modelo', 'elige uno de la lista.')
+        writes['live_model'] = '' if b['model'] == 'default' else b['model']
+    if 'post_style' in b:
+        given = b['post_style']
+        if not isinstance(given, dict):
+            raise invalid('Estilo del post', 'debe ser un objeto.')
+        style = dict(current_style)
+        if 'on' in given:
+            if not isinstance(given['on'], bool):
+                raise invalid('Estilo del post', 'activado debe ser sí o no.')
+            style['on'] = given['on']
+        if 'instruction' in given:
+            if not isinstance(given['instruction'], str) or len(given['instruction']) > MAX_INSTRUCTION:
+                raise invalid('Instrucción del estilo', f'texto de hasta {MAX_INSTRUCTION} caracteres.')
+            style['instruction'] = given['instruction'].strip()
+        if 'examples' in given:
+            examples = given['examples']
+            if not isinstance(examples, list) or not all(isinstance(e, str) for e in examples):
+                raise invalid('Ejemplos del estilo', 'deben ser una lista de textos.')
+            examples = [e.strip() for e in examples if e.strip()]
+            if len(examples) > MAX_EXAMPLES or any(len(e) > MAX_EXAMPLE for e in examples):
+                raise invalid('Ejemplos del estilo', f'hasta {MAX_EXAMPLES}, de {MAX_EXAMPLE} caracteres cada uno.')
+            style['examples'] = examples
+        writes['post_style'] = json.dumps(style, ensure_ascii=False)
+    return writes
+
+
 def register(app, ctx):
+    regenerating = threading.Lock()      # one regeneration at a time: the cap check, the model call and the writes are one step
+
     def store_or_503():
         store = ctx.store()
         if store is None:
@@ -182,6 +272,74 @@ def register(app, ctx):
         if b.get('review') not in live_store.REVIEWS:
             raise HTTPException(400, 'Estado no válido.')
         return change(store_or_503(), id, b['review'])
+
+    def settings_view(store):
+        def read(key, default=None):
+            value = store.get_setting(key)
+            return default if value is None else value
+
+        def json_of(key, kind):
+            try:
+                value = json.loads(read(key, 'null'))
+            except (TypeError, ValueError):
+                value = None
+            return value if isinstance(value, kind) else None
+        language = read('live_language_default') or 'es'
+        try:
+            live_session.live_language(language)
+        except ValueError:
+            language = 'es'
+        try:
+            cap = max(0, int(read('ai_daily_cap', 0) or 0))
+        except ValueError:
+            cap = 0
+        keywords = json_of('live_keywords', list)
+        model = read('live_model') or 'default'
+        speed = {m: r for m, r in ((m, json_of('speed_test:' + m, dict)) for m in ctx.speed_models) if r is not None}
+        return {'language': language, 'wholepass': read('live_wholepass') != 'off', 'transcript': read('live_transcript') != 'off',
+                'keywords': [str(k) for k in keywords] if keywords is not None else list(live_moments.DEFAULT_KEYWORDS), 'ai_daily_cap': cap,
+                'model': model if model in ctx.speed_models else 'default', 'post_style': style_of(read('post_style')),
+                'speed': speed, 'speed_running': bool(ctx.speed_state().get('running'))}
+
+    @app.get('/live/settings')
+    def settings_get():
+        return settings_view(store_or_503())
+
+    @app.post('/live/settings')
+    def settings_set(b: dict):
+        store = store_or_503()
+        writes = valid_settings(b, style_of(store.get_setting('post_style')), ctx.speed_models)
+        for key, value in writes.items():
+            store.set_setting(key, value)
+        return settings_view(store)
+
+    @app.post('/live/inbox/{id}/regenerate')
+    def inbox_regenerate(id: str, b: dict):
+        store = store_or_503()
+        with regenerating:
+            row = store.clip(id) if storage.HEX.match(id) else None
+            record = record_of(id) if row else None
+            if not listed(row, record):
+                raise HTTPException(404, GONE)
+            allowed = ctx.ai_allowed()
+            if not allowed:
+                raise HTTPException(429, CAPPED)
+            settings = record['settings']
+            text = ' '.join(str(w.get('text', '')) for w in settings.get('words') or [] if isinstance(w, dict))
+            judged = ctx.judge(text, settings.get('language'), row['key_line'] or '', allowed=allowed, style=saved_style(store.get_setting('post_style')))
+            if judged['provisional']:
+                raise HTTPException(502, NOT_REGENERATED + REASONS.get(judged['error'], judged['error'] or 'el modelo no respondió'))
+            fresh = {'title': judged['title'], 'description': judged['description'], 'hashtags': judged['hashtags']}
+            record['settings'] = {**settings, **fresh, 'post_caption': ctx.post_text(fresh)}
+            path = ctx.data / (id + '.json')
+            tmp = path.with_name(path.name + '.tmp')
+            try:
+                tmp.write_text(json.dumps(record, indent=2), encoding='utf-8')
+                os.replace(tmp, path)
+            finally:
+                tmp.unlink(missing_ok=True)
+            store.set_clip_text(id, category=judged['category'] if row['category'] is None else None, provisional=False, judge_error='')
+            return item(store.clip(id), expiry_since(store, time.time()))
 
     @app.get('/m/bandeja')
     def phone_page():
