@@ -45,6 +45,14 @@ class Split(unittest.TestCase):
         for needle in ('4 best moments', '25 to 55 seconds', 'ONLY a JSON array', '"start":"HH:MM:SS"', 'Never invent times'):
             self.assertIn(needle, p)
 
+    def test_prompt_looks_for_live_show_moments_and_keeps_every_part(self):
+        p = A.split('La Casa de Alofoke', fake_words(30), 30 * 60, parts=2, per_part=4, min_len=25, max_len=55, game_hint='Known game: Fortnite.')[0]['prompt']
+        self.assertIn('Prefer big reactions (shouting, laughing, "oh my god"), confrontations, funny moments, emotional peaks, surprises and clear jokes or reveals. Known game: Fortnite. Use only times', p)
+        self.assertNotRegex(p, r'crashes|chases|explosions|police')
+        self.assertIn('the video "La Casa de Alofoke"', p)
+        self.assertIn('[{"start":"HH:MM:SS","end":"HH:MM:SS","title":"short title","hook":"the first 8 words viewers will see"}]', p)
+        self.assertIn('If this part has nothing good, reply [].', p)
+
 
 class Answers(unittest.TestCase):
     def test_json_array_with_prose_and_fences(self):

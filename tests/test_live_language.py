@@ -18,7 +18,7 @@ import smart
 TARGET = ('youtube', 'abcdefghijk', 'https://www.youtube.com/watch?v=abcdefghijk')
 TEXT = 'Ella dijo que se iba de la casa mañana temprano.'
 # SHA-256 of the request body _judge sent for TEXT before it learned about languages (the VOD path must not change).
-VOD_PAYLOAD_SHA = '7f29c1d7340455d276e306cf07e3e71e44b020fc269b763bcfc49323bbc3ed17'
+VOD_PAYLOAD_SHA = 'ad5db09831c81abeb38f7540915f856b528e472e77bf685eed1cdc0a6f451400'
 
 
 def judge_payload(**kw):
@@ -52,6 +52,11 @@ class LanguageRules(unittest.TestCase):
 
     def test_judge_prompt_names_the_language(self):
         self.assertIn(b'in Spanish, whatever language', judge_payload(language='es'))
+
+    def test_judge_prompt_asks_for_show_topic_and_moment_hashtags(self):
+        body = judge_payload()
+        self.assertIn(b'what people would search for: the show, the topic, the moment', body)
+        self.assertNotIn(b'the game, the topic', body)
 
     def test_judge_prompt_without_language_is_unchanged(self):
         self.assertEqual(hashlib.sha256(judge_payload()).hexdigest(), VOD_PAYLOAD_SHA)
