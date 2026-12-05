@@ -18,6 +18,18 @@ test('queue advances by id after a decision', () => {
   assert.equal(core.nextAfter(q, 'a'), 'b');
   q = core.markDecided(q, 'c');
   assert.equal(core.nextAfter(q, 'b'), 'd');
+  const last = core.markDecided(core.createQueue(['a', 'b', 'c', 'd']), 'd');
+  assert.equal(core.nextAfter(last, 'd'), 'c');
+});
+
+test('undo puts a decided clip back in its place', () => {
+  let q = core.markDecided(core.markDecided(core.createQueue(['a', 'b', 'c']), 'a'), 'b');
+  const u = core.markUndecided(q, 'a');
+  assert.deepEqual(u.decided, ['b']);
+  assert.deepEqual(u.ids, ['a', 'b', 'c']);
+  assert.equal(core.nextAfter(core.markUndecided(q, 'b'), 'a'), 'b');
+  assert.deepEqual(core.markUndecided(q, 'zz').decided, ['a', 'b']);
+  assert.deepEqual(q.decided, ['a', 'b']);
 });
 
 test('deciding the last row selects the previous undecided', () => {
@@ -46,6 +58,9 @@ test('merge appends pending in server order', () => {
   assert.deepEqual(m.ids, ['a', 'b', 'z', 'y']);
   assert.deepEqual(m.pending, []);
   assert.equal(m.selected, 'a');
+  const gone = core.mergeArrivals(q, ['y', 'a', 'b']);
+  assert.deepEqual(gone.ids, ['a', 'b', 'y']);
+  assert.deepEqual(gone.pending, []);
 });
 
 test('position counts undecided only', () => {
@@ -55,15 +70,26 @@ test('position counts undecided only', () => {
   q = { ...q, selected: 'c' };
   assert.deepEqual(core.position(q), { index: 2, total: 3 });
   assert.deepEqual(core.position(core.createQueue([])), { index: 0, total: 0 });
+  const odd = core.markDecided({ ...core.createQueue(['a', 'b']), selected: 'b' }, 'b');
+  assert.deepEqual(core.position(odd), { index: 0, total: 1 });
 });
 
 test('shortcut ignores modifiers, repeat, text fields, dialogs, player and the off switch', () => {
   const map = { g: 'keep', d: 'discard', c: 'copy', j: 'next', ArrowDown: 'next', k: 'prev', ArrowUp: 'prev', ' ': 'play', '?': 'help' };
   for (const [key, action] of Object.entries(map)) assert.equal(core.shortcut(ev(key), ctx), action, key);
+  assert.equal(core.shortcut(ev('G'), ctx), 'keep');
   assert.equal(core.shortcut(ev('x'), ctx), null);
-  for (const m of ['ctrlKey', 'metaKey', 'altKey', 'repeat']) assert.equal(core.shortcut(ev('g', { [m]: true }), ctx), null, m);
-  for (const f of ['inText', 'inDialog', 'inPlayer']) assert.equal(core.shortcut(ev('g'), { ...ctx, [f]: true }), null, f);
-  assert.equal(core.shortcut(ev('g'), { ...ctx, enabled: false }), null);
+  for (const key of Object.keys(map)) {
+    for (const m of ['ctrlKey', 'metaKey', 'altKey', 'repeat']) assert.equal(core.shortcut(ev(key, { [m]: true }), ctx), null, key + m);
+    for (const f of ['inText', 'inDialog', 'inPlayer']) assert.equal(core.shortcut(ev(key), { ...ctx, [f]: true }), null, key + f);
+  }
+  // the off switch (false or missing) turns only the single letters off
+  for (const off of [{ ...ctx, enabled: false }, {}, { inText: false, inDialog: false, inPlayer: false }]) {
+    for (const key of ['g', 'd', 'c', 'j', 'k']) assert.equal(core.shortcut(ev(key), off), null, key);
+    for (const key of ['ArrowDown', 'ArrowUp', ' ', '?']) assert.equal(core.shortcut(ev(key), off), map[key], key);
+  }
+  assert.equal(core.shortcut(ev('g'), {}), null);
+  assert.equal(core.shortcut(ev('g'), null), null);
 });
 
 test('expiry text appears only within 12 h', () => {
@@ -74,6 +100,10 @@ test('expiry text appears only within 12 h', () => {
   assert.equal(core.expiryText({ expires_at: now + 90 }, now, 'es'), 'Se borra en 1 h');
   assert.equal(core.expiryText({ expires_at: null }, now, 'es'), null);
   assert.equal(core.expiryText({}, now, 'es'), null);
+  const real = 1790000000;
+  assert.equal(core.expiryText({ expires_at: real + 3 * h }, real, 'es'), 'Se borra en 3 h');
+  assert.equal(core.expiryText({ expires_at: (real + 3 * h) * 1000 }, real * 1000, 'es'), null);
+  assert.equal(core.expiryText({ expires_at: now + h }, undefined, 'es'), null);
   assert.match(core.expiryText({ expires_at: now + 3 * h }, now, 'en'), /3 h/);
 });
 
@@ -109,10 +139,19 @@ test('every key has es and en', () => {
   assert.equal(core.t('inbox.empty_discarded', 'es'), 'No hay descartes recientes.');
   assert.equal(core.t('inbox.empty_filter', 'es'), 'Este filtro no tiene clips');
   assert.equal(core.t('inbox.new_clips', 'es', { n: 3 }), '3 clips nuevos · Mostrar');
-  assert.equal(core.t('phone.last_kept', 'es', { titulo: 'Hola' }), 'Último guardado: Hola');
+  assert.equal(core.t('inbox.last_kept', 'es', { titulo: 'Hola' }), 'Último guardado: Hola');
   assert.equal(core.t('phone.hold_copy', 'es'), 'Mantén pulsado para copiar');
-  assert.equal(core.t('phone.kept_next', 'es', { frase: 'otro clip' }), 'Guardado. Siguiente: otro clip');
+  assert.equal(core.t('inbox.kept_next', 'es', { frase: 'otro clip' }), 'Guardado. Siguiente: otro clip');
   assert.equal(core.t('cat.none', 'es'), 'Sin categoría');
+  const more = [
+    ['inbox.counts', 'es', { n: 3, m: 4 }, '3 nuevos · 4 revisados hoy'], ['tab.kept', 'es', {}, 'Guardados de hoy'],
+    ['tab.discarded', 'es', {}, 'Descartados (10 min)'], ['action.copy', 'es', {}, 'Copiar texto'], ['action.download', 'es', {}, 'Descargar MP4'],
+    ['clip.post_text', 'es', {}, 'Texto para publicar'], ['filter.expiring', 'es', { n: 5 }, '5 clips se borran hoy'],
+    ['filter.expiring', 'en', { n: 5 }, '5 clips expiring today'], ['phone.card', 'es', { n: 2 }, '📥 Bandeja · 2 nuevos'],
+    ['live.open_inbox', 'es', { n: 4 }, 'Abrir Bandeja (4 nuevos)'], ['creator.language_pc', 'es', {}, 'Como la PC'],
+    ['creator.language_auto', 'es', {}, 'Automático'], ['creator.language', 'es', {}, 'Idioma'],
+  ];
+  for (const [k, lang, vars, want] of more) assert.equal(core.t(k, lang, vars), want, k + lang);
   assert.equal(core.t('no.such.key', 'es'), 'no.such.key');
   assert.equal(core.t('copy.done', 'xx'), 'Copiado');
 });

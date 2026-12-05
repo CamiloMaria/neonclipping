@@ -15,6 +15,7 @@
   };
   const undecided = q => q.ids.filter(id => !q.decided.includes(id));
   const markDecided = (q, id) => q.decided.includes(id) ? q : copy(q, { decided: q.decided.concat(id) });
+  const markUndecided = (q, id) => q.decided.includes(id) ? copy(q, { decided: q.decided.filter(d => d !== id) }) : q;
   function nextAfter(q, id) {
     const at = q.ids.indexOf(id);
     const open = i => q.ids[i] !== id && !q.decided.includes(q.ids[i]);
@@ -35,19 +36,21 @@
   }
   function position(q) {
     const open = undecided(q);
-    const at = q.selected === null ? -1 : q.ids.indexOf(q.selected);
+    const at = q.selected === null || q.decided.includes(q.selected) ? -1 : q.ids.indexOf(q.selected);
     const before = at < 0 ? 0 : q.ids.slice(0, at).filter(id => !q.decided.includes(id)).length;
     return { index: open.length && at >= 0 ? before + 1 : 0, total: open.length };
   }
 
   // ---- keyboard: one key, one action; anything that could be typing or a combo does nothing
   const KEYS = { g: 'keep', d: 'discard', c: 'copy', j: 'next', ArrowDown: 'next', k: 'prev', ArrowUp: 'prev', ' ': 'play', '?': 'help' };
-  function shortcut(event, context) {
-    if (!context || context.enabled !== true) return null; // a missing switch counts as off
+    function shortcut(event, context) {
+    if (!context) return null;
     if (event.ctrlKey || event.metaKey || event.altKey || event.repeat) return null;
     if (context.inText || context.inDialog || context.inPlayer) return null;
     const key = event.key && event.key.length === 1 ? event.key.toLowerCase() : event.key;
-    return Object.prototype.hasOwnProperty.call(KEYS, key) ? KEYS[key] : null;
+    const action = Object.prototype.hasOwnProperty.call(KEYS, key) ? KEYS[key] : null;
+    // the off switch turns the single-letter keys off; a missing switch counts as off. Arrows, Space and ? stay.
+    return action && /^[a-z]$/.test(key) && context.enabled !== true ? null : action;
   }
 
   // ---- language: the stored choice decides at first read; afterwards <html lang> is the source
@@ -56,28 +59,51 @@
 
   // ---- copy
   const strings = {
+    // inbox shell
     'inbox.title': { es: 'Bandeja', en: 'Inbox' },
+    'inbox.counts': { es: '{n} nuevos · {m} revisados hoy', en: '{n} new · {m} reviewed today' },
+    'inbox.loading': { es: 'Cargando clips', en: 'Loading clips' },
     'tab.new': { es: 'Nuevos', en: 'New' },
-    'tab.kept': { es: 'Guardados', en: 'Kept' },
-    'tab.discarded': { es: 'Descartados', en: 'Discarded' },
-    'action.keep': { es: 'Guardar', en: 'Keep' },
-    'action.discard': { es: 'Descartar', en: 'Discard' },
-    'action.undo': { es: 'Deshacer', en: 'Undo' },
-    'action.copy': { es: 'Copiar', en: 'Copy' },
-    'action.regenerate': { es: 'Regenerar texto', en: 'Regenerate text' },
-    'action.next': { es: 'Siguiente', en: 'Next' },
-    'action.prev': { es: 'Anterior', en: 'Previous' },
-    'action.play': { es: 'Reproducir', en: 'Play' },
-    'action.help': { es: 'Atajos de teclado', en: 'Keyboard shortcuts' },
-    'filter.expiring': { es: 'Se borran hoy', en: 'Deleted today' },
-    'position.of': { es: '{i} de {n}', en: '{i} of {n}' },
-    'expiry.in_hours': { es: 'Se borra en {n} h', en: 'Deletes in {n} h' },
+    'tab.kept': { es: 'Guardados de hoy', en: 'Kept today' },
+    'tab.discarded': { es: 'Descartados (10 min)', en: 'Discarded (10 min)' },
+    'tab.discarded_short': { es: 'Descartados', en: 'Discarded' },
+    'cat.all': { es: 'Todos', en: 'All' },
     'cat.none': { es: 'Sin categoría', en: 'Uncategorized' },
     'cat.gracioso': { es: 'Gracioso', en: 'Funny' },
     'cat.interesante': { es: 'Interesante', en: 'Interesting' },
     'cat.morbo': { es: 'Morbo', en: 'Gossip' },
     'cat.acción': { es: 'Acción', en: 'Action' },
     'cat.otro': { es: 'Otro', en: 'Other' },
+    'position.of': { es: '{i} de {n}', en: '{i} of {n}' },
+    'expiry.in_hours': { es: 'Se borra en {n} h', en: 'Deletes in {n} h' },
+    // actions
+    'action.keep': { es: 'Guardar', en: 'Keep' },
+    'action.discard': { es: 'Descartar', en: 'Discard' },
+    'action.undo': { es: 'Deshacer', en: 'Undo' },
+    'action.copy': { es: 'Copiar texto', en: 'Copy text' },
+    'action.download': { es: 'Descargar MP4', en: 'Download MP4' },
+    'action.download_short': { es: 'Descargar', en: 'Download' },
+    'action.regenerate': { es: 'Regenerar texto', en: 'Regenerate text' },
+    'action.regenerating': { es: 'Regenerando…', en: 'Regenerating…' },
+    'action.retry': { es: 'Reintentar', en: 'Retry' },
+    'action.details': { es: 'Detalles', en: 'Details' },
+    'action.more': { es: 'Más', en: 'More' },
+    'action.next': { es: 'Siguiente', en: 'Next' },
+    'action.prev': { es: 'Anterior', en: 'Previous' },
+    'action.play': { es: 'Reproducir', en: 'Play' },
+    'action.help': { es: 'Atajos de teclado', en: 'Keyboard shortcuts' },
+    // player
+    'clip.post_text': { es: 'Texto para publicar', en: 'Text to post' },
+    'clip.provisional_title': { es: 'Título provisional', en: 'Provisional title' },
+    'clip.gone': { es: 'Este clip ya no existe', en: 'This clip no longer exists' },
+    'copy.done': { es: 'Copiado', en: 'Copied' },
+    'copy.failed': { es: 'No se pudo copiar', en: 'Could not copy' },
+    'regen.failed': { es: 'No se pudo regenerar: {motivo}', en: 'Could not regenerate: {motivo}' },
+    'inbox.last_kept': { es: 'Último guardado: {titulo}', en: 'Last kept: {titulo}' },
+    'inbox.kept_next': { es: 'Guardado. Siguiente: {frase}', en: 'Kept. Next: {frase}' },
+    'inbox.discarded': { es: 'Descartado', en: 'Discarded' },
+    'discarded.deletes_at': { es: 'Se borra a las {hora}', en: 'Deleted at {hora}' },
+    // states
     'inbox.empty_new': { es: 'No hay clips por revisar. Empieza un directo en En vivo.', en: 'No clips to review. Start a stream in Live.' },
     'inbox.empty_wait': { es: 'Todavía no hay clips. El próximo repaso con IA es a las {hora}.', en: 'No clips yet. The next AI pass is at {hora}.' },
     'inbox.all_done': { es: 'Revisaste todo. {n} clips hoy, {m} guardados.', en: 'You reviewed everything. {n} clips today, {m} kept.' },
@@ -86,15 +112,56 @@
     'inbox.empty_kept': { es: 'Todavía no guardaste clips hoy.', en: 'You have not kept any clips today.' },
     'inbox.empty_discarded': { es: 'No hay descartes recientes.', en: 'No recent discards.' },
     'inbox.empty_filter': { es: 'Este filtro no tiene clips', en: 'This filter has no clips' },
+    // arrivals, expiry filter, batch discard
     'inbox.new_clips': { es: '{n} clips nuevos · Mostrar', en: '{n} new clips · Show' },
-    'clip.gone': { es: 'Este clip ya no existe', en: 'This clip no longer exists' },
-    'clip.provisional_title': { es: 'Título provisional', en: 'Provisional title' },
-    'copy.failed': { es: 'No se pudo copiar', en: 'Could not copy' },
-    'copy.done': { es: 'Copiado', en: 'Copied' },
-    'regen.failed': { es: 'No se pudo regenerar: {motivo}', en: 'Could not regenerate: {motivo}' },
-    'phone.last_kept': { es: 'Último guardado: {titulo}', en: 'Last kept: {titulo}' },
+    'inbox.new_clips_announce': { es: '{n} clips nuevos', en: '{n} new clips' },
+    'filter.expiring': { es: '{n} clips se borran hoy', en: '{n} clips expiring today' },
+    'batch.discard_rest': { es: 'Descartar los que quedan de este filtro', en: 'Discard the rest of this filter' },
+    'batch.confirm': { es: '¿Descartar {n} clips? Podrás deshacerlo durante 10 min.', en: 'Discard {n} clips? You can undo for 10 min.' },
+    'batch.done': { es: '{n} clips descartados', en: '{n} clips discarded' },
+    'batch.partial': { es: '{ok} clips descartados, {fail} no se pudieron descartar', en: '{ok} clips discarded, {fail} could not be discarded' },
+    // keyboard and health
+    'shortcuts.title': { es: 'Atajos de teclado', en: 'Keyboard shortcuts' },
+    'shortcuts.single_key': { es: 'Atajos de una tecla', en: 'Single-key shortcuts' },
+    'health.more': { es: '+{n} más', en: '+{n} more' },
+    'health.refreshed': { es: 'Actualizado a las {hora}', en: 'Updated at {hora}' },
+    // phone
+    'phone.card': { es: '📥 Bandeja · {n} nuevos', en: '📥 Inbox · {n} new' },
     'phone.hold_copy': { es: 'Mantén pulsado para copiar', en: 'Press and hold to copy' },
-    'phone.kept_next': { es: 'Guardado. Siguiente: {frase}', en: 'Kept. Next: {frase}' },
+    // live panel and creators
+    'live.open_inbox': { es: 'Abrir Bandeja ({n} nuevos)', en: 'Open Inbox ({n} new)' },
+    'creator.language': { es: 'Idioma', en: 'Language' },
+    'creator.language_pc': { es: 'Como la PC', en: 'Same as this PC' },
+    'creator.language_auto': { es: 'Automático', en: 'Automatic' },
+    // settings tab
+    'settings.tab': { es: '📡 En vivo', en: '📡 Live' },
+    'settings.clips': { es: 'Clips', en: 'Clips' },
+    'settings.default_language': { es: 'Idioma por defecto', en: 'Default language' },
+    'settings.ai_pass': { es: 'Repaso con IA', en: 'AI review' },
+    'settings.keywords_section': { es: 'Qué buscar', en: 'What to look for' },
+    'settings.keywords': { es: 'Palabras que disparan un clip', en: 'Words that trigger a clip' },
+    'settings.post_section': { es: 'Texto de las publicaciones', en: 'Post text' },
+    'settings.mimic_style': { es: 'Imitar mi estilo', en: 'Imitate my style' },
+    'settings.instruction': { es: 'Instrucción', en: 'Instruction' },
+    'settings.examples': { es: 'Ejemplos (hasta 3)', en: 'Examples (up to 3)' },
+    'settings.alerts_section': { es: 'Avisos', en: 'Alerts' },
+    'settings.alerts_step1': { es: '1. Instala ntfy', en: '1. Install ntfy' },
+    'settings.alerts_step2': { es: '2. Escanea este código', en: '2. Scan this code' },
+    'settings.alerts_step3': { es: '3. Enviar aviso de prueba', en: '3. Send a test alert' },
+    'settings.show_code': { es: 'Mostrar código', en: 'Show code' },
+    'settings.alerts_received': { es: 'Me llegó', en: 'It arrived' },
+    'settings.alerts_pc_off': { es: 'Si la PC se apaga, no llegan avisos', en: 'If the PC turns off, no alerts arrive' },
+    'settings.pc_section': { es: 'Esta PC', en: 'This PC' },
+    'settings.speech_model': { es: 'Modelo de voz', en: 'Speech model' },
+    'settings.rolling': { es: 'Transcripción continua', en: 'Continuous transcription' },
+    'settings.speed_test': { es: 'Medir velocidad', en: 'Measure speed' },
+    'settings.not_measured': { es: 'sin medir', en: 'not measured' },
+    'settings.tested_model': { es: 'Medido con {modelo}', en: 'Measured with {modelo}' },
+    'settings.ai_cap': { es: 'Límite diario de IA', en: 'Daily AI limit' },
+    'settings.on': { es: 'Activado', en: 'On' },
+    'settings.off': { es: 'Desactivado', en: 'Off' },
+    'settings.save': { es: 'Guardar cambios', en: 'Save changes' },
+    'settings.saved': { es: 'Cambios guardados', en: 'Changes saved' },
   };
 
   function t(key, lang, vars) {
@@ -105,13 +172,13 @@
   }
   const categoryLabel = (cat, lang) => !cat ? t('cat.none', lang) : (strings['cat.' + cat] ? t('cat.' + cat, lang) : String(cat));
 
-  // `now` and `expires_at` are epoch seconds, as the server sends them.
+  // `now` and `expires_at` are epoch seconds, as the server sends them; a `now` in milliseconds gives null, never a wrong hour count.
   function expiryText(item, now, lang) {
-    if (!item || typeof item.expires_at !== 'number') return null;
+    if (!item || typeof item.expires_at !== 'number' || !(now <= 1e11)) return null;
     const left = item.expires_at - now;
     if (left > EXPIRY_WARN_HOURS * 3600) return null;
     return t('expiry.in_hours', lang, { n: Math.max(1, Math.ceil(left / 3600)) });
   }
 
-  return { createQueue, nextAfter, markDecided, arrivals, mergeArrivals, position, shortcut, expiryText, categoryLabel, t, currentLang, strings };
+  return { createQueue, nextAfter, markDecided, arrivals, mergeArrivals, markUndecided, position, shortcut, expiryText, categoryLabel, t, currentLang, strings };
 });

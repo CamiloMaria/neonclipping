@@ -132,6 +132,12 @@ class PhoneGate(unittest.TestCase):
             self.assertNotIn(self.phone.get(path).status_code, (401, 403), path)
         self.assertEqual(self.phone.get('/assets/app.js').status_code, 403)
 
+    def test_listed_asset_missing_from_disk_answers_404(self):
+        self.assertEqual(self.pc.get('/assets/bandeja-core.js').status_code, 200)       # control: the same name is served when it exists
+        with tempfile.TemporaryDirectory() as empty, patch.object(self.A, 'ROOT', Path(empty)):
+            for name in ('bandeja-core.js', 'live-settings.js', 'live.css'):
+                self.assertEqual(self.pc.get('/assets/' + name).status_code, 404, name)
+
     def test_public_pages_need_no_pin(self):
         for path in ('/m', '/manifest.webmanifest', '/phone-icon.svg'):
             self.assertEqual(self.phone.get(path).status_code, 200, path)
