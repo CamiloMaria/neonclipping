@@ -44,6 +44,8 @@ body:has(#bandeja-view:not([hidden])) :is(main > header, main > footer, #readine
 /* the view */
 .lv-root{display:block;margin:18px 0;padding:20px;border:1px solid var(--hairline);border-radius:var(--r-xl);background:var(--panel-bg);color:var(--text);font:400 14px/1.5 var(--font-sans)}
 .lv-root[hidden]{display:none}
+/* room under the last action so it scrolls clear of the page's floating report button */
+#bandeja-view{padding-bottom:64px}
 .lv-root:focus{outline:none}
 .lv-root :focus-visible{outline:2px solid var(--focus);outline-offset:2px}
 .lv-root h2,.lv-root h3,.lv-root p,.lv-root ul{margin:0;padding:0}
@@ -154,7 +156,7 @@ body:has(#bandeja-view:not([hidden])) :is(main > header, main > footer, #readine
 .lv-player{display:grid;grid-template-columns:270px minmax(0,1fr);gap:8px 24px;align-items:start}
 .lv-player[hidden]{display:none}
 .lv-left{display:flex;flex-direction:column;gap:10px;width:270px}
-.lv-video{display:block;width:270px;aspect-ratio:9/16;max-height:none;margin:0;border-radius:var(--r-md);background:var(--media);object-fit:contain}
+.lv-video{display:block;width:auto;max-width:100%;height:var(--lv-video-h,min(480px,calc(100vh - 530px)));aspect-ratio:9/16;margin:0 auto;border-radius:var(--r-md);background:var(--media);object-fit:contain}
 .lv-actions{display:flex;flex-direction:column;gap:8px}
 .lv-root .lv-actions .primary,.lv-root .lv-actions .secondary{width:100%}
 .lv-extra{display:flex;flex-direction:column;gap:8px}
@@ -191,10 +193,10 @@ body:has(#bandeja-view:not([hidden])) :is(main > header, main > footer, #readine
 .lv-root[data-narrow] .lv-body:not([data-list=open]) .lv-list{display:none}
 .lv-root[data-narrow] .lv-body[data-mode=list] .lv-list{display:flex}
 .lv-root[data-narrow] .lv-body[data-list=open] .lv-player{display:none}
-.lv-root[data-narrow] .lv-player{grid-template-columns:minmax(0,1fr);justify-items:center}
-.lv-root[data-narrow] .lv-left{width:min(100%,270px)}
-.lv-root[data-narrow] .lv-video{width:100%}
-.lv-root[data-narrow] .lv-right{width:100%}
+.lv-root[data-narrow] .lv-player{display:flex;flex-wrap:wrap;justify-content:center;align-items:flex-start;gap:8px 24px}
+.lv-root[data-narrow] .lv-player[hidden]{display:none}
+.lv-root[data-narrow] .lv-left{flex:0 0 min(100%,270px);width:min(100%,270px)}
+.lv-root[data-narrow] .lv-right{flex:1 1 280px}
 .lv-root[data-narrow] .lv-actions{display:grid;grid-template-columns:1fr 1fr;grid-template-areas:"discard keep"}
 .lv-root[data-narrow] .lv-actions .primary,.lv-root[data-narrow] .lv-actions .secondary{min-height:56px}
 .lv-root[data-narrow] .lv-keep{grid-area:keep}

@@ -4,7 +4,7 @@
   'use strict';
   const C = window.BandejaCore;
   if (!C) return;
-  const POLL_MS = 10000, HEALTH_MS = 15000, BATCH = 50, UNDO_MS = 8000, NARROW_PX = 900, THUMB_ROWS = 5;
+  const POLL_MS = 10000, HEALTH_MS = 15000, BATCH = 50, UNDO_MS = 8000, NARROW_PX = 900, THUMB_ROWS = 5, VIDEO_MIN = 220, VIDEO_MAX = 480, VIDEO_GAP = 26;
   const OLD_VIEWS = ['editor-view', 'library-view', 'youtube-view', 'creators-view', 'clip-editor-view'];
   const FILTERS = ['', 'morbo', 'gracioso', 'interesante', 'acción', 'otro', 'none'];
   const TABS = [['new', 'tab.new'], ['kept', 'tab.kept'], ['discarded', 'tab.discarded']];
@@ -250,7 +250,7 @@
     ui.video.playsInline = true;
     ui.video.preload = 'metadata';
     ui.video.addEventListener('error', () => { if (ui.video.dataset.id) checkGone(ui.video.dataset.id); });
-    const actions = make('div', 'lv-actions');
+    const actions = ui.actions = make('div', 'lv-actions');
     ui.keep = keycap(button('primary lv-keep', undefined, () => decide('kept')), 'action.keep', 'g');
     ui.discard = keycap(button('secondary lv-discard', undefined, () => decide('discarded')), 'action.discard', 'd');
     ui.more = button('secondary lv-more', undefined, () => { S.extraOpen = !S.extraOpen; renderLayout(); });
@@ -472,6 +472,14 @@
     if (S.listOpen && S.tab === 'new') ui.body.dataset.list = 'open'; else delete ui.body.dataset.list;
     if (S.extraOpen) ui.extra.dataset.open = ''; else delete ui.extra.dataset.open;
     ui.more.setAttribute('aria-expanded', String(S.extraOpen));
+    fitVideo();
+  }
+  // the video takes what is left of the window under the header and above the actions, so every button and the title stay on screen
+  function fitVideo() {
+    if (!root || root.hidden || ui.player.hidden) return;
+    const top = ui.video.getBoundingClientRect().top + window.scrollY;
+    const room = window.innerHeight - top - ui.actions.offsetHeight - VIDEO_GAP;
+    root.style.setProperty('--lv-video-h', Math.round(Math.min(VIDEO_MAX, Math.max(VIDEO_MIN, room))) + 'px');
   }
 
   // ---- header, chips, notices, health
@@ -987,8 +995,10 @@
         if (!root.clientWidth) return;
         const narrow = root.clientWidth < NARROW_PX;
         if (root.hasAttribute('data-narrow') !== narrow) root.toggleAttribute('data-narrow', narrow);
+        fitVideo();
       });
     }).observe(root);
+    window.addEventListener('resize', fitVideo);
     new MutationObserver(() => {
       const next = C.currentLang(null, document.documentElement.lang, true);
       if (next === lang) return;
