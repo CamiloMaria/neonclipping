@@ -215,26 +215,37 @@
   function rowMeta(item) {
     return [C.durationText(item.duration), C.clockWithDay(item.created_at, S.now, lang), C.expiryText(item, S.now, lang)].filter(Boolean).join(' · ');
   }
+  // tabs and chips are built once and only their text and pressed state change, so a focused one survives the refresh
+  function buildChrome() {
+    ui.tabBtns = ['new', 'kept', 'discarded'].map(key => {
+      const b = button('', '', () => { if (S.tab !== key) { S.tab = key; load(); } });
+      b.dataset.tab = key;
+      return b;
+    });
+    ui.tabs.replaceChildren(...ui.tabBtns);
+    ui.chipBtns = [''].concat(CATS, 'none').map(value => {
+      const b = button('lv-chip', '', () => { if (S.cat !== value) { S.cat = value; load(); } });
+      b.dataset.value = value;
+      return b;
+    });
+    ui.chips.replaceChildren(...ui.chipBtns);
+  }
   function renderChrome() {
     ui.title.textContent = T('inbox.title');
     ui.back.textContent = '← ' + T('action.back');
-    const tabs = [['new', T('tab.new') + (S.counts ? ' · ' + S.counts.new : '')], ['kept', T('tab.kept') + (S.counts ? ' · ' + S.counts.kept_today : '')], ['discarded', T('tab.discarded_short')]];
+    const labels = { new: T('tab.new') + (S.counts ? ' · ' + S.counts.new : ''), kept: T('tab.kept') + (S.counts ? ' · ' + S.counts.kept_today : ''), discarded: T('tab.discarded_short') };
     ui.tabs.setAttribute('aria-label', T('inbox.tabs'));
-    ui.tabs.replaceChildren(...tabs.map(([key, label]) => {
-      const b = button('', label, () => { if (S.tab !== key) { S.tab = key; load(); } });
-      b.setAttribute('aria-pressed', String(S.tab === key));
-      return b;
-    }));
+    for (const b of ui.tabBtns) {
+      b.textContent = labels[b.dataset.tab];
+      b.setAttribute('aria-pressed', String(S.tab === b.dataset.tab));
+    }
     ui.chips.hidden = S.tab !== 'new';
     ui.chips.setAttribute('aria-label', T('inbox.categories'));
-    if (S.tab === 'new') {
-      const cats = S.counts ? S.counts.categories : {};
-      const chips = [['', T('cat.all'), S.counts ? S.counts.new : null]].concat(CATS.concat('none').map(c => [c, C.categoryLabel(c === 'none' ? null : c, lang), S.counts ? cats[c] || 0 : null]));
-      ui.chips.replaceChildren(...chips.map(([value, label, n]) => {
-        const b = button('lv-chip', label + (n === null ? '' : ' · ' + n), () => { if (S.cat !== value) { S.cat = value; load(); } });
-        b.setAttribute('aria-pressed', String(S.cat === value));
-        return b;
-      }));
+    const cats = S.counts ? S.counts.categories : {};
+    for (const b of ui.chipBtns) {
+      const value = b.dataset.value, n = S.counts ? (value === '' ? S.counts.new : cats[value] || 0) : null;
+      b.textContent = (value === '' ? T('cat.all') : C.categoryLabel(value === 'none' ? null : value, lang)) + (n === null ? '' : ' · ' + n);
+      b.setAttribute('aria-pressed', String(S.cat === value));
     }
     const pos = C.position(S.queue);
     ui.pos.hidden = S.tab !== 'new' || S.state !== 'ready' || !pos.total;
@@ -314,7 +325,10 @@
     const home = onStrip ? ui.strip : ui.main;
     if (ui.undo.parentNode !== home) { if (onStrip) home.append(ui.undo); else home.insertBefore(ui.undo, ui.list); }
     ui.undo.hidden = !live;
-    if (!live) { if (S.undo && S.undo.until <= Date.now()) S.undo = null; return; }
+    if (!live) { delete ui.undo.dataset.sig; if (S.undo && S.undo.until <= Date.now()) S.undo = null; return; }
+    const sig = lang + '#' + S.undo.id;
+    if (ui.undo.dataset.sig === sig) return;
+    ui.undo.dataset.sig = sig;
     ui.undo.replaceChildren(make('span', '', T('inbox.discarded')), button('btn-text', T('action.undo'), () => undo(S.undo.id)),
       button('btn-text', T('tab.discarded_short'), () => { S.tab = 'discarded'; load(); }));
   }
@@ -337,23 +351,34 @@
     if (pending) ui.notice.textContent = T('inbox.new_clips', { n: pending });
     renderUndo(showClip);
     ui.state.hidden = true;
-    if (S.state === 'loading') { ui.state.hidden = false; ui.state.replaceChildren(make('span', 'skeleton lv-phone-skel'), make('p', '', T('inbox.loading'))); }
-    else if (S.state === 'ready' && !showClip && !showList) {
-      ui.state.hidden = false;
-      ui.state.replaceChildren(make('p', '', emptyText()));
-      if (S.tab === 'new' && !S.cat && !(S.counts && S.counts.reviewed_today > 0)) { const go = make('a', 'secondary', T('inbox.go_live')); go.href = '/m'; ui.state.append(go); }
+    let stateSig = '';
+    if (S.state === 'loading') { ui.state.hidden = false; stateSig = 'loading#' + lang; }
+    else if (S.state === 'ready' && !showClip && !showList) { ui.state.hidden = false; stateSig = ['empty', lang, emptyText(), S.tab === 'new' && !S.cat && !(S.counts && S.counts.reviewed_today > 0)].join('#'); }
+    if (ui.state.dataset.sig !== stateSig) {
+      ui.state.dataset.sig = stateSig;
+      if (S.state === 'loading') ui.state.replaceChildren(make('span', 'skeleton lv-phone-skel'), make('p', '', T('inbox.loading')));
+      else if (stateSig) {
+        ui.state.replaceChildren(make('p', '', emptyText()));
+        if (S.tab === 'new' && !S.cat && !(S.counts && S.counts.reviewed_today > 0)) { const go = make('a', 'secondary', T('inbox.go_live')); go.href = '/m'; ui.state.append(go); }
+      } else ui.state.replaceChildren();
     }
     ui.error.hidden = !S.err;
-    if (S.err) {
-      ui.error.replaceChildren(make('p', '', S.err.text));
-      if (S.err.detail) { const d = make('details'); d.append(make('summary', '', T('action.details')), make('pre', '', S.err.detail)); ui.error.append(d); }
-      if (S.err.retry) { const wrap = make('div', 'error-actions'); wrap.append(button('secondary', T('action.retry'), () => { const retry = S.err.retry; S.err = null; retry(); })); ui.error.append(wrap); }
+    const errSig = S.err ? [lang, S.err.text, S.err.detail || '', !!S.err.retry].join('#') : '';
+    if (ui.error.dataset.sig !== errSig) {
+      ui.error.dataset.sig = errSig;
+      ui.error.replaceChildren();
+      if (S.err) {
+        ui.error.append(make('p', '', S.err.text));
+        if (S.err.detail) { const d = make('details'); d.append(make('summary', '', T('action.details')), make('pre', '', S.err.detail)); ui.error.append(d); }
+        if (S.err.retry) { const wrap = make('div', 'error-actions'); wrap.append(button('secondary', T('action.retry'), () => { const retry = S.err.retry; S.err = null; retry(); })); ui.error.append(wrap); }
+      }
     }
   }
 
   function mount() {
     for (const id of ['main', 'strip', 'title', 'back', 'tabs', 'chips', 'pos', 'clip', 'video', 'play', 'cat', 'meta', 'cliptitle', 'key', 'undo', 'post', 'posth', 'posttext', 'notice', 'list', 'state', 'error', 'foot', 'discard', 'keep', 'copy', 'dl', 'next', 'live'])
       ui[id] = $('p-' + id);
+    buildChrome();
     ui.pos.addEventListener('click', () => { S.listOpen = !S.listOpen; render(); });
     ui.notice.addEventListener('click', showArrivals);
     ui.keep.addEventListener('click', () => decide('kept'));
