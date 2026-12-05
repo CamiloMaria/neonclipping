@@ -4,6 +4,8 @@ titulo: "Una prueba de velocidad fallida apaga la transcripción continua y no h
 area: product
 origen: "revisión final de la rama live-s2s3 (segunda etapa de clips en vivo), 2026-12-04"
 prioridad: P2
+cerrado: 2026-12-05
+estado: "completado — Ajustes → En vivo tiene el interruptor de transcripción continua; una prueba que pasa la vuelve a encender (`tests/test_live_speed.py` test_passing_test_turns_rolling_transcription_back_on) y el resultado guardado por modelo sobrevive al reinicio (`tests/test_live_settings.py` test_speed_results_survive_restart); 750 pruebas OK en d1d4612 de live-s6"
 ---
 
 ## Problema
