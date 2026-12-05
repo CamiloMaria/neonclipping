@@ -145,10 +145,10 @@ def diagnostics(note='', errors=8):
 
 def issue_url(note='', title=''):
     last = (recent_errors(1) or [{}])[0]
-    head = title or ('Problem: ' + (last.get('kind') or 'something went wrong'))
-    body = ('**What happened / क्या हुआ**\n' + (redact(note)[:600] or '(write here)') + '\n\n'
-            '**What you were doing / आप क्या कर रहे थे**\n(paste link type only, e.g. YouTube, Twitch, MP4)\n\n'
-            '**Diagnostics (checked, nothing private)**\n```\n' + diagnostics(errors=4)[:ISSUE_BODY_MAX - 700] + '\n```\n')
+    head = title or ('Problema: ' + (last.get('kind') or 'algo salió mal'))
+    body = ('**Qué pasó**\n' + (redact(note)[:600] or '(escribe aquí)') + '\n\n'
+            '**Qué estabas haciendo**\n(pega solo el tipo de enlace, por ejemplo YouTube, Twitch, MP4)\n\n'
+            '**Diagnóstico (revisado, sin datos privados)**\n```\n' + diagnostics(errors=4)[:ISSUE_BODY_MAX - 700] + '\n```\n')
     return f'https://github.com/{REPO}/issues/new?' + urllib.parse.urlencode({'title': head[:120], 'body': body[:ISSUE_BODY_MAX]}, quote_via=urllib.parse.quote)
 
 
@@ -170,7 +170,7 @@ def send(note=''):
         return False, 'Direct sending is not set up in this build. Use the GitHub issue or the download option.'
     payload = json.dumps({'text': diagnostics(note)[:SEND_MAX], 'sent': time.strftime('%Y-%m-%d'),
                           'kinds': sorted({e.get('kind') for e in recent_errors(20) if e.get('kind')})}).encode('utf-8')
-    req = urllib.request.Request(url, data=payload, headers={'Content-Type': 'application/json', 'User-Agent': 'NeonClipping-report'})
+    req = urllib.request.Request(url, data=payload, headers={'Content-Type': 'application/json', 'User-Agent': 'Pegao-report'})
     try:
         with urllib.request.urlopen(req, timeout=10) as r:
             return (200 <= r.status < 300), ('Sent. Thank you!' if 200 <= r.status < 300 else f'The collector answered {r.status}.')

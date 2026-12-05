@@ -1,20 +1,20 @@
-# NeonClipping one-click installer for Windows (PowerShell 5.1+, no admin needed).
-# What it does: checks your PC, installs what is missing (Python, FFmpeg), downloads NeonClipping, builds a private
-# Python environment, makes a desktop shortcut, starts the app and opens it in your browser.
-# Everything lands in one folder (default: %LOCALAPPDATA%\NeonClipping). Delete that folder to uninstall.
-# Plain text on purpose: you can read every line before you run it.
+# Instalador de Pegao con un clic para Windows (PowerShell 5.1 o mas nuevo, sin permisos de administrador).
+# Que hace: revisa tu PC, instala lo que falte (Python, FFmpeg), descarga Pegao, crea un entorno privado de Python,
+# crea un acceso directo en el escritorio, abre la app y la muestra en tu navegador.
+# Todo queda en una sola carpeta (por defecto: %LOCALAPPDATA%\NeonClipping). Borra esa carpeta para desinstalar.
+# Es texto plano a proposito: puedes leer cada linea antes de ejecutarla.
 param(
     [string]$InstallDir = (Join-Path $env:LOCALAPPDATA 'NeonClipping'),
     [string]$ZipUrl = 'https://github.com/CamiloMaria/neonclipping/archive/refs/heads/main.zip',
-    [string]$SourceDir = '',          # developers: copy the app from a local folder instead of downloading
-    [switch]$NoStart,                 # install only, do not start the app
-    [switch]$Yes,                     # answer "yes" to the optional questions (GPU libraries, Ollama)
-    [switch]$SkipOptional,            # answer "no" to the optional questions
-    [switch]$NoShortcut               # do not create the Desktop shortcut (testing)
+    [string]$SourceDir = '',          # para desarrolladores: copia la app desde una carpeta local en vez de descargarla
+    [switch]$NoStart,                 # solo instala, no abre la app
+    [switch]$Yes,                     # responde "si" a las preguntas opcionales (librerias de GPU, Ollama)
+    [switch]$SkipOptional,            # responde "no" a las preguntas opcionales
+    [switch]$NoShortcut               # no crea el acceso directo del escritorio (para pruebas)
 )
 
 $ErrorActionPreference = 'Stop'
-$ProgressPreference = 'SilentlyContinue'      # much faster downloads in Windows PowerShell
+$ProgressPreference = 'SilentlyContinue'      # las descargas son mucho mas rapidas en Windows PowerShell
 try { [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12 } catch {}
 
 function Say($m)  { Write-Host "  $m" }
@@ -24,14 +24,14 @@ function Warn($m) { Write-Host "  !!  $m" -ForegroundColor Yellow }
 function Ask($q) {
     if ($Yes) { return $true }
     if ($SkipOptional) { return $false }
-    $a = Read-Host "  $q (y/n)"
-    return ($a -match '^(y|Y|h|H)')
+    $a = Read-Host "  $q (s/n)"
+    return ($a -match '^(s|S|y|Y)')
 }
 function Refresh-Path {
     $env:Path = [Environment]::GetEnvironmentVariable('Path', 'Machine') + ';' + [Environment]::GetEnvironmentVariable('Path', 'User')
 }
 function Real-Python {
-    # a working python 3.10 to 3.13 (3.14+ has no wheels for some packages yet) that is NOT the Microsoft Store stub
+    # un python 3.10 a 3.13 que funcione (3.14 o mas nuevo aun no tiene paquetes para algunas librerias) y que NO sea el atajo de Microsoft Store
     $cands = @()
     foreach ($n in @('python', 'python3')) {
         $c = Get-Command $n -ErrorAction SilentlyContinue
@@ -48,7 +48,7 @@ function Real-Python {
     return $null
 }
 function Download($url, $out) {
-    Say "downloading $([IO.Path]::GetFileName($out)) ..."
+    Say "descargando $([IO.Path]::GetFileName($out)) ..."
     Invoke-WebRequest -UseBasicParsing -Uri $url -OutFile $out
 }
 
@@ -57,31 +57,31 @@ $log = Join-Path $InstallDir 'install.log'
 try { Start-Transcript -Path $log -Append | Out-Null } catch {}
 
 Write-Host ""
-Write-Host "  NEONCLIPPING SETUP" -ForegroundColor Magenta
-Write-Host "  Paste a link, get captioned 9:16 clips. Free, local, open-source. By Ajay K Meena"
-Write-Host "  Install folder: $InstallDir"
+Write-Host "  INSTALACION DE PEGAO" -ForegroundColor Magenta
+Write-Host "  Pega un enlace y obten clips 9:16 con subtitulos. Gratis, local y de codigo abierto."
+Write-Host "  Carpeta de instalacion: $InstallDir"
 
 try {
-    # ---- 0. check the PC
-    Step "Step 1/6 - Aapka computer check kar raha hoon"
-    if (-not [Environment]::Is64BitOperatingSystem) { throw "Ye tool 64-bit Windows chahta hai." }
+    # ---- 0. revisar la PC
+    Step "Paso 1/6 - Revisando tu computadora"
+    if (-not [Environment]::Is64BitOperatingSystem) { throw "Pegao necesita Windows de 64 bits." }
     $drive = (Get-Item $InstallDir).PSDrive
     $freeGB = [math]::Round($drive.Free / 1GB, 1)
-    Say ("Windows: " + [Environment]::OSVersion.VersionString + " | free disk on " + $drive.Name + ": " + $freeGB + " GB")
-    if ($freeGB -lt 6) { throw "Kam se kam 6 GB free disk chahiye (abhi $freeGB GB hai). Jagah banao aur dobara chalao." }
+    Say ("Windows: " + [Environment]::OSVersion.VersionString + " | disco libre en " + $drive.Name + ": " + $freeGB + " GB")
+    if ($freeGB -lt 6) { throw "Hacen falta al menos 6 GB libres en el disco (ahora hay $freeGB GB). Libera espacio y vuelve a ejecutar." }
     $hasGpu = $false
     if (Get-Command nvidia-smi -ErrorAction SilentlyContinue) {
         $g = & nvidia-smi --query-gpu=name,memory.total --format=csv,noheader 2>$null
-        if ($LASTEXITCODE -eq 0 -and $g) { $hasGpu = $true; Say "NVIDIA GPU: $g" }
+        if ($LASTEXITCODE -eq 0 -and $g) { $hasGpu = $true; Say "GPU NVIDIA: $g" }
     }
-    if (-not $hasGpu) { Say "NVIDIA GPU nahi mila: tool CPU pe chalega (thoda slow, par chalega)." }
+    if (-not $hasGpu) { Say "No se encontro una GPU NVIDIA: Pegao usara el procesador (es mas lento, pero funciona)." }
 
     # ---- 1. python
-    Step "Step 2/6 - Python"
+    Step "Paso 2/6 - Python"
     $py = Real-Python
-    if ($py) { Ok "Python mil gaya: $py" }
+    if ($py) { Ok "Python encontrado: $py" }
     else {
-        Say "Python nahi mila, install kar raha hoon (3 minute)..."
+        Say "No se encontro Python; lo estoy instalando (unos 3 minutos)..."
         $done = $false
         if (Get-Command winget -ErrorAction SilentlyContinue) {
             try {
@@ -95,17 +95,17 @@ try {
             Start-Process -FilePath $installer -ArgumentList '/quiet', 'InstallAllUsers=0', 'PrependPath=1', 'Include_test=0', 'Include_launcher=0' -Wait
             Refresh-Path; $py = Real-Python
         }
-        if (-not $py) { throw "Python install nahi ho paya. python.org se Python 3.12 khud install karke ye file dobara chalao." }
-        Ok "Python install ho gaya: $py"
+        if (-not $py) { throw "No se pudo instalar Python. Instala Python 3.12 desde python.org y vuelve a ejecutar este archivo." }
+        Ok "Python instalado: $py"
     }
 
-    # ---- 2. ffmpeg (portable copy inside the install folder, no PATH changes)
-    Step "Step 3/6 - FFmpeg (video kaatne ke liye)"
+    # ---- 2. ffmpeg (copia portatil dentro de la carpeta de instalacion, sin tocar el PATH)
+    Step "Paso 3/6 - FFmpeg (para cortar el video)"
     $ffbin = ''
     $ffOnPath = (Get-Command ffmpeg -ErrorAction SilentlyContinue) -and (Get-Command ffprobe -ErrorAction SilentlyContinue)
     $ownFf = Join-Path $InstallDir 'ffmpeg\bin'
-    if (Test-Path (Join-Path $ownFf 'ffmpeg.exe')) { $ffbin = $ownFf; Ok "FFmpeg pehle se is folder mein hai." }
-    elseif ($ffOnPath) { Ok "FFmpeg computer pe pehle se hai." }
+    if (Test-Path (Join-Path $ownFf 'ffmpeg.exe')) { $ffbin = $ownFf; Ok "FFmpeg ya esta en esta carpeta." }
+    elseif ($ffOnPath) { Ok "FFmpeg ya esta instalado en la computadora." }
     else {
         $zip = Join-Path $env:TEMP 'ffmpeg-essentials.zip'
         Download 'https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip' $zip
@@ -116,19 +116,19 @@ try {
         New-Item -ItemType Directory -Force -Path (Join-Path $InstallDir 'ffmpeg') | Out-Null
         Copy-Item (Join-Path $root.FullName 'bin') (Join-Path $InstallDir 'ffmpeg') -Recurse -Force
         Remove-Item $zip, $tmp -Recurse -Force -ErrorAction SilentlyContinue
-        $ffbin = $ownFf; Ok "FFmpeg install ho gaya."
+        $ffbin = $ownFf; Ok "FFmpeg instalado."
     }
 
-    # ---- 2b. a JavaScript runtime: YouTube hides some video qualities and can block downloads without one (best effort)
+    # ---- 2b. un entorno de JavaScript: sin el, YouTube oculta algunas calidades de video y puede bloquear descargas (se intenta, sin garantia)
     if (-not (Get-Command deno -ErrorAction SilentlyContinue) -and -not (Get-Command node -ErrorAction SilentlyContinue)) {
         if (Get-Command winget -ErrorAction SilentlyContinue) {
-            Say "Deno (YouTube ke liye chhota JavaScript runtime) install kar raha hoon..."
-            try { & winget install -e --id DenoLand.Deno --scope user --silent --accept-package-agreements --accept-source-agreements | Out-Null; Refresh-Path } catch { Warn "Deno install nahi hua (koi baat nahi, kuch videos ki quality kam mil sakti hai)." }
-        } else { Warn "winget nahi hai: agar YouTube quality kam aaye to deno.com se Deno install karo." }
+            Say "Instalando Deno (un entorno de JavaScript pequeno que YouTube necesita)..."
+            try { & winget install -e --id DenoLand.Deno --scope user --silent --accept-package-agreements --accept-source-agreements | Out-Null; Refresh-Path } catch { Warn "No se pudo instalar Deno (no pasa nada; algunos videos podrian bajar con menos calidad)." }
+        } else { Warn "No hay winget: si YouTube da poca calidad, instala Deno desde deno.com." }
     }
 
-    # ---- 3. the app
-    Step "Step 4/6 - NeonClipping app laa raha hoon"
+    # ---- 3. la app
+    Step "Paso 4/6 - Descargando Pegao"
     $app = Join-Path $InstallDir 'app'
     New-Item -ItemType Directory -Force -Path $app | Out-Null
     if ($SourceDir) {
@@ -143,66 +143,66 @@ try {
         Get-ChildItem $root.FullName -Force | ForEach-Object { Copy-Item $_.FullName $app -Recurse -Force }
         Remove-Item $zip, $tmp -Recurse -Force -ErrorAction SilentlyContinue
     }
-    if (-not (Test-Path (Join-Path $app 'app.py'))) { throw "App files nahi mile (app.py missing). Internet check karo." }
+    if (-not (Test-Path (Join-Path $app 'app.py'))) { throw "No se encontraron los archivos de la app (falta app.py). Revisa tu conexion a internet." }
     try {
-        $sha = (Invoke-WebRequest -UseBasicParsing -Uri 'https://api.github.com/repos/CamiloMaria/neonclipping/commits/main' -Headers @{ Accept = 'application/vnd.github.sha'; 'User-Agent' = 'NeonClipping-installer' } -TimeoutSec 10).Content
+        $sha = (Invoke-WebRequest -UseBasicParsing -Uri 'https://api.github.com/repos/CamiloMaria/neonclipping/commits/main' -Headers @{ Accept = 'application/vnd.github.sha'; 'User-Agent' = 'Pegao-installer' } -TimeoutSec 10).Content
         if ($sha -is [byte[]]) { $sha = [Text.Encoding]::ASCII.GetString($sha) }
         $sha = ([string]$sha).Trim()
         if ($sha.Length -eq 40) { Set-Content -Path (Join-Path $app '.neon_version') -Value $sha -Encoding ASCII -NoNewline }
     } catch {}
-    Ok "App files: $app"
+    Ok "Archivos de la app: $app"
 
-    # ---- 4. private python environment
-    Step "Step 5/6 - Packages install ho rahe hain (3-6 minute, chai pi lo)"
+    # ---- 4. entorno privado de python
+    Step "Paso 5/6 - Instalando paquetes (de 3 a 6 minutos, tomate un cafe)"
     $venvPy = Join-Path $app '.venv\Scripts\python.exe'
-    if (-not (Test-Path $venvPy)) { & $py -m venv (Join-Path $app '.venv'); if ($LASTEXITCODE -ne 0) { throw "Virtual environment nahi bana." } }
+    if (-not (Test-Path $venvPy)) { & $py -m venv (Join-Path $app '.venv'); if ($LASTEXITCODE -ne 0) { throw "No se pudo crear el entorno virtual." } }
     & $venvPy -m pip install --upgrade pip --quiet 2>$null
     & $venvPy -m pip install -r (Join-Path $app 'requirements.txt') --quiet
-    if ($LASTEXITCODE -ne 0) { throw "Packages install fail hue. Internet check karo aur dobara chalao (ye file safe hai, dobara chalane se bas jo bacha hai wahi hoga)." }
+    if ($LASTEXITCODE -ne 0) { throw "Fallo la instalacion de los paquetes. Revisa tu conexion a internet y vuelve a ejecutar (es seguro repetirlo: solo se hace lo que falta)." }
     & $venvPy -c "import sys; sys.path.insert(0, r'$app'); import compat, fastapi, uvicorn, yt_dlp, numpy, cv2, faster_whisper, PIL; print('imports ok')"
     if ($LASTEXITCODE -ne 0) {
-        # most common cause: the Microsoft Visual C++ runtime is missing (ctranslate2.dll could not be loaded)
-        Warn "Packages import nahi hue. Microsoft Visual C++ runtime install karke dobara try kar raha hoon..."
+        # causa mas comun: falta el runtime de Microsoft Visual C++ (no se pudo cargar ctranslate2.dll)
+        Warn "Los paquetes no se pudieron cargar. Instalo el runtime de Microsoft Visual C++ y vuelvo a intentar..."
         if (Get-Command winget -ErrorAction SilentlyContinue) { & winget install -e --id Microsoft.VCRedist.2015+.x64 --silent --accept-package-agreements --accept-source-agreements | Out-Null }
         else { $vc = Join-Path $env:TEMP 'vc_redist.x64.exe'; Download 'https://aka.ms/vs/17/release/vc_redist.x64.exe' $vc; Start-Process $vc -ArgumentList '/install','/quiet','/norestart' -Wait }
         & $venvPy -c "import sys; sys.path.insert(0, r'$app'); import compat, fastapi, uvicorn, yt_dlp, numpy, cv2, faster_whisper, PIL; print('imports ok')"
-        if ($LASTEXITCODE -ne 0) { throw "Packages import nahi ho rahe. Windows restart karke setup dobara chalao; phir bhi na chale to install.log GitHub issue me daalo." }
+        if ($LASTEXITCODE -ne 0) { throw "Los paquetes siguen sin cargar. Reinicia Windows y vuelve a ejecutar la instalacion; si sigue igual, adjunta install.log en un issue de GitHub." }
     }
-    Ok "Packages ready."
+    Ok "Paquetes listos."
 
-    # ---- optional extras
-    Step "Optional extras (pehle puchta hoon)"
-    if ($hasGpu -and (Ask "NVIDIA GPU libraries (~1.2 GB) lagaun? Isse bina-captions wali videos (Twitch/MP4) ke captions tez bante hain")) {
+    # ---- extras opcionales
+    Step "Extras opcionales (te pregunto antes)"
+    if ($hasGpu -and (Ask "Instalo las librerias de la GPU NVIDIA (~1.2 GB)? Hacen mas rapidos los subtitulos de videos sin subtitulos propios (Twitch/MP4)")) {
         & $venvPy -m pip install nvidia-cublas-cu12 "nvidia-cudnn-cu12==9.*" --quiet
-        if ($LASTEXITCODE -eq 0) { Ok "GPU libraries lag gayi." } else { Warn "GPU libraries nahi lagi (koi baat nahi, CPU chalega)." }
+        if ($LASTEXITCODE -eq 0) { Ok "Librerias de GPU instaladas." } else { Warn "No se instalaron las librerias de GPU (no pasa nada; se usara el procesador)." }
     }
     $hasOllama = [bool](Get-Command ollama -ErrorAction SilentlyContinue)
     $wantModel = $false
     if (-not $hasOllama) {
-        if (Ask "AI titles aur behtar clip chunne ke liye Ollama + llama3.2:3b (~2.5 GB) lagaun?") {
+        if (Ask "Instalo Ollama + llama3.2:3b (~2.5 GB) para titulos con IA y mejor seleccion de clips?") {
             if (Get-Command winget -ErrorAction SilentlyContinue) {
                 & winget install -e --id Ollama.Ollama --silent --accept-package-agreements --accept-source-agreements | Out-Null
                 Refresh-Path
-            } else { Warn "winget nahi hai: ollama.com se Ollama khud install karo, phir: ollama pull llama3.2:3b" }
+            } else { Warn "No hay winget: instala Ollama desde ollama.com y luego ejecuta: ollama pull llama3.2:3b" }
             $hasOllama = [bool](Get-Command ollama -ErrorAction SilentlyContinue)
             $wantModel = $true
-        } else { Say "Ollama nahi liya: app chalega, bas titles/hooks simple rahenge (baad mein bhi laga sakte ho)." }
+        } else { Say "Sin Ollama: la app funciona, pero los titulos y ganchos seran mas simples (puedes instalarlo despues)." }
     } else {
         $have = (& ollama list 2>$null) -join "`n"
-        if ($have -match 'llama3\.2:3b') { Ok "Ollama aur AI model pehle se hai." }
-        elseif (Ask "Ollama mil gaya. AI model llama3.2:3b (~2 GB) utaarun?") { $wantModel = $true }
+        if ($have -match 'llama3\.2:3b') { Ok "Ollama y el modelo de IA ya estan instalados." }
+        elseif (Ask "Ollama ya esta instalado. Descargo el modelo de IA llama3.2:3b (~2 GB)?") { $wantModel = $true }
     }
     if ($wantModel -and $hasOllama) {
-        try { & ollama pull llama3.2:3b; Ok "AI model ready." } catch { Warn "Model nahi utra. Baad mein chalao: ollama pull llama3.2:3b" }
+        try { & ollama pull llama3.2:3b; Ok "Modelo de IA listo." } catch { Warn "No se pudo descargar el modelo. Ejecuta despues: ollama pull llama3.2:3b" }
     }
 
-    # ---- start script + desktop shortcut
-    Step "Step 6/6 - Shortcut aur start"
+    # ---- script de inicio + acceso directo del escritorio
+    Step "Paso 6/6 - Acceso directo e inicio"
     $startBat = Join-Path $InstallDir 'Start-NeonClipping.bat'
-    $pathLine = if ($ffbin) { "set `"PATH=$ffbin;%PATH%`"" } else { 'rem FFmpeg already on PATH' }
+    $pathLine = if ($ffbin) { "set `"PATH=$ffbin;%PATH%`"" } else { 'rem FFmpeg ya esta en el PATH' }
     $bat = @(
         '@echo off',
-        'title NeonClipping (band karne ke liye ye window band karo)',
+        'title Pegao (cierra esta ventana para apagarlo)',
         'if not defined NEONCLIPPING_PORT set NEONCLIPPING_PORT=8770',
         $pathLine,
         'powershell -NoProfile -Command "try{Invoke-WebRequest -UseBasicParsing http://127.0.0.1:%NEONCLIPPING_PORT%/healthz -TimeoutSec 2 | Out-Null; exit 0}catch{exit 1}"',
@@ -215,38 +215,40 @@ try {
         "`"$venvPy`" app.py"
     )
     Set-Content -Path $startBat -Value $bat -Encoding ASCII
-    # same start script with the phone remote switched on (listens on the home network, PIN required; see README)
+    # el mismo script de inicio con el control desde el celular activado (escucha en la red de la casa y pide PIN; mira el README)
     $phoneBat = Join-Path $InstallDir 'Start-NeonClipping-Phone.bat'
     Set-Content -Path $phoneBat -Value (@($bat[0], $bat[1], 'set NEONCLIPPING_LAN=1') + $bat[2..($bat.Count - 1)]) -Encoding ASCII
     if (-not $NoShortcut) { try {
         $desk = [Environment]::GetFolderPath('Desktop')
-        $sh = (New-Object -ComObject WScript.Shell).CreateShortcut((Join-Path $desk 'NeonClipping.lnk'))
-        $sh.TargetPath = $startBat; $sh.WorkingDirectory = $InstallDir; $sh.Description = 'NeonClipping - captioned 9:16 clips'; $sh.Save()
-        $sh2 = (New-Object -ComObject WScript.Shell).CreateShortcut((Join-Path $desk 'NeonClipping (phone access).lnk'))
-        $sh2.TargetPath = $phoneBat; $sh2.WorkingDirectory = $InstallDir; $sh2.Description = 'NeonClipping with phone remote (same Wi-Fi, PIN)'; $sh2.Save()
-        Ok "Desktop pe 'NeonClipping' shortcut ban gaya."
-        Ok "Desktop pe 'NeonClipping (phone access)' shortcut bhi ban gaya: phone se live clipping control karne ke liye."
-    } catch { Warn "Desktop shortcut nahi ban paya. Start file: $startBat" } }
+        $sh = (New-Object -ComObject WScript.Shell).CreateShortcut((Join-Path $desk 'Pegao.lnk'))
+        $sh.TargetPath = $startBat; $sh.WorkingDirectory = $InstallDir; $sh.Description = 'Pegao - clips 9:16 con subtitulos'; $sh.Save()
+        $sh2 = (New-Object -ComObject WScript.Shell).CreateShortcut((Join-Path $desk 'Pegao (acceso desde el celular).lnk'))
+        $sh2.TargetPath = $phoneBat; $sh2.WorkingDirectory = $InstallDir; $sh2.Description = 'Pegao con control desde el celular (misma red Wi-Fi, con PIN)'; $sh2.Save()
+        # los accesos directos con el nombre anterior de esta misma carpeta se borran, solo por nombre exacto
+        foreach ($old in @('NeonClipping.lnk', 'NeonClipping (phone access).lnk')) { Remove-Item -LiteralPath (Join-Path $desk $old) -ErrorAction SilentlyContinue }
+        Ok "Se creo el acceso directo 'Pegao' en el escritorio."
+        Ok "Tambien se creo 'Pegao (acceso desde el celular)': sirve para controlar el clipping en vivo desde el celular."
+    } catch { Warn "No se pudo crear el acceso directo del escritorio. Archivo de inicio: $startBat" } }
 
     Stop-Transcript | Out-Null
     Write-Host ""
-    Write-Host "  SETUP COMPLETE" -ForegroundColor Green
-    if ($NoShortcut) { Write-Host "  Agli baar: $startBat pe double-click karo, browser mein khul jayega (http://127.0.0.1:8770)." }
-    else { Write-Host "  Agli baar: Desktop pe 'NeonClipping' pe double-click karo, browser mein khul jayega (http://127.0.0.1:8770)." }
-    Write-Host "  Use: 1) video link paste karo  2) 'Make clips' dabao  3) clip dekho aur 'Download MP4' dabao."
-    Write-Host $(if ($NoShortcut) { "  Uninstall: $InstallDir folder delete kar do." } else { "  Uninstall: $InstallDir folder aur Desktop shortcut delete kar do." })
+    Write-Host "  INSTALACION TERMINADA" -ForegroundColor Green
+    if ($NoShortcut) { Write-Host "  La proxima vez: haz doble clic en $startBat y se abrira en el navegador (http://127.0.0.1:8770)." }
+    else { Write-Host "  La proxima vez: haz doble clic en 'Pegao' en el escritorio y se abrira en el navegador (http://127.0.0.1:8770)." }
+    Write-Host "  Uso: 1) pega el enlace de un video  2) pulsa 'Hacer clips'  3) mira el clip y pulsa 'Descargar MP4'."
+    Write-Host $(if ($NoShortcut) { "  Para desinstalar: borra la carpeta $InstallDir." } else { "  Para desinstalar: borra la carpeta $InstallDir y los accesos directos del escritorio." })
     if (-not $NoStart) {
-        Say "App start ho raha hai..."
+        Say "Abriendo Pegao..."
         $env:Path = $(if ($ffbin) { "$ffbin;" } else { '' }) + $env:Path
         Start-Process -FilePath $startBat -WindowStyle Minimized
-        Write-Host "  Browser kuch second mein khul jayega. Agar nahi khula: http://127.0.0.1:8770"
+        Write-Host "  El navegador se abrira en unos segundos. Si no se abre: http://127.0.0.1:8770"
     }
 } catch {
     try { Stop-Transcript | Out-Null } catch {}
     Write-Host ""
-    Write-Host "  SETUP FAIL HUA" -ForegroundColor Red
-    Write-Host "  Wajah: $($_.Exception.Message)" -ForegroundColor Red
-    Write-Host "  Log file: $log"
-    Write-Host "  Madad: ye log aur error kisi AI agent (Claude/ChatGPT) ko dikhao, ya GitHub pe issue kholo: github.com/CamiloMaria/neonclipping"
+    Write-Host "  LA INSTALACION FALLO" -ForegroundColor Red
+    Write-Host "  Causa: $($_.Exception.Message)" -ForegroundColor Red
+    Write-Host "  Archivo de registro: $log"
+    Write-Host "  Ayuda: muestra este registro y el error a un asistente de IA, o abre un issue en GitHub: github.com/CamiloMaria/neonclipping"
     exit 1
 }

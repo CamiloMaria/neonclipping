@@ -1,6 +1,6 @@
 """Automation (5H): a watch folder, a webhook, and words to avoid.
 
-- Watch folder: drop a finished recording into one folder and NeonClipping makes clips from it by itself (even overnight). A file is
+- Watch folder: drop a finished recording into one folder and Pegao makes clips from it by itself (even overnight). A file is
   taken only when its size has stopped changing, once; the copy goes into the app's data folder and joins the normal processing queue.
 - Webhook: every finished clip is announced to one web address (Discord, Zapier, your own script) as small JSON: title, hook, score,
   hashtags and the local file link. Nothing but that text is sent; the video file is never uploaded.
@@ -100,9 +100,9 @@ def notify(data, clip):
 
     def work():
         try:
-            body = json.dumps({'event': 'clip_ready', 'app': 'NeonClipping', **{k: clip.get(k) for k in ('title', 'hook', 'score', 'hashtags', 'description', 'file', 'flags')}},
+            body = json.dumps({'event': 'clip_ready', 'app': 'Pegao', **{k: clip.get(k) for k in ('title', 'hook', 'score', 'hashtags', 'description', 'file', 'flags')}},
                               ensure_ascii=False).encode()
-            req = urllib.request.Request(url, body, {'Content-Type': 'application/json', 'User-Agent': 'NeonClipping'})
+            req = urllib.request.Request(url, body, {'Content-Type': 'application/json', 'User-Agent': 'Pegao'})
             urllib.request.urlopen(req, timeout=8).read(1000)
         except Exception:      # noqa: BLE001 - a dead webhook must never break clipping
             pass

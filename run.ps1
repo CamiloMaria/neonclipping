@@ -1,9 +1,9 @@
-# NeonClipping launcher (Windows). Creates .venv on first run, starts the app, opens the browser.
+# Lanzador de Pegao (Windows). La primera vez crea .venv, luego abre la app y el navegador.
 $ErrorActionPreference = 'Stop'
 Set-Location $PSScriptRoot
 
 function Test-Supported($exe) {
-    # 3.10 to 3.13 only: newer Pythons have no onnxruntime wheels yet, so faster-whisper cannot install
+    # solo de 3.10 a 3.13: los Python mas nuevos aun no tienen paquetes de onnxruntime, y faster-whisper no se puede instalar
     try {
         & $exe -c "import sys; sys.exit(0 if (3, 10) <= sys.version_info[:2] <= (3, 13) else 1)" 2>$null
         return $LASTEXITCODE -eq 0
@@ -24,37 +24,37 @@ function Find-Python {
 $venvPy = '.venv/Scripts/python.exe'
 $ready = '.venv/installed.ok'
 if ((Test-Path $venvPy) -and -not (Test-Supported $venvPy)) {
-    Write-Host 'The .venv folder was built with an unsupported Python; rebuilding it.'
+    Write-Host 'La carpeta .venv se creo con un Python no soportado; se vuelve a crear.'
     Remove-Item -Recurse -Force .venv
 }
 if (-not (Test-Path $ready)) {
     if (-not (Test-Path $venvPy)) {
         $py = Find-Python
         if (-not $py) {
-            Write-Host 'Python 3.12 is missing. Install it from https://www.python.org/downloads/release/python-3128/ (tick "Add python.exe to PATH"), then run .\run.ps1 again. A newer Python (3.14, 3.15) can stay installed; it is just not used.' -ForegroundColor Red
+            Write-Host 'Falta Python 3.12. Instalalo desde https://www.python.org/downloads/release/python-3128/ (marca "Add python.exe to PATH") y vuelve a ejecutar .\run.ps1. Un Python mas nuevo (3.14, 3.15) puede seguir instalado; simplemente no se usa.' -ForegroundColor Red
             exit 1
         }
         & $py -m venv .venv
-        if ($LASTEXITCODE -ne 0) { throw 'Could not create the .venv folder.' }
+        if ($LASTEXITCODE -ne 0) { throw 'No se pudo crear la carpeta .venv.' }
     }
     & $venvPy -m pip install -r requirements.txt
     if ($LASTEXITCODE -ne 0) {
-        Write-Host 'Installing the packages failed (see the error above). Fix it and run .\run.ps1 again.' -ForegroundColor Red
+        Write-Host 'Fallo la instalacion de los paquetes (mira el error de arriba). Corrigelo y vuelve a ejecutar .\run.ps1.' -ForegroundColor Red
         exit 1
     }
     New-Item $ready -ItemType File | Out-Null
 }
-# YouTube needs a JavaScript runtime (Deno or Node) to offer every video quality.
-# Re-read PATH from the registry so a runtime installed after this window opened is found too.
+# YouTube necesita un entorno de JavaScript (Deno o Node) para ofrecer todas las calidades de video.
+# Se vuelve a leer el PATH del registro para encontrar un entorno instalado despues de abrir esta ventana.
 $env:Path += ';' + [Environment]::GetEnvironmentVariable('Path', 'User') + ';' + [Environment]::GetEnvironmentVariable('Path', 'Machine')
 if (-not (Get-Command deno -ErrorAction SilentlyContinue) -and -not (Get-Command node -ErrorAction SilentlyContinue)) {
     if (Get-Command winget -ErrorAction SilentlyContinue) {
-        Write-Host 'Installing Deno so YouTube shows every video quality...'
+        Write-Host 'Instalando Deno para que YouTube muestre todas las calidades de video...'
         try { & winget install -e --id DenoLand.Deno --scope user --silent --accept-package-agreements --accept-source-agreements } catch {}
         $env:Path += ';' + [Environment]::GetEnvironmentVariable('Path', 'User')
     }
     if (-not (Get-Command deno -ErrorAction SilentlyContinue)) {
-        Write-Host 'Deno could not be installed: YouTube may hide some video qualities. Install it from https://deno.com and run .\run.ps1 again.' -ForegroundColor Yellow
+        Write-Host 'No se pudo instalar Deno: YouTube podria ocultar algunas calidades de video. Instalalo desde https://deno.com y vuelve a ejecutar .\run.ps1.' -ForegroundColor Yellow
     }
 }
 if (-not $env:NEONCLIPPING_PORT) {

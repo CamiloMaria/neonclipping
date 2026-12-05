@@ -15,6 +15,12 @@ FORK = 'CamiloMaria/neonclipping'
 OLD = re.compile(r'neon\s*clip|neoncut|iamajmeena|\bajay\b|rockstaraj|star-ask', re.I)
 # Not shown to anyone: NEONCLIPPING_* env var names and the preset and crop keys kept in users' browsers. NeonCaption and neon-* keys never match.
 ALLOWED = re.compile(r'NEONCLIPPING_|neonclipping-preset|ajay-crop')
+# The installer and launcher scripts: what they print or write is Spanish and says Pegao. These names stay because links, tests and
+# existing installs depend on them: env vars, the install and data folders, the repository, the zip folder, the old shortcut names the
+# installer removes, the start scripts, the icon and the download file names.
+INSTALLER_FILES = ('install.ps1', 'install.sh', 'NeonClipping-Setup.bat', 'run.ps1', 'run.sh')
+KEPT_NAMES = re.compile(r"NEONCLIPPING_|NeonClipping-Setup\.bat|Start-NeonClipping(?:-Phone)?\.bat|neonclipping\.ico|CamiloMaria/neonclipping|neonclipping-[\w*.-]+"
+                        r"|(?:LOCALAPPDATA|HOME|~)%?[\s'\"\\/]*NeonClipping\b|'NeonClipping(?: \(phone access\))?\.lnk'")
 TAGS = re.compile(r'<[^>]+>')
 
 
@@ -102,6 +108,63 @@ class RebrandTests(unittest.TestCase):
         src = (ROOT / 'app.py').read_text(encoding='utf-8')
         self.assertNotIn("'/donate'", src)
         self.assertNotIn("'/supporters'", src)
+
+    def test_webhook_and_report_identify_as_pegao(self):
+        import automation, report
+        sent = []
+
+        def capture(req, timeout=None):
+            sent.append(req)
+            return mock.MagicMock(**{'read.return_value': b'', 'status': 200, '__enter__.return_value.status': 200})
+
+        class Inline:
+            def __init__(self, target, **_):
+                self.target = target
+
+            def start(self):
+                self.target()
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp, mock.patch.object(automation, 'read', return_value={'webhook_url': 'https://hook.test/x'}), \
+                mock.patch.object(automation.threading, 'Thread', Inline), mock.patch('urllib.request.urlopen', capture), \
+                mock.patch.object(report, 'DATA', Path(tmp)), mock.patch.object(report, 'report_url', return_value='https://collector.test/r'):
+            automation.notify(tmp, {'title': 't'})
+            report.send('nota')
+        hook, direct = sent
+        self.assertEqual(json.loads(hook.data)['app'], 'Pegao')
+        self.assertEqual(hook.get_header('User-agent'), 'Pegao')
+        self.assertEqual(direct.get_header('User-agent'), 'Pegao-report')
+
+    def test_issue_body_is_spanish_only(self):
+        import report
+        from urllib.parse import parse_qs, urlsplit
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp, mock.patch.object(report, 'DATA', Path(tmp)):
+            query = parse_qs(urlsplit(report.issue_url('mi nota')).query)
+        body, title = query['body'][0], query['title'][0]
+        self.assertIsNone(re.search(r'[\u0900-\u097F]', body + title), 'Hindi text in the issue')
+        self.assertIn('**Qué pasó**\nmi nota', body)
+        self.assertIn('**Qué estabas haciendo**', body)
+        self.assertNotIn('What happened', body)
+
+    def test_installer_messages_carry_no_old_brand(self):
+        hits = []
+        for name in INSTALLER_FILES:
+            for n, line in enumerate((ROOT / name).read_text(encoding='utf-8').splitlines(), 1):
+                if OLD.search(KEPT_NAMES.sub('', line)):
+                    hits.append(f'{name}:{n}: {line.strip()[:90]}')
+        self.assertEqual(hits, [])
+
+    def test_installer_messages_are_spanish_not_hinglish(self):
+        hinglish = re.compile(r'\b(?:shuru|raha|rahe|karo|karke|nahi|chahiye|dobara|kaatne|laa|aapka|mil gaya|hoon|band karne)\b', re.I)
+        hits = [f'{name}:{n}: {line.strip()[:90]}' for name in INSTALLER_FILES
+                for n, line in enumerate((ROOT / name).read_text(encoding='utf-8').splitlines(), 1) if hinglish.search(line)]
+        self.assertEqual(hits, [])
+
+    def test_installer_matcher_flags_a_user_visible_old_name_but_not_the_kept_ones(self):
+        for text in ('Write-Host "  NeonClipping setup"', "title NeonClipping Setup", 'say "Descargando NeonClipping"'):
+            self.assertTrue(OLD.search(KEPT_NAMES.sub('', text)), text)
+        for text in ("Join-Path $env:LOCALAPPDATA 'NeonClipping'", 'DIR="${NEONCLIPPING_DIR:-$HOME/NeonClipping}"', "$startBat = Join-Path $InstallDir 'Start-NeonClipping.bat'",
+                     'cp -R "$TMP"/neonclipping-*/. "$DIR/app/"', "Join-Path $desk 'NeonClipping (phone access).lnk'", 'curl https://github.com/CamiloMaria/neonclipping/archive/refs/heads/main.zip',
+                     'Start-NeonClipping-Phone.bat', 'set "F=%~dp0install.ps1"', 'NeonClipping-Setup.bat'):
+            self.assertIsNone(OLD.search(KEPT_NAMES.sub('', text)), text)
 
 
 if __name__ == '__main__':
