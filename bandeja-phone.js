@@ -13,7 +13,7 @@
   let lang = C.currentLang(stored('pegao-lang'), document.documentElement.lang, false);
   const T = (key, vars) => C.t(key, lang, vars);
   const S = { tab: 'new', cat: '', queue: C.createQueue([]), items: {}, counts: null, nextPass: null, now: null, gen: 0,
-    busy: false, err: null, listOpen: false, state: 'loading', undo: null, copied: false };
+    busy: false, err: null, listOpen: false, state: 'loading', undo: null, copied: false, local: 0 };
   const ui = {};
 
   // ---- network
@@ -93,21 +93,24 @@
   }
   async function poll() {
     if (S.state !== 'ready' || S.busy || document.hidden) return;
-    const gen = S.gen;
+    const gen = S.gen, local = S.local;
+    // a decision or undo that started and finished while this request waited makes the answer stale
+    const stale = () => gen !== S.gen || S.busy || local !== S.local;
     try {
       const data = await api('/live/inbox?' + query());
-      if (gen !== S.gen || S.busy) return;
+      if (stale()) return;
       S.counts = data.counts; S.nextPass = data.next_pass; S.now = data.now; S.lastIds = data.ids;
       if (S.tab === 'new') {
         // decided elsewhere: leave quietly; new arrivals wait behind the notice instead of moving under the thumb
+        // the clip on screen never moves under the thumb: a tap on it reconciles through the 409 path
         const live = new Set(data.ids);
-        for (const id of S.queue.ids.filter(i => !live.has(i) && !S.queue.decided.includes(i))) leave(id);
+        for (const id of S.queue.ids.filter(i => !live.has(i) && i !== S.queue.selected && !S.queue.decided.includes(i))) S.queue = C.markDecided(S.queue, id);
         S.queue = C.arrivals(S.queue, data.ids);
         await fetchItems(S.queue.pending);
-        if (gen !== S.gen) return;
+        if (stale()) return;
       } else {
         await fetchItems(data.ids);
-        if (gen !== S.gen) return;
+        if (stale()) return;
         S.queue = C.createQueue(data.ids);
       }
     } catch (e) { return; }
@@ -129,10 +132,11 @@
     const item = id && S.items[id];
     if (!item || item.exists === false || S.busy || S.tab !== 'new') return;
     const gen = S.gen;
-    S.busy = true; S.err = null;
+    S.busy = true; S.err = null; S.local++;
     render();
     try {
       S.items[id] = await api('/live/inbox/' + id + '/review', { review: kind });
+      S.local++;
       if (S.counts) { S.counts.new = Math.max(0, S.counts.new - 1); if (kind === 'kept') S.counts.kept_today += 1; }
       if (kind === 'discarded') S.undo = { id, until: Date.now() + UNDO_MS };
       if (gen === S.gen) {
@@ -143,7 +147,7 @@
     } catch (e) {
       if (gen === S.gen) await failed(id, kind, e);
     } finally {
-      S.busy = false;
+      S.busy = false; S.local++;
       render();
     }
   }
@@ -160,10 +164,11 @@
   async function undo(id) {
     if (S.busy) return;
     const gen = S.gen;
-    S.busy = true; S.err = null;
+    S.busy = true; S.err = null; S.local++;
     render();
     try {
       S.items[id] = await api('/live/inbox/' + id + '/review', { review: 'new' });
+      S.local++;
       if (S.undo && S.undo.id === id) S.undo = null;
       if (S.counts) S.counts.new += 1;
       if (gen === S.gen && S.tab === 'new' && S.queue.ids.includes(id)) { S.queue = C.markUndecided(S.queue, id); S.busy = false; select(id); }
@@ -171,7 +176,7 @@
     } catch (e) {
       if (gen === S.gen && e.status !== 401) S.err = { text: e.network ? T('inbox.save_failed') : e.message };
     } finally {
-      S.busy = false;
+      S.busy = false; S.local++;
       render();
     }
   }
@@ -192,13 +197,20 @@
       try { ok = document.execCommand('copy'); } catch (x) { ok = false; }
       ta.remove();
     }
-    if (!ok && fallbackNode) selectNode(fallbackNode);
     flash(ok);
+    if (!ok && fallbackNode) selectNode(fallbackNode);      // after the re-render, so nothing collapses the selection
     announce(ok ? T('copy.done') : T('phone.hold_copy'));
   }
   function announce(text) { ui.live.textContent = ''; ui.live.textContent = text; }
 
   // ---- render
+  const postNodes = text => C.postLines(text).flatMap((line, i) => [i ? document.createTextNode('\n') : '', make('span', line.tags ? 'tags' : '', line.text)]).filter(Boolean);
+  // rebuild a text block only when its content changed, so a selection made by hand survives refreshes and label resets
+  function fillOnce(node, key, text) {
+    if (node.dataset.sig === key) return;
+    node.dataset.sig = key;
+    node.replaceChildren(...postNodes(text));
+  }
   const itemTitle = item => item.title || T('clip.provisional_title');
   function rowMeta(item) {
     return [C.durationText(item.duration), C.clockWithDay(item.created_at, S.now, lang), C.expiryText(item, S.now, lang)].filter(Boolean).join(' · ');
@@ -255,7 +267,10 @@
     li.append(text);
     const actions = make('div', 'lv-rowactions');
     if (S.tab === 'kept') {
-      const copy = button('btn-text', T('action.copy'), () => copyText(item.post_text || itemTitle(item), ok => { copy.textContent = ok ? T('copy.done') : T('phone.hold_copy'); setTimeout(() => { copy.textContent = T('action.copy'); }, 1800); }));
+      const post = make('div', 'lv-posttext lv-phone-rowpost');
+      post.append(...postNodes(item.post_text));
+      text.append(post);
+      const copy = button('btn-text', T('action.copy'), () => copyText(item.post_text || itemTitle(item), ok => { copy.textContent = ok ? T('copy.done') : T('phone.hold_copy'); setTimeout(() => { copy.textContent = T('action.copy'); }, 1800); }, post));
       const dl = make('a', 'btn-text', T('action.download_short'));
       dl.href = '/media/' + id; dl.download = 'pegao-live-' + id + '.mp4';
       actions.append(copy, dl);
@@ -284,7 +299,7 @@
     ui.posth.textContent = T('clip.post_text');
     ui.post.setAttribute('aria-label', T('clip.post_text'));
     ui.post.hidden = !item.post_text;
-    ui.posttext.replaceChildren(...C.postLines(item.post_text).flatMap((line, i) => [i ? document.createTextNode('\n') : '', make('span', line.tags ? 'tags' : '', line.text)]).filter(Boolean));
+    fillOnce(ui.posttext, id + '\0' + item.post_text, item.post_text);
     ui.video.setAttribute('aria-label', T('inbox.player'));
     ui.keep.textContent = T('action.keep'); ui.discard.textContent = T('action.discard');
     ui.keep.disabled = ui.discard.disabled = S.busy;
@@ -293,8 +308,11 @@
     ui.next.textContent = T('action.next');
     ui.next.disabled = openIds().length < 2;
   }
-  function renderUndo() {
-    const live = S.undo && S.undo.until > Date.now() && S.tab === 'new';
+  // the undo link sits on the strip while a clip is shown, and above the list or the empty state otherwise
+  function renderUndo(onStrip) {
+    const live = S.undo && S.undo.until > Date.now() && S.tab !== 'discarded';
+    const home = onStrip ? ui.strip : ui.main;
+    if (ui.undo.parentNode !== home) { if (onStrip) home.append(ui.undo); else home.insertBefore(ui.undo, ui.list); }
     ui.undo.hidden = !live;
     if (!live) { if (S.undo && S.undo.until <= Date.now()) S.undo = null; return; }
     ui.undo.replaceChildren(make('span', '', T('inbox.discarded')), button('btn-text', T('action.undo'), () => undo(S.undo.id)),
@@ -309,11 +327,15 @@
     if (showClip) renderClip(S.queue.selected);
     else if (ui.video.dataset.id) { ui.video.pause(); ui.video.removeAttribute('src'); ui.video.load(); delete ui.video.dataset.id; ui.play.hidden = true; }
     ui.list.hidden = !showList;
-    if (showList) ui.list.replaceChildren(...(S.tab === 'new' ? openIds() : S.queue.ids).map(listRow));
+    if (showList) {
+      const ids = S.tab === 'new' ? openIds() : S.queue.ids;
+      const sig = [lang, S.tab, S.queue.selected, ids.map(id => { const i = S.items[id] || {}; return [id, i.exists, i.review, i.title, i.key_line, i.post_text, i.delete_at].join('~'); }).join('|')].join('#');
+      if (ui.list.dataset.sig !== sig) { ui.list.dataset.sig = sig; ui.list.replaceChildren(...ids.map(listRow)); }
+    } else delete ui.list.dataset.sig;
     const pending = S.tab === 'new' && S.state === 'ready' ? S.queue.pending.length : 0;
     ui.notice.hidden = !pending;
     if (pending) ui.notice.textContent = T('inbox.new_clips', { n: pending });
-    renderUndo();
+    renderUndo(showClip);
     ui.state.hidden = true;
     if (S.state === 'loading') { ui.state.hidden = false; ui.state.replaceChildren(make('span', 'skeleton lv-phone-skel'), make('p', '', T('inbox.loading'))); }
     else if (S.state === 'ready' && !showClip && !showList) {
@@ -330,7 +352,7 @@
   }
 
   function mount() {
-    for (const id of ['title', 'back', 'tabs', 'chips', 'pos', 'clip', 'video', 'play', 'cat', 'meta', 'cliptitle', 'key', 'undo', 'post', 'posth', 'posttext', 'notice', 'list', 'state', 'error', 'foot', 'discard', 'keep', 'copy', 'dl', 'next', 'live'])
+    for (const id of ['main', 'strip', 'title', 'back', 'tabs', 'chips', 'pos', 'clip', 'video', 'play', 'cat', 'meta', 'cliptitle', 'key', 'undo', 'post', 'posth', 'posttext', 'notice', 'list', 'state', 'error', 'foot', 'discard', 'keep', 'copy', 'dl', 'next', 'live'])
       ui[id] = $('p-' + id);
     ui.pos.addEventListener('click', () => { S.listOpen = !S.listOpen; render(); });
     ui.notice.addEventListener('click', showArrivals);
@@ -352,7 +374,7 @@
     }).observe(document.documentElement, { attributes: true, attributeFilter: ['lang'] });
     load();
     setInterval(poll, POLL_MS);
-    setInterval(() => { if (S.undo && S.undo.until <= Date.now()) renderUndo(); }, 30000);
+    setInterval(() => { if (S.undo && S.undo.until <= Date.now()) render(); }, 30000);
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', mount); else mount();
 })();
