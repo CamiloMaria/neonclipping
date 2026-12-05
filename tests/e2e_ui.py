@@ -3003,7 +3003,7 @@ def check_live_form(args):
                         if width == 1440:
                             # the summary follows the source on screen: live options in live mode, the video ones in video mode
                             got = page.evaluate(summary)
-                            if not got.startswith("clips de 20 s · solo picos del chat · subtítulos") or "4 clips" in got or "30–60" in got:
+                            if not got.startswith("clips de 20 s · solo momentos detectados · subtítulos") or "4 clips" in got or "30–60" in got:
                                 failures.append({"at": at, "step": "the live summary reads the live options", "got": got})
                             page.select_option("#lv-len", "10")
                             page.select_option("#lv-every", "5")

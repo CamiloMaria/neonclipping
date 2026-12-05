@@ -83,7 +83,7 @@ def is_spike(count, history):
 
 def clip_interval(value):
     if type(value) is not int or value not in INTERVALS:
-        raise ValueError('Choose chat spikes, or a clip every 2, 5, 10 or 15 minutes.')
+        raise ValueError('Choose only detected moments, or a clip every 2, 5, 10 or 15 minutes.')
     return value
 
 

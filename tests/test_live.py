@@ -23,6 +23,10 @@ class Spike(unittest.TestCase):
             with self.assertRaises(ValueError):
                 L.clip_interval(bad)
 
+    def test_interval_error_does_not_promise_chat_spikes(self):
+        with self.assertRaisesRegex(ValueError, r'^Choose only detected moments, or a clip every 2, 5, 10 or 15 minutes\.$'):
+            L.clip_interval(1)
+
     def test_normal_chat_is_not(self):
         for c in (0, 3, 5, 7):
             self.assertFalse(L.is_spike(c, self.quiet), c)

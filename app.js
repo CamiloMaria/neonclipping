@@ -576,7 +576,7 @@ async function loadCreators(force){
   mk('Use my current layout',async()=>{await request('/creators/'+c.id+'/layout',creatorOpts());$('creator-note').textContent='Saved your current layout, facecam boxes and caption style for '+c.name+'.';});
   const cadence=document.createElement('select');
   cadence.setAttribute('aria-label','Automatic clip interval for '+c.name);
-  [[0,'Chat spikes only'],[2,'Also every 2 min'],[5,'Also every 5 min'],[10,'Also every 10 min'],[15,'Also every 15 min']].forEach(([value,label])=>{
+  [[0,'Only detected moments'],[2,'Also every 2 min'],[5,'Also every 5 min'],[10,'Also every 10 min'],[15,'Also every 15 min']].forEach(([value,label])=>{
     const option=document.createElement('option');option.value=value;option.textContent=label;cadence.append(option);
   });
   const savedCadence=String(c.opts?.clip_every||0);

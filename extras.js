@@ -226,7 +226,7 @@
     opts.className = 'controls'; opts.id = 'live-opts';
       opts.innerHTML = '<label>Clip language<select id="live-language"></select></label>' +
         '<label>Clip length<select id="lv-len"><option value="10">10 s (short)</option><option value="20" selected>20 s (reel)</option><option value="30">30 s (viral)</option><option value="0">Auto (38 s)</option></select></label>' +
-        '<label>Automatic clips<select id="lv-every"><option value="0">Chat spikes only</option><option value="2">Also every 2 min</option><option value="5">Also every 5 min</option><option value="10">Also every 10 min</option><option value="15">Also every 15 min</option></select></label>' +
+        '<label>Automatic clips<select id="lv-every"><option value="0">Only detected moments</option><option value="2">Also every 2 min</option><option value="5">Also every 5 min</option><option value="10">Also every 10 min</option><option value="15">Also every 15 min</option></select></label>' +
       '<label>Hook text<select id="lv-hook"><option value="ai">AI writes it</option><option value="title">Stream title</option><option value="custom">My own text</option></select></label>' +
       '<label id="lv-hook-wrap" hidden>Your hook<input id="lv-hook-text" type="text" maxlength="70" placeholder="Hook text on top"></label>' +
       '<label class="check"><input id="lv-caps" type="checkbox" checked> Captions on live clips (off = faster)</label>';
