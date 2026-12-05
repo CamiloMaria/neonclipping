@@ -201,7 +201,8 @@
     if (!ok && fallbackNode) selectNode(fallbackNode);      // after the re-render, so nothing collapses the selection
     announce(ok ? T('copy.done') : T('phone.hold_copy'));
   }
-  function announce(text) { ui.live.textContent = ''; ui.live.textContent = text; }
+  // clear first and set a moment later, so a repeated message is read again
+  function announce(text) { ui.live.textContent = ''; setTimeout(() => { ui.live.textContent = text; }, 50); }
 
   // ---- render
   const postNodes = text => C.postLines(text).flatMap((line, i) => [i ? document.createTextNode('\n') : '', make('span', line.tags ? 'tags' : '', line.text)]).filter(Boolean);

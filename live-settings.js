@@ -493,6 +493,7 @@
     try { view = await api('/live/settings'); } catch (e) {
       if (mine !== generation || !wrap.isConnected) return;
       const box = make('div', 'error-box');
+      box.setAttribute('role', 'alert');
       labels = [];
       const retry = bind(button('secondary lv-errorretry', undefined, () => render(host)), 'action.retry');
       box.append(bind(make('p'), 'settings.load_failed'), retry);
