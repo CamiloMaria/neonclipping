@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="es"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#141210"><meta name="color-scheme" content="dark">
+<link rel="icon" href="/phone-icon.svg">
+<title>Bandeja</title>
+<link rel="stylesheet" href="/assets/live.css?v=20261205-inbox">
+</head><body class="lv-phonebody">
+<main class="lv-root lv-phone" id="bandeja-phone" data-i18n="off" aria-label="Bandeja">
+  <header class="lv-phone-top">
+    <div class="lv-phone-bar">
+      <a class="secondary lv-back" id="p-back" href="/m"></a>
+      <h1 class="lv-phone-title" id="p-title"></h1>
+      <button type="button" class="secondary lv-pos-btn" id="p-pos" aria-expanded="false" hidden></button>
+    </div>
+    <div class="seg lv-phone-tabs" id="p-tabs" role="group"></div>
+    <div class="lv-phone-chips" id="p-chips" role="group"></div>
+  </header>
+  <section class="lv-phone-main" id="p-main">
+    <div class="lv-phone-clip" id="p-clip" hidden>
+      <div class="lv-phone-stage">
+        <video id="p-video" controls playsinline preload="metadata"></video>
+        <button type="button" class="primary lv-phone-play" id="p-play" hidden></button>
+      </div>
+      <div class="lv-phone-side">
+        <div class="lv-phone-strip" id="p-strip">
+          <div class="lv-phone-line"><span class="pill" id="p-cat"></span><span class="lv-phone-meta" id="p-meta"></span></div>
+          <h2 class="lv-phone-clip-title" id="p-cliptitle"></h2>
+          <p class="lv-phone-key" id="p-key"></p>
+          <div class="lv-phone-undo" id="p-undo" hidden></div>
+        </div>
+        <div class="lv-post lv-phone-post" id="p-post">
+          <h3 id="p-posth"></h3>
+          <div class="lv-posttext" id="p-posttext"></div>
+        </div>
+      </div>
+    </div>
+    <button type="button" class="lv-notice" id="p-notice" hidden></button>
+    <ul class="lv-phone-list" id="p-list" hidden></ul>
+    <div class="lv-state" id="p-state" hidden tabindex="-1"></div>
+    <div class="error-box" id="p-error" hidden></div>
+  </section>
+  <footer class="lv-phone-foot" id="p-foot" hidden>
+    <div class="lv-phone-actions">
+      <button type="button" class="secondary lv-phone-big" id="p-discard"></button>
+      <button type="button" class="primary lv-phone-big" id="p-keep"></button>
+    </div>
+    <div class="lv-phone-more">
+      <button type="button" class="btn-text" id="p-copy"></button>
+      <a class="btn-text" id="p-dl"></a>
+      <button type="button" class="btn-text" id="p-next"></button>
+    </div>
+  </footer>
+  <div class="lv-sr" id="p-live" aria-live="polite"></div>
+</main>
+<script src="/assets/bandeja-core.js?v=20261205-inbox"></script>
+<script src="/assets/bandeja-phone.js?v=20261205-inbox"></script>
+</body></html>

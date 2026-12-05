@@ -155,6 +155,7 @@
     'health.checking': { es: 'Revisando…', en: 'Checking…' },
     // phone
     'phone.card': { es: '📥 Bandeja · {n} nuevos', en: '📥 Inbox · {n} new' },
+    'action.back': { es: 'Volver', en: 'Back' },
     'phone.hold_copy': { es: 'Mantén pulsado para copiar', en: 'Press and hold to copy' },
     // live panel and creators
     'live.open_inbox': { es: 'Abrir Bandeja ({n} nuevos)', en: 'Open Inbox ({n} new)' },

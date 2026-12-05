@@ -205,3 +205,61 @@ body:has(#bandeja-view:not([hidden])) :is(main > header, main > footer, #readine
 .lv-root[data-narrow] .lv-extra[data-open]{display:flex}
 .lv-root[data-narrow] .lv-next{display:inline-flex}
 @media (prefers-reduced-motion:reduce){.lv-root .skeleton,.lv-busy::before{animation:none}}
+
+/* phone page: one clip at a time, buttons pinned under it, safe-area aware */
+body.lv-phonebody{margin:0;background:var(--shell,#141210)}
+.lv-root.lv-phone{display:flex;flex-direction:column;box-sizing:border-box;height:100vh;height:100dvh;margin:0;padding:0;border:0;border-radius:0;background:var(--shell)}
+.lv-phone-top{flex:none;padding:max(8px,env(safe-area-inset-top)) max(12px,env(safe-area-inset-right)) 4px max(12px,env(safe-area-inset-left))}
+.lv-phone-bar{display:flex;align-items:center;gap:8px}
+.lv-root .lv-phone-title{flex:1;min-width:0;margin:0;font:500 20px/1.2 var(--font-title);color:var(--text)}
+.lv-root.lv-phone .lv-back{padding:0 12px!important}
+.lv-root.lv-phone .lv-pos-btn{padding:0 14px!important;font-variant-numeric:tabular-nums}
+.lv-root .lv-phone-tabs{display:flex;width:100%;margin-top:8px;box-sizing:border-box}
+.lv-root .lv-phone-tabs button{flex:1 1 0;min-width:0;padding:0 6px!important}
+.lv-phone-chips{display:flex;gap:6px;margin-top:8px;padding-bottom:4px;overflow-x:auto;-webkit-overflow-scrolling:touch}
+.lv-phone-chips .lv-chip{flex:none}
+.lv-phone-main{flex:1;min-height:0;overflow-y:auto;padding:8px max(12px,env(safe-area-inset-right)) 8px max(12px,env(safe-area-inset-left))}
+.lv-phone-clip{display:flex;flex-direction:column;gap:0}
+.lv-phone-stage{position:relative;display:flex;justify-content:center;border-radius:var(--r-md) var(--r-md) 0 0;background:var(--media)}
+.lv-phone-stage video{display:block;width:auto;max-width:100%;height:clamp(200px,42vh,560px);height:clamp(200px,42dvh,560px);aspect-ratio:9/16;object-fit:contain;background:var(--media)}
+.lv-root.lv-phone .lv-phone-play{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);min-width:56px;padding:0 18px!important;font-size:20px}
+/* solid strip under the video: title, category and the undo link never cover the picture */
+.lv-phone-strip{padding:10px 12px;border:1px solid var(--hairline);border-radius:0 0 var(--r-md) var(--r-md);background:var(--raised)}
+.lv-phone-line{display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px}
+.lv-phone-meta{color:var(--text-muted);font-size:12px}
+.lv-root .lv-phone-clip-title{margin:6px 0 0;font:600 17px/1.3 var(--font-sans);color:var(--text);overflow-wrap:anywhere}
+.lv-root .lv-phone-key{margin-top:2px;color:var(--text-2);font-size:14px;overflow-wrap:anywhere}
+.lv-phone-undo{display:flex;flex-wrap:wrap;align-items:center;gap:0 6px;margin-top:6px;padding-top:6px;border-top:1px solid var(--hairline);color:var(--text)}
+.lv-phone-post{margin-top:10px}
+.lv-root .lv-phone-post h3{margin:0 0 6px;color:var(--text-muted);font:600 12px/1.2 var(--font-sans);letter-spacing:.06em;text-transform:uppercase}
+.lv-root .lv-phone-post .lv-posttext{-webkit-user-select:text;user-select:text;-webkit-touch-callout:default}
+.lv-phone-list{display:flex;flex-direction:column;border-top:1px solid var(--hairline)}
+.lv-phone-row{padding:6px 2px;border-bottom:1px solid var(--hairline);color:var(--text)}
+.lv-root .lv-phone-pick{display:block;width:100%;min-height:56px;padding:6px 8px!important;border:0!important;border-radius:var(--r-sm);background:none!important;color:var(--text)!important;text-align:left;font:inherit}
+.lv-root .lv-phone-pick[aria-current=true]{background:var(--brand-soft)!important;box-shadow:inset 3px 0 0 var(--brand)}
+.lv-phone-rowtext{min-width:0;padding:4px 6px}
+.lv-phone-row>.lv-rowactions{grid-column:auto;padding:0 2px 2px}
+.lv-phone-gone{display:block;min-height:44px;padding:12px 6px;color:var(--text-muted)}
+.lv-phone-skel{height:120px}
+.lv-root.lv-phone .lv-notice{display:flex;width:100%;align-items:center;justify-content:center;margin:0 0 8px}
+.lv-root.lv-phone .lv-state{padding:24px 4px}
+.lv-phone-foot{flex:none;padding:8px max(12px,env(safe-area-inset-right)) max(8px,env(safe-area-inset-bottom)) max(12px,env(safe-area-inset-left));border-top:1px solid var(--hairline);background:var(--panel-bg)}
+.lv-phone-actions{display:flex;gap:10px}
+.lv-root.lv-phone .lv-phone-big{flex:1 1 0;min-height:56px;height:56px;font-size:16px}
+.lv-phone-more{display:flex;justify-content:space-between;gap:4px;margin-top:4px}
+.lv-phone-more>*{flex:1 1 0;justify-content:center;text-align:center}
+@media (orientation:landscape) and (max-height:520px){
+  .lv-root.lv-phone{display:grid;grid-template-columns:minmax(0,1fr) min(44%,340px);grid-template-rows:auto minmax(0,1fr)}
+  .lv-phone-top{grid-column:1/-1;display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px;padding-bottom:0}
+  .lv-phone-bar{flex:none}
+  .lv-root .lv-phone-tabs{flex:1 1 280px;width:auto;margin-top:0}
+  .lv-phone-chips{flex:1 1 100%;margin-top:0}
+  .lv-phone-main{grid-column:1/-1;min-height:0}
+  .lv-root.lv-phone:has(.lv-phone-foot:not([hidden])) .lv-phone-main{grid-column:1}
+  .lv-phone-foot{min-height:0;overflow-y:auto;border-top:0;border-left:1px solid var(--hairline);padding-top:12px}
+  .lv-phone-clip{flex-direction:row;gap:12px;align-items:flex-start}
+  .lv-phone-stage{flex:none;border-radius:var(--r-md)}
+  .lv-phone-stage video{height:max(150px,calc(100vh - 140px));height:max(150px,calc(100dvh - 140px))}
+  .lv-phone-side{flex:1;min-width:0}
+  .lv-phone-strip{border-radius:var(--r-md)}
+}
