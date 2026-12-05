@@ -299,5 +299,7 @@
   // post text split by line; a line made only of hashtags is marked so the page can colour it
   const postLines = text => String(text || '').split('\n').map(line => ({ text: line, tags: /^\s*#\S+(\s+#\S+)*\s*$/.test(line) }));
 
-  return { clock, clockWithDay, durationText, clipMeta, postLines, createQueue, nextAfter, markDecided, arrivals, mergeArrivals, markUndecided, position, shortcut, expiryText, parseTags, settingsErrorField, batchOutcome, batchText, batchChunks: ids => chunk(ids, BATCH_MAX), mergeOutcomes, categoryLabel, t, currentLang, strings };
+  // an answer fetched while a reload or a local decision happened (or is still running) describes a queue that no longer exists
+  const staleAnswer = (saved, now) => saved.gen !== now.gen || !!now.busy || saved.local !== now.local;
+  return { staleAnswer, clock, clockWithDay, durationText, clipMeta, postLines, createQueue, nextAfter, markDecided, arrivals, mergeArrivals, markUndecided, position, shortcut, expiryText, parseTags, settingsErrorField, batchOutcome, batchText, batchChunks: ids => chunk(ids, BATCH_MAX), mergeOutcomes, categoryLabel, t, currentLang, strings };
 });

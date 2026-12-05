@@ -95,7 +95,7 @@
     if (S.state !== 'ready' || S.busy || document.hidden) return;
     const gen = S.gen, local = S.local;
     // a decision or undo that started and finished while this request waited makes the answer stale
-    const stale = () => gen !== S.gen || S.busy || local !== S.local;
+    const stale = () => C.staleAnswer({ gen, local }, S);
     try {
       const data = await api('/live/inbox?' + query());
       if (stale()) return;

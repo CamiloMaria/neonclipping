@@ -296,3 +296,13 @@ test('every new settings and panel string has both languages and the count ones 
   assert.equal(core.t('live.open_inbox', 'es', { n: 3 }), 'Abrir Bandeja (3 nuevos)');
   assert.equal(core.t('live.open_inbox', 'es', { n: 0 }), 'Abrir Bandeja (0 nuevos)');
 });
+
+test('a refresh answer is dropped when a reload or a local decision happened while it waited', () => {
+  const state = { gen: 3, local: 7, busy: false };
+  const saved = { gen: state.gen, local: state.local };
+  assert.equal(core.staleAnswer(saved, state), false);
+  assert.equal(core.staleAnswer(saved, { ...state, gen: 4 }), true, 'a reload started');
+  assert.equal(core.staleAnswer(saved, { ...state, local: 8 }), true, 'a keep, discard or undo started or ended');
+  assert.equal(core.staleAnswer(saved, { ...state, busy: true }), true, 'a decision is in flight');
+  assert.equal(core.staleAnswer({ gen: 3, local: 8 }, { gen: 3, local: 8, busy: false }), false, 'a poll that began after the decision is fresh');
+});
