@@ -301,7 +301,9 @@ body.lv-phonebody{margin:0;background:var(--shell,#141210)}
 .lv-root .lv-speedlist li{color:var(--text-2);font-size:13px}
 .lv-loading{height:160px}
 .lv-root.lv-settings .error-box{margin:0}
-.creator-lang{display:inline-flex;align-items:center;gap:6px;font-size:13px}
+.creator-actions{align-items:center}
+.creator-lang{display:inline-flex;flex-direction:row;align-items:center;gap:6px;font-size:13px}
+.creator-lang select{max-width:170px}
 .lv-root .lv-field .lv-switch{flex-direction:row!important;align-items:center!important;justify-content:flex-start!important;text-align:left}
 .lv-root .lv-steps{display:flex;flex-direction:column;gap:2px;margin-top:8px}
 .lv-root .lv-status{margin-top:8px}
