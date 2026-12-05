@@ -220,7 +220,7 @@ def snap(c,words,min_len,max_len,ext=None,source_end=None):
     duration=c['end']-c['start']
     words[:]=[dict(word,end=min(word['end'],duration)) for word in pool if 0<=word['start']<duration and word['end']>word['start']]
 
-def find(src,duration,count,length,report,language=None,data=None,min_len=None,motion=True,words=None,deep=False,weights=None,select=True,profile='balanced',brief='',includes=(),excludes=(),game=None,heat=None,chat=None,whole=False,rerank_on=True,fair=None,quality=None,window=None):
+def find(src,duration,count,length,report,language=None,data=None,min_len=None,motion=True,words=None,deep=False,weights=None,select=True,profile='balanced',brief='',includes=(),excludes=(),game=None,heat=None,chat=None,whole=False,rerank_on=True,fair=None,quality=None,window=None,game_sounds=True):
     """Return up to `count` clips, best first. Always returns `count` when the source is long enough."""
     pool=(count*4+2) if deep else (count*2+1 if count<6 else count+4)
     if not words:pool=count+2 if not deep else min(pool,count*2+2)      # no free transcript: every candidate costs a speech-model pass, so read fewer
@@ -235,7 +235,7 @@ def find(src,duration,count,length,report,language=None,data=None,min_len=None,m
     weights=weights or curation.profile_weights(learn.DEFAULT,profile)
     sigs={}
     while length>=10:
-        clips=rank(src,duration,pool,length,lambda s:report(.0+.3*s/max(duration,1),f'Scanning movement + audio: {int(s)}/{int(duration)}s'),motion,extra,sigs)
+        clips=rank(src,duration,pool,length,lambda s:report(.0+.3*s/max(duration,1),f'Scanning movement + audio: {int(s)}/{int(duration)}s'),motion,extra,sigs,game_sounds)
         if len(clips)>=min(pool,count) or duration<length*count*.6 and length<=15:break
         length=max(10,length*.7)   # short source: shrink windows until enough clips fit
     if words and profile!='action':

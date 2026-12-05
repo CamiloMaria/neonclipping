@@ -105,7 +105,7 @@ def _z(x, n, win=120):
     mu = np.convolve(y, k, 'same'); sd = np.sqrt(np.maximum(np.convolve(y * y, k, 'same') - mu * mu, 0)) + 1e-6
     return np.clip((y - mu) / sd / 3.5, 0, 1)
 
-def rank(source, duration, count=4, length=30, report=lambda seconds: None, motion_on=True, extra=None, signals=None):
+def rank(source, duration, count=4, length=30, report=lambda seconds: None, motion_on=True, extra=None, signals=None, game_sounds=True):
     with ThreadPoolExecutor(max_workers=2) as pool:
         m = pool.submit(_motion, source, duration, report) if motion_on else pool.submit(lambda: (np.zeros(0), np.zeros(0))); a = pool.submit(_audio, source)
         (flow, cuts), (rms, hf, bursts, booms) = m.result(), a.result()
@@ -114,7 +114,7 @@ def rank(source, duration, count=4, length=30, report=lambda seconds: None, moti
     motion = _z(flow, n); cut = _z(cuts, n)
     loud = _z(rms, n) if has_audio else np.zeros(n)
     shout = np.clip(_z(hf * rms, n) if has_audio else np.zeros(n), 0, 1)
-    bang = np.maximum(_z(bursts, n, 300), _z(booms, n, 300)) if has_audio else np.zeros(n)     # 3A: gunfire / explosion / crash shapes
+    bang = np.maximum(_z(bursts, n, 300), _z(booms, n, 300)) if has_audio and game_sounds else np.zeros(n)     # 3A: gunfire / explosion / crash shapes; the "Game sounds" tile switches them off
     sig = (.32 * motion + .26 * loud + .17 * shout + .12 * cut + .13 * bang) if motion_on and has_audio else (.45 * loud + .35 * shout + .20 * bang) if has_audio else (.7 * motion + .3 * cut)
     if extra is not None and len(extra):                 # what is SAID (exclamations) attracts candidates too
         e = np.zeros(n); e[:min(n, len(extra))] = extra[:n]
@@ -125,13 +125,13 @@ def rank(source, duration, count=4, length=30, report=lambda seconds: None, moti
     for center in np.argsort(smooth)[::-1]:
         start = max(0, min(float(center) - length * .4, duration - length)); end = min(duration, start + length)
         if any(min(end, c['end']) - max(start, c['start']) > 0 for c in clips): continue
-        parts = {'motion': motion, 'audio jump': loud, 'shouting': shout, 'cuts': cut, 'game sounds': bang}
+        parts = {'motion': motion, 'audio jump': loud, 'shouting': shout, 'cuts': cut, **({'game sounds': bang} if game_sounds else {})}
         lo, hi = int(start), max(int(start) + 1, int(end))
         top = sorted(parts, key=lambda k: -parts[k][int(center) - 3:int(center) + 4].mean() if len(parts[k]) else 0)[:2]
         clips.append({'start': round(start, 2), 'end': round(end, 2), 'title': f'Activity highlight {len(clips) + 1}',
                       'score': round(float(smooth[center]) * 100 / max(float(smooth.max()), 1e-6)),
                       'reason': 'Peak: ' + ' + '.join(top), 'status': 'done',
-                      'features': {'bang': float(bang[lo:hi].max()) if has_audio else None, 'loud': float(loud[lo:hi].mean()) if has_audio else None, 'shout': float(shout[lo:hi].mean()) if has_audio else None,
+                      'features': {'bang': float(bang[lo:hi].max()) if has_audio and game_sounds else None, 'loud': float(loud[lo:hi].mean()) if has_audio else None, 'shout': float(shout[lo:hi].mean()) if has_audio else None,
                                    'motion': float(motion[lo:hi].mean()) if motion_on else None, 'cuts': float(cut[lo:hi].mean()) if motion_on else None}})
         if len(clips) >= count: break
     if not clips: clips = [{'start': 0, 'end': round(length, 2), 'title': 'Review source opening', 'score': 0, 'reason': 'No strong activity peak found', 'status': 'done'}]
