@@ -194,6 +194,45 @@ class Clips(Base):
         self.assertEqual(self.reasons(c), [])
         self.assertEqual(self.store.clip(c)['review'], 'discarded')
 
+    def test_keep_racing_the_delete_never_ends_kept_with_its_files_gone(self):
+        self.store.set_setting('expiry_since', '0')
+        c = self.clip(1, age=30 * DAY)
+        real, outcome, started = Path.unlink, [], []
+
+        def keep():
+            try:
+                self.store.change_review(c, 'kept', now=NOW)
+                outcome.append('kept')
+            except ValueError:
+                outcome.append('refused')
+
+        def unlink(path, *a, **k):
+            if not started:     # the first file about to go: a keep arrives from another thread right now
+                started.append(threading.Thread(target=keep, daemon=True))
+                started[0].start()
+                started[0].join(0.3)
+            return real(path, *a, **k)
+        with patch.object(Path, 'unlink', unlink):
+            self.run_pass()
+        started[0].join(5)
+        self.assertEqual(len(outcome), 1)
+        if outcome[0] == 'kept':
+            self.assertEqual(self.exist(c), [True, True])
+            self.assertEqual(self.status(c), 'done')
+        else:
+            self.assertEqual(self.status(c), 'deleted')
+            self.assertEqual(self.store.clip(c)['review'], 'new')
+
+    def test_a_pass_reads_the_data_folder_once_however_many_clips_expire(self):
+        self.store.set_setting('expiry_since', '0')
+        ids = [self.clip(n, age=30 * DAY) for n in range(1, 5)]
+        with patch.object(live_store.storage, 'clip_records', wraps=live_store.storage.clip_records) as records, \
+                patch('reedit.ancestors') as older:
+            self.run_pass()
+        self.assertEqual([self.exist(i) for i in ids], [[False, False]] * 4)
+        self.assertEqual(records.call_count, 1)
+        older.assert_not_called()
+
     def test_locked_clip_is_tried_once_across_loops(self):
         self.store.set_setting('expiry_since', '0')
         c = self.clip(1, age=30 * DAY)

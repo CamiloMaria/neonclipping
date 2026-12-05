@@ -83,7 +83,7 @@ def release_lock(handle):
 class Store:
     def __init__(self, path):
         self.root = Path(path).parent   # the data folder: deletion paths are stored relative to it
-        self._lock = threading.Lock()
+        self._lock = threading.RLock()      # re-entrant so one clip's check and delete can hold it while the store's own methods run
         self._in_use = {}
         self._db = sqlite3.connect(path, timeout=10, check_same_thread=False)
         try:
@@ -164,6 +164,10 @@ class Store:
         except BaseException:
             self._db.rollback()
             raise
+
+    def exclusive(self):
+        """The store's lock, for a caller that must keep reviews from changing across several steps."""
+        return self._lock
 
     def close(self):
         with self._lock:
@@ -273,6 +277,8 @@ class Store:
             was = row['review']
             if was == review:
                 return was, row
+            if row['status'] == 'deleted':
+                raise ValueError('the clip was deleted')
             if was == 'new':
                 sql = ('UPDATE clips SET review=?, superseded=0, reviewed_at=? WHERE id=?' if review == 'kept'
                        else 'UPDATE clips SET review=?, reviewed_at=?, discarded_at=? WHERE id=?')
@@ -403,10 +409,12 @@ def reconcile(store, data, live_ids=(), now=None, report=None):
     return count
 
 
-def _delete_clip(store, data, clip_id, reason, count, report=None):
+def _delete_clip(store, data, clip_id, reason, count, report=None, records=None):
     """Delete one clip's files through the Library's own routine; only a done clip the store knows and whose review is still the
     one the reason needs is ever allowed (read again here, so a clip decided meanwhile stays), which skips legacy records and
-    kept older versions. A clip with a file that would not go stays done for the next pass."""
+    kept older versions. A clip with a file that would not go stays done for the next pass. The check and the deletes run under
+    the store's lock, so a keep arriving meanwhile waits and then finds the clip deleted. records is the pass's one read of the
+    data folder (clip_records), reused for every clip; the clips the store knows are never edited copies, so no older versions."""
     need = 'discarded' if reason == 'discarded' else 'new'
 
     def eligible(i):
@@ -419,12 +427,13 @@ def _delete_clip(store, data, clip_id, reason, count, report=None):
         except Exception as e:      # noqa: BLE001 - a log failure must not stop a delete half way
             if report:
                 report(f'could not log the deletion of {Path(path).name}: {e}')
-    result = storage.delete_clips(data, [clip_id], allow=eligible, log=log)
-    if clip_id in result['pending']:
-        count['pending'] += 1
-    elif result['deleted']:
-        store.mark_deleted(clip_id)
-        count['clips'] += 1
+    with store.exclusive():
+        result = storage.delete_clips(data, [clip_id], allow=eligible, log=log, records=records, with_older=False)
+        if clip_id in result['pending']:
+            count['pending'] += 1
+        elif result['deleted']:
+            store.mark_deleted(clip_id)
+            count['clips'] += 1
 
 
 def _close_vanished(store, data):
@@ -467,19 +476,25 @@ def janitor_pass(store, data, now=None, free_bytes=None, transcripts_prune=None,
     free_bytes = free_bytes or (lambda: shutil.disk_usage(data).free)
     count = {'clips': 0, 'sessions': 0, 'pending': 0}
     _close_vanished(store, data)
+    read = []
+
+    def delete(clip_id, reason):
+        if not read:        # the folder is read once, and only when something is to be deleted
+            read.append(storage.clip_records(data))
+        _delete_clip(store, data, clip_id, reason, count, report, read[0])
     for row in store.clips('done'):
         if row['review'] == 'discarded' and row['discarded_at'] is not None and now - row['discarded_at'] >= DISCARD_GRACE:
-            _delete_clip(store, data, row['id'], 'discarded', count, report)
+            delete(row['id'], 'discarded')
     for row in store.clips('done'):
         if row['superseded'] == 1 and row['review'] == 'new':
-            _delete_clip(store, data, row['id'], 'superseded', count, report)
+            delete(row['id'], 'superseded')
     if CLIP_EXPIRY:
         since = store.expiry_since(now)
         tried = set()
         for row in store.clips('done'):
             if row['review'] == 'new' and expires_at(row, since) <= now:
                 tried.add(row['id'])
-                _delete_clip(store, data, row['id'], 'expired', count, report)
+                delete(row['id'], 'expired')
         while free_bytes() < DISK_FLOOR:
             # disk pressure never takes a clip the grace period still protects
             left = [r for r in store.clips('done') if r['review'] == 'new' and r['id'] not in tried
@@ -487,7 +502,7 @@ def janitor_pass(store, data, now=None, free_bytes=None, transcripts_prune=None,
             if not left:
                 break
             tried.add(left[0]['id'])
-            _delete_clip(store, data, left[0]['id'], 'disk', count, report)
+            delete(left[0]['id'], 'disk')
     _remove_sessions(store, data, now, count, report)
     if transcripts_prune:
         transcripts_prune(now)

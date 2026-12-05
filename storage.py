@@ -153,18 +153,19 @@ def apply(data, action, days=30):
     return {'freed': freed, 'deleted': deleted, 'failed': failed}
 
 
-def delete_clips(data, ids, with_sources=False, allow=None, log=None):
+def delete_clips(data, ids, with_sources=False, allow=None, log=None, records=None, with_older=True):
     """Permanently delete finished clips (video, captions, cover, record) and the older versions they replaced.
     With with_sources, also the source video of those clips when no remaining clip uses it. Unknown ids are ignored.
     allow(clip_id) can protect a clip (chosen or older version); log(clip_id, path, 'deleted') hears each file removed.
-    The video goes after its sidecars and the record last, so a clip with a file that would not go keeps its video, stays listed and is reported in 'pending' for a retry."""
+    The video goes after its sidecars and the record last, so a clip with a file that would not go keeps its video, stays listed and is reported in 'pending' for a retry.
+    records is a clip_records(data) the caller already read; with_older=False skips the search for the older versions."""
     data = Path(data)
-    clips = clip_records(data)
+    clips = clip_records(data) if records is None else records
     chosen = [i for i in dict.fromkeys(ids or []) if isinstance(i, str) and HEX.match(i) and i in clips]
     victims = set(chosen)
     try:
         from reedit import ancestors
-        for i in chosen:
+        for i in chosen if with_older else ():
             victims.update(a for a in ancestors(data, i) if HEX.match(a))
     except Exception:       # noqa: BLE001 - older versions are a bonus, never a reason to fail
         pass
