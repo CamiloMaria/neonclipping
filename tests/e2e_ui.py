@@ -2210,12 +2210,13 @@ def check_library(args):
             # Tab out of an open menu closes it and leaves focus on the page
             card_a.locator(".menu-trigger").click()
             trail = []
+            # the menu closes in a timer a few ms after focus leaves it, so stop at the first Tab that lands outside it: later Tabs would race that timer
             for _ in range(8):
-                if page.evaluate(JS_CARD, title_a)["menuHidden"]:
-                    break
                 page.keyboard.press("Tab")
                 trail.append(page.evaluate("(() => { const e = document.activeElement; return e.tagName + (e.className ? '.' + String(e.className).split(' ')[0] : '') + ' ' + (e.textContent || '').trim().slice(0, 20); })()"))
-            page.wait_for_timeout(100)  # the menu closes a tick after focus leaves it
+                if page.evaluate("!document.activeElement.closest('.card-menu')"):
+                    break
+            wait_until(page, "(() => { const c = [...document.querySelectorAll('#library .clip-card')].find(c => c.querySelector('h3').textContent === %s); return !!c && c.querySelector('.menu').hidden; })()" % json.dumps(title_a), 2000)
             expect("Tab out closes the menu", page.evaluate(JS_CARD, title_a), expanded="false", menuHidden=True)
             if failures and failures[-1]["step"] == "Tab out closes the menu":
                 failures[-1]["tab_trail"] = trail
@@ -3120,6 +3121,14 @@ def check_clip_editor(args):
                 lit = page.evaluate("[...document.querySelectorAll('.ed-clip.on')].map(b => b.dataset.clip)")
                 if lit != [warned]:
                     failures.append({"at": at, "step": "the list lights the clip the warning is about", "lit": lit, "warned": warned})
+                # the list is rebuilt while the warning is up (sorting does it): the rebuilt buttons still light the warned clip, not the one loaded behind it
+                for _ in range(2):  # the second click puts the order back for the steps below
+                    page.evaluate("document.querySelector('.ed-clip').dataset.stale = '1'")
+                    page.locator("#ed-sort").click()
+                    located(page, "wait_for_function", "!document.querySelector('.ed-clip[data-stale]')")
+                    lit = page.evaluate("[...document.querySelectorAll('.ed-clip.on')].map(b => b.dataset.clip)")
+                    if lit != [warned]:
+                        failures.append({"at": at, "step": "a rebuilt list keeps the warned clip lit", "lit": lit, "warned": warned})
                 got = page.evaluate("""() => ({ text: __e2e.collapse(document.getElementById('ed-missing').innerText),
                   inert: ['#ed-split', '#ed-play', '#ed-in', '#ed-out', '[data-pa=drop]', '[data-pa=dup]', '#ed-export'].map(s => [s, !!document.querySelector(s).closest('[inert]')]).filter(x => !x[1]).map(x => x[0]),
                   go: __e2e.collapse(document.getElementById('ed-missing-go').textContent), restore: /Restaur/.test(document.getElementById('clip-editor-view').innerText) })""")
