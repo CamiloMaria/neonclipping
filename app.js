@@ -460,7 +460,7 @@ let liveSamples=[],liveStartingSince=null,liveErrorKey='';
 const liveClock=sec=>{const h=Math.floor(sec/3600),m=String(Math.floor(sec%3600/60)).padStart(2,'0'),s=String(sec%60).padStart(2,'0');return h?h+':'+m+':'+s:m+':'+s;};
 // compares with the English the code wrote, not the Spanish on screen, so a poll does not rewrite (and re-announce) an unchanged line
 const setText=(el,text)=>{if((window.I18n?I18n.original(el):el.textContent)!==text)el.textContent=text;};
-// the window of a clip is [start, end] in session seconds; its mark goes in the middle, between the chat peak and the end of the clip
+// the window of a clip is [start, end] in session seconds; its mark goes in the middle, between the start and the end of the clip
 const clipMoment=c=>c.start!=null&&c.end!=null?(c.start+c.end)/2:c.at!=null?c.at:c.start;
 // a live button that disables itself while it has focus would drop a keyboard user at the top of the page: focus moves to the card, so the next Tab reaches the live buttons
 const liveHeld=()=>{const a=document.activeElement;return !!(a&&a!==document.body&&a.closest&&a.closest('#live-panel'));};

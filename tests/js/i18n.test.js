@@ -197,6 +197,8 @@ const PRODUCED = [
   ['12 comments in the last 30 s · usual 4 per 10 s · chat: reconnecting (ConnectionError: boom)',
     '12 comentarios en los últimos 30 s · lo normal: 4 por 10 s · chat: reconectando (ConnectionError: boom)'],
   ['Checking…', 'Revisando…'],
+  ['Clips are cut when the AI or a keyword finds a moment, or when you press Clip now.', 'Se corta un clip cuando la IA o una palabra clave encuentra un momento, o cuando pulsas Cortar ahora.'],
+  ['Clip length (keywords, timer and Clip now)', 'Duración del clip (palabras clave, temporizador y Cortar ahora)'],
   ['All good', 'Todo listo'],
   ['All good · 1 note', 'Todo listo · 1 nota'],
   ['All good · 2 notes', 'Todo listo · 2 notas'],

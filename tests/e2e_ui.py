@@ -1806,8 +1806,8 @@ def check_live_card(args):
                 diff(name, got, dict(phase=LIVE_CARD_STATES[name][0], shown=True, **want))
                 if name == "starting-stuck" and not got["line"].startswith("Could not connect to the stream"):
                     failures.append({"step": name, "problem": "no 'could not connect' message after 90 s", "line": got["line"]})
-                if got["hasSpikes"] or re.search(r"spike|pico", got["text"], re.I):
-                    failures.append({"step": name, "problem": "the card still talks about chat spikes", "hasSpikes": got["hasSpikes"], "text": got["text"]})
+                if got["hasSpikes"] or re.search(r"spike|\bpicos?\b|chat peak|explod", got["text"], re.I):
+                    failures.append({"step": name, "problem": "the live panel still talks about chat spikes", "hasSpikes": got["hasSpikes"], "text": got["text"]})
                 if name == "warmup" and not 3 <= got["bars"] <= 4:
                     failures.append({"step": name, "problem": "barcode bars", "bars": got["bars"]})
                 if name == "recording" and not (got["cutH"] == 100 and 0 < got["normalMax"] <= 80):
