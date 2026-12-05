@@ -191,6 +191,5 @@
     const live = $('side-live');
     if (live) live.onclick = showLiveControls;
   }
-  if (document.readyState === 'complete') setTimeout(init, 400);
-  else window.addEventListener('load', () => setTimeout(init, 400));
+  PegaoBoot.run('sidebar', init);
 })();

@@ -106,12 +106,8 @@
     note('In Chrome: menu <b>⋮</b> → <b>Cast, save and share</b> → <b>Install page as app</b>. In Edge: menu <b>…</b> → <b>Apps</b> → <b>Install this site as an app</b>.');
   }
   function addSidebarItem() {
-    const side = document.querySelector('aside.sidebar'); if (!side || $('side-settings')) return;
-    const group = $('nav-system'); if (!group) return;
-    const b = document.createElement('button'); b.type = 'button'; b.className = 'nav'; b.id = 'side-settings'; b.dataset.hue = '6';
-    b.innerHTML = '<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 4h-7M10 4H3M21 12h-9M8 12H3M21 20h-5M12 20H3M14 2v4M8 10v4M16 18v4"/></svg><span class="nav-text">Settings</span>';
+    const b = $('side-settings'); if (!b) return;
     b.onclick = () => settingsDialog('key');
-    group.append(b);
   }
 
   // ---------- API key pane
@@ -181,7 +177,7 @@
   };
 
   async function init() {
-    ensureBalancedOption(); wrap(); addSidebarItem(); setTimeout(addSidebarItem, 800);
+    ensureBalancedOption(); wrap(); addSidebarItem();
     const ls = $('link-status');      // the default help line under the link box only shows once something happens
     if (ls) { const upd = () => ls.classList.toggle('quiet', /^Frames arrive first/.test((window.I18n ? I18n.original(ls) : ls.textContent).trim())); upd(); new MutationObserver(upd).observe(ls, { childList: true, characterData: true, subtree: true }); }
     let seen = false; try { seen = localStorage.getItem('nc-quick') === '1'; } catch (e) { }      // first-run quick start: three steps, gone for good after one click
@@ -198,5 +194,5 @@
     try { cat = await request('/modes'); } catch (e) { box.remove(); return; }
     draw();
   }
-  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => setTimeout(init, 0)); else setTimeout(init, 0);
+  PegaoBoot.run('modes', init);
 })();

@@ -2760,12 +2760,68 @@ def check_activity_stable(args):
     return not failures, {"info": info, "failures": failures}
 
 
+# --- the first thing a person sees is Spanish and does not move -----------------------------------------------------------------------------
+JS_LOAD_PROBE = r"""
+localStorage.setItem('nc_auto_update', '0');
+window.__cls = 0;
+new PerformanceObserver(l => { for (const e of l.getEntries()) if (!e.hadRecentInput) window.__cls += e.value; }).observe({ type: 'layout-shift', buffered: true });
+window.__first = null;  // the first frame that paints any text, and the text in it
+(function tick() { const b = document.body; if (b && !window.__first) { const t = b.innerText.trim(); if (t) window.__first = { at: Math.round(performance.now()), text: t }; } if (!window.__first) requestAnimationFrame(tick); })();
+"""
+# English copy of the page's static markup: none of it may be on screen in the first painted frame
+STATIC_ENGLISH = ("Create clips", "Turn a stream or a video", "Recorded video", "Video link", "Skip to content", "My clips", "Report a problem", "Processing queue",
+                  "Live Preview", "Make clips", "Checking…")
+
+
+def check_load(args):
+    """At 1440, 1024 and 768 the page loads without shifting (layout shift under 0.1) and its first painted frame holds Spanish and none of the
+    page's static English; when one of its scripts never arrives, the page still opens by itself."""
+    failures, info = [], {}
+    with sync_playwright() as p:
+        browser = p.chromium.launch(executable_path=args.chromium or chromium_path(), headless=True)
+
+        def load(width, theme, abort=None):
+            ctx = browser.new_context(viewport={"width": width, "height": 900})
+            ctx.add_init_script(JS_LOAD_PROBE)
+            ctx.route(re.compile(r"/youtube-feed$"), lambda r: r.fulfill(json=feed_payload()))  # the real route refreshes from YouTube
+            if abort:
+                ctx.route(re.compile(abort), lambda r: r.abort())
+            page = ctx.new_page()
+            t0 = time.time()
+            page.goto(f"{args.base}/?theme={theme}")
+            page.wait_for_function("window.__first !== null", timeout=8000)
+            seen = time.time() - t0
+            page.wait_for_timeout(2500)  # what moves late still counts
+            out = page.evaluate("({ cls: window.__cls, first: window.__first })")
+            ctx.close()
+            return out, seen
+
+        for theme in args.themes or ALL_THEMES:
+            for width in (1440, 1024, 768):
+                out, _ = load(width, theme)
+                english = [w for w in STATIC_ENGLISH if w in out["first"]["text"]]
+                info[f"{theme}-{width}"] = {"cls": round(out["cls"], 4), "first_paint_ms": out["first"]["at"], "english_at_first_paint": english}
+                if out["cls"] > 0.1:
+                    failures.append({"theme": theme, "width": width, "step": "layout shift stays under 0.1", "cls": round(out["cls"], 3)})
+                if english:
+                    failures.append({"theme": theme, "width": width, "step": "no static English in the first painted frame", "found": english})
+                if "Crear clips" not in out["first"]["text"]:
+                    failures.append({"theme": theme, "width": width, "step": "the first painted frame is in Spanish", "text": out["first"]["text"][:120]})
+        for script in ("right-bar.js", "i18n.js"):  # a script that never arrives must not leave the page blank
+            out, seen = load(1440, "dark", abort=rf"/assets/{script}")
+            info[f"without-{script}"] = {"visible_after_s": round(seen, 2)}
+            if seen > 4.5:
+                failures.append({"step": f"the page opens by itself without {script}", "visible_after_s": round(seen, 2)})
+        browser.close()
+    return not failures, {"info": info, "failures": failures}
+
+
 CHECKS = {"views": check_views, "overflow": check_overflow, "contrast": check_contrast,
           "inventory": check_inventory, "crawl": check_crawl, "primaries": check_primaries, "primaries-by-state": check_primaries_by_state,
           "live-panel": check_live_panel, "live-card": check_live_card, "sys-pill": check_sys_pill, "i18n": check_i18n,
           "appearance": check_appearance, "errors": check_errors, "library": check_library,
           "keyboard": check_keyboard, "touch-targets": check_touch_targets, "labels-wrap": check_labels_wrap, "create-order": check_create_order,
-          "activity-stable": check_activity_stable}
+          "activity-stable": check_activity_stable, "load": check_load}
 
 
 def main():

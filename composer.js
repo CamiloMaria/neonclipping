@@ -268,6 +268,5 @@
     refresh();
     setInterval(refresh, 3000);
   }
-  if (document.readyState === 'complete') setTimeout(init, 200);
-  else window.addEventListener('load', () => setTimeout(init, 200));
+  PegaoBoot.run('composer', init);
 })();

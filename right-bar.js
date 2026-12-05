@@ -94,16 +94,9 @@
   }
 
   function init() {
-    if ($('right-bar')) return;
-    const bar = document.createElement('aside');
-    bar.id = 'right-bar'; bar.className = 'right-bar'; bar.setAttribute('aria-labelledby', 'rb-title');
-    bar.innerHTML = '<button type="button" id="rb-toggle" class="rb-toggle" aria-label="Open or close the live preview">▶</button>' +
-      '<div class="rb-inner"><div class="rb-head"><b id="rb-title">Live Preview (9:16)</b><span class="rb-badge">● Real-time style preview</span></div>' +
-      '<div class="rb-stage"><canvas id="rb-canvas" width="360" height="640"></canvas><div class="rb-empty-note" id="rb-empty">Paste a link and press Get preview to see your clip here.</div></div>' +
-      '<button type="button" class="rb-make secondary" id="rb-make">⚡ Make clips</button><div id="rb-live"></div>' +
-      '<div class="rb-tabs" id="rb-tabs">' + [['caption', 'Aa Caption'], ['layout', '▦ Layout'], ['heading', '✦ Hook'], ['output', '⚙ Output']].map(([k, n]) => '<button type="button" data-tab="' + k + '">' + n + '</button>').join('') + '</div>' +
-      '<div class="rb-pane" id="rb-pane"></div></div>';
-    document.body.append(bar);
+    const bar = $('right-bar');
+    if (!bar || bar.dataset.ready) return;
+    bar.dataset.ready = '1';
     try { open = localStorage.getItem('neon-rightbar') !== '0' && window.innerWidth > 1280; } catch (e) { /* ignore */ }
     const set = on => { document.body.classList.toggle('rb-open', on); $('rb-toggle').textContent = on ? '▶' : '◀'; try { localStorage.setItem('neon-rightbar', on ? '1' : '0'); } catch (e) { /* ignore */ } };
     set(open);
@@ -138,5 +131,5 @@
     drawPane(); mirror(); refresh(); setInterval(refresh, 2000);
     setInterval(() => { const e = $('rb-empty'); if (e) { try { e.style.display = (typeof sourceW !== 'undefined' && sourceW) ? 'none' : ''; } catch (x) { /* ignore */ } } }, 700);
   }
-  if (document.readyState === 'complete') setTimeout(init, 600); else window.addEventListener('load', () => setTimeout(init, 600));
+  PegaoBoot.run('right-bar', init);
 })();

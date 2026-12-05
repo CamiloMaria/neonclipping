@@ -90,6 +90,5 @@
     new MutationObserver(() => { decorate(); refreshCount(); }).observe(lib, { childList: true });
     decorate();
   }
-  if (document.readyState === 'complete') setTimeout(init, 500);
-  else window.addEventListener('load', () => setTimeout(init, 500));
+  PegaoBoot.run('library', init);
 })();
