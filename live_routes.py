@@ -68,6 +68,18 @@ def invalid(field, why):
     return HTTPException(400, f'{field}: {why}')
 
 
+def storable(text):
+    """False for a string the store cannot encode: a lone surrogate (a half emoji) survives JSON parsing but not UTF-8."""
+    try:
+        text.encode('utf-8')
+    except UnicodeEncodeError:
+        return False
+    return True
+
+
+UNSTORABLE = 'hay caracteres que no se pueden guardar.'
+
+
 def valid_settings(b, current_style, models):
     """The `{setting key: stored value}` a settings body asks for, or the first 400 it earns; nothing is written here."""
     writes = {}
@@ -86,6 +98,8 @@ def valid_settings(b, current_style, models):
         words = b['keywords']
         if not isinstance(words, list) or len(words) > MAX_KEYWORDS or not all(isinstance(w, str) and 1 <= len(w.strip()) <= MAX_KEYWORD for w in words):
             raise invalid('Palabras clave', f'máximo {MAX_KEYWORDS}, de 1 a {MAX_KEYWORD} caracteres cada una.')
+        if not all(storable(w) for w in words):
+            raise invalid('Palabras clave', UNSTORABLE)
         seen, unique = set(), []
         for w in (w.strip() for w in words):
             if w.casefold() not in seen:      # the first spelling stays
@@ -113,11 +127,15 @@ def valid_settings(b, current_style, models):
         if 'instruction' in given:
             if not isinstance(given['instruction'], str) or len(given['instruction'].strip()) > MAX_INSTRUCTION:
                 raise invalid('Instrucción del estilo', f'texto de hasta {MAX_INSTRUCTION} caracteres.')
+            if not storable(given['instruction']):
+                raise invalid('Instrucción del estilo', UNSTORABLE)
             style['instruction'] = given['instruction'].strip()
         if 'examples' in given:
             examples = given['examples']
             if not isinstance(examples, list) or not all(isinstance(e, str) for e in examples):
                 raise invalid('Ejemplos del estilo', 'deben ser una lista de textos.')
+            if not all(storable(e) for e in examples):
+                raise invalid('Ejemplos del estilo', UNSTORABLE)
             examples = [e.strip() for e in examples if e.strip()]
             if len(examples) > MAX_EXAMPLES or any(len(e) > MAX_EXAMPLE for e in examples):
                 raise invalid('Ejemplos del estilo', f'hasta {MAX_EXAMPLES}, de {MAX_EXAMPLE} caracteres cada uno.')

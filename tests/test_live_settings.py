@@ -133,6 +133,20 @@ class Settings(Wired):
         self.assertEqual(len(self.get()['keywords']), 50)
         self.assertEqual(self.post(keywords=[]).json()['keywords'], [])
 
+    def test_lone_surrogates_are_refused_before_any_write(self):
+        self.post(language='en', ai_daily_cap=7, keywords=['Gala'])
+        keys = ('live_language_default', 'ai_daily_cap', 'live_keywords', 'post_style', 'live_wholepass')
+        before = [self.store.get_setting(k) for k in keys]
+        lone = '\\ud83d'      # a JSON escape the parser turns into a lone surrogate, which cannot be stored
+        bodies = ('"keywords":["a' + lone + '"]', '"post_style":{"instruction":"x' + lone + '"}', '"post_style":{"examples":["y' + lone + '"]}')
+        for body in bodies:
+            with self.subTest(body=body):
+                r = self.client.post('/live/settings', content='{"language":"es","wholepass":false,' + body + '}', headers={'Content-Type': 'application/json'})
+                self.assertEqual(r.status_code, 400, r.text)
+                self.assertTrue(r.json()['detail'].startswith(('Palabras clave:', 'Instrucción del estilo:', 'Ejemplos del estilo:')), r.text)
+                self.assertEqual([self.store.get_setting(k) for k in keys], before)
+        self.assertEqual(self.post(keywords=['a' * 39 + '\U0001F600']).json()['keywords'], ['a' * 39 + '\U0001F600'])      # a whole emoji is fine
+
     def test_style_length_counts_after_strip(self):
         j = self.post(post_style={'instruction': '  ' + 'x' * 500 + '   ', 'examples': ['  ' + 'y' * 600 + '  ']}).json()
         self.assertEqual((len(j['post_style']['instruction']), len(j['post_style']['examples'][0])), (500, 600))

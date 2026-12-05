@@ -262,6 +262,15 @@ test('a keyword is cut at 40 characters and the cut word still dedupes', () => {
   assert.equal(core.parseTags(Array.from({ length: 60 }, (_, i) => 'w' + i).join(',')).length, 60);      // the count is the server's to refuse
 });
 
+test('the cut counts characters, so an emoji is never split', () => {
+  const emoji = '\u{1F600}';
+  assert.deepEqual(core.parseTags('a'.repeat(39) + emoji), ['a'.repeat(39) + emoji]);
+  const cut = core.parseTags('a'.repeat(39) + emoji + emoji)[0];
+  assert.equal(cut, 'a'.repeat(39) + emoji);
+  assert.equal(Array.from(cut).length, 40);
+  assert.doesNotMatch(cut, /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/);      // no lone surrogate
+});
+
 test('a settings refusal is matched to the field it names', () => {
   const cases = [
     ['Idioma: elige Automático o un idioma de la lista.', 'language'],

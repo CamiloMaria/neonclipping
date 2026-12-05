@@ -257,7 +257,7 @@
   function parseTags(text) {
     const seen = new Set(), out = [];
     for (const part of String(text == null ? '' : text).split(/[,\n]/)) {
-      const word = part.trim().slice(0, TAG_MAX).trim();
+      const word = Array.from(part.trim()).slice(0, TAG_MAX).join('').trim();      // by character, like the server's length: an emoji is never cut in half
       const key = word.toLowerCase();
       if (word && !seen.has(key)) { seen.add(key); out.push(word); }
     }
