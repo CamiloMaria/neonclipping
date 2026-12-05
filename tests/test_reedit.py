@@ -67,6 +67,10 @@ class SavedClipEdits(unittest.TestCase):
             self.endpoints['/clips/{file}/edit']('a')
         self.assertEqual(caught.exception.status_code,409)
         self.assertEqual(self.submitted,[])
+        # the page shows this sentence in Spanish only while its dictionary has it word for word
+        root=Path(__file__).resolve().parent.parent
+        self.assertIn("'"+caught.exception.detail+"':",(root/'i18n-es.js').read_text(encoding='utf-8'))
+        self.assertIn('"'+caught.exception.detail+'"',(root/'tests'/'e2e_ui.py').read_text(encoding='utf-8'))
 
     def test_all_layouts_have_bounded_geometry_and_safe_text(self):
         self.assertEqual(len(CATALOG),11)

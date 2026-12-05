@@ -137,7 +137,7 @@
     $('ed-out').onclick = () => setPieceBoundary('end');
     sec.addEventListener('click', onClick); sec.addEventListener('change', onChange); drawGloss();
     document.addEventListener('keydown', e => {
-      if (sec.hidden || /INPUT|TEXTAREA|SELECT/.test(e.target.tagName || '') || e.target.isContentEditable) return;
+      if (sec.hidden || goneId || /INPUT|TEXTAREA|SELECT/.test(e.target.tagName || '') || e.target.isContentEditable) return;
       const k = e.key.toLowerCase();
       if ((e.ctrlKey || e.metaKey) && k === 'z') { e.preventDefault(); e.shiftKey ? jump(redo, undo) : jump(undo, redo); }
       else if ((e.ctrlKey || e.metaKey) && k === 'y') { e.preventDefault(); jump(redo, undo); }
@@ -151,7 +151,9 @@
 
   const sec = () => $('clip-editor-view');
   // The tools work on the source video: with it gone they are inert and the note says what the person can do (the app has no way to bring a deleted source back).
-  function sourceGone(message) {
+  let goneId = ''; // the clip the warning is about; the one loaded behind it is not the one on screen
+  function sourceGone(message, id) {
+    goneId = message ? id || '' : '';
     $('ed-missing-why').textContent = message || '';
     $('ed-missing').hidden = !message;
     sec().classList.toggle('ed-dead', !!message);
@@ -164,13 +166,13 @@
     } catch (e) { clips = []; }
     sec().classList.toggle('ed-none', !clips.length); $('ed-empty').hidden = !!clips.length; // no clips: the empty state, not the editor
     if (!clips.length) sourceGone(''); // there is no clip left whose source could be missing
-    $('ed-list').innerHTML = clips.length ? clips.map(c => '<button type="button" class="ed-clip' + (c.id === file ? ' on' : '') + '" data-clip="' + c.id + '"><img loading="lazy" src="/cover/' + c.id + '" alt=""><span data-i18n="off">' + esc(String(c.title).slice(0, 44)) + '</span></button>').join('') : '';
+    $('ed-list').innerHTML = clips.length ? clips.map(c => '<button type="button" class="ed-clip' + (c.id === (goneId || file) ? ' on' : '') + '" data-clip="' + c.id + '"><img loading="lazy" src="/cover/' + c.id + '" alt=""><span data-i18n="off">' + esc(String(c.title).slice(0, 44)) + '</span></button>').join('') : '';
   }
 
   async function openClip(id) {
     if (dirty() && !confirm('Leave this clip? Your unsaved changes stay as a draft and come back when you reopen it.')) return;
     note('Loading…'); sourceGone('');
-    try { info = await req('/clips/' + id + '/edit'); } catch (e) { if (e.status === 409) { note(''); sourceGone(e.message); } else note(e.message); return; }
+    try { info = await req('/clips/' + id + '/edit'); } catch (e) { if (e.status === 409) { note(''); sourceGone(e.message, id); sec().querySelectorAll('.ed-clip').forEach(b => b.classList.toggle('on', b.dataset.clip === id)); } else note(e.message); return; }
     file = info.file;
     const s = info.settings || {};
     const base = info.origin || info.source;

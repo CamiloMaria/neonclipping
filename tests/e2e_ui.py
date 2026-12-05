@@ -3099,8 +3099,23 @@ def check_clip_editor(args):
                     failures.append({"at": at, "step": "caption samples fit their tiles and one word shows one word", "overflowing": over, "oneword": one})
                 # the source video is gone
                 page.route(re.compile(r"/clips/[0-9a-f]{32}/edit$"), lambda r: r.fulfill(status=409, json={"detail": SOURCE_GONE}))
+                warned = page.locator(".ed-clip").nth(1).get_attribute("data-clip")
                 page.locator(".ed-clip").nth(1).click()
                 located(page, "wait_for_selector", "#ed-missing:not([hidden])", state="visible")
+                # the previous clip is still loaded behind the warning: the keys must not edit or play it, and the list shows the clip the warning is about
+                desk = "() => ({ clock: document.getElementById('ed-clock').textContent, pieces: document.querySelectorAll('.ed-piece').length, play: document.getElementById('ed-play').textContent })"
+                page.on("dialog", lambda d: d.accept())  # a split the keys wrongly made would ask before leaving: the failure is reported, not a hang
+                page.evaluate("document.activeElement.blur()")  # on a list button, Space is that button's own click
+                keys_before = page.evaluate(desk)
+                for _ in range(12):
+                    page.keyboard.press("ArrowRight")
+                page.keyboard.press("s")
+                page.keyboard.press("Space")
+                if page.evaluate(desk) != keys_before:
+                    failures.append({"at": at, "step": "the shortcuts do nothing while the source-gone warning is up", "before": keys_before, "after": page.evaluate(desk)})
+                lit = page.evaluate("[...document.querySelectorAll('.ed-clip.on')].map(b => b.dataset.clip)")
+                if lit != [warned]:
+                    failures.append({"at": at, "step": "the list lights the clip the warning is about", "lit": lit, "warned": warned})
                 got = page.evaluate("""() => ({ text: __e2e.collapse(document.getElementById('ed-missing').innerText),
                   inert: ['#ed-split', '#ed-play', '#ed-in', '#ed-out', '[data-pa=drop]', '[data-pa=dup]', '#ed-export'].map(s => [s, !!document.querySelector(s).closest('[inert]')]).filter(x => !x[1]).map(x => x[0]),
                   go: __e2e.collapse(document.getElementById('ed-missing-go').textContent), restore: /Restaur/.test(document.getElementById('clip-editor-view').innerText) })""")
