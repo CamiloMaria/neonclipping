@@ -57,7 +57,7 @@ def create():
             link = place / 'Pegao.lnk'
             script = ("$s=(New-Object -ComObject WScript.Shell).CreateShortcut('{link}');$s.TargetPath='powershell.exe';"
                       "$s.Arguments='-NoProfile -ExecutionPolicy Bypass -WindowStyle Minimized -File \"{opener}\"';$s.WorkingDirectory='{root}';"
-                      "$s.Description='Pegao: long video to captioned clips';{icon}$s.Save()").format(
+                      "$s.Description='Pegao: video largo a clips con subtitulos';{icon}$s.Save()").format(
                 link=str(link).replace("'", "''"), opener=str(opener).replace("'", "''"), root=str(ROOT).replace("'", "''"),
                 icon=("$s.IconLocation='" + str(icon).replace("'", "''") + "';") if icon.exists() else '')
             r = subprocess.run(['powershell', '-NoProfile', '-NonInteractive', '-Command', script], capture_output=True, text=True, timeout=30)
@@ -74,7 +74,7 @@ def create():
         made.append(str(cmd))
         _drop_old(desk, 'NeonClipping.command')
     elif desk.is_dir() or (Path.home() / '.local/share/applications').is_dir():
-        entry = ('[Desktop Entry]\nType=Application\nName=Pegao\nComment=Long video to captioned clips\n'
+        entry = ('[Desktop Entry]\nType=Application\nName=Pegao\nComment=Video largo a clips con subtítulos\n'
                  f'Exec=sh "{opener}"\nTerminal=false\n')
         for place in (desk, Path.home() / '.local/share/applications'):
             if place.is_dir():

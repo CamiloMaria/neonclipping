@@ -32,7 +32,10 @@ class Shortcut(unittest.TestCase):
             for place, name in home_files:
                 (places[place] / name).write_text('old', encoding='utf-8')
 
+            self.commands, self.entry = [], ''
+
             def fake_powershell(cmd, **kw):
+                self.commands.append(cmd[-1])
                 link = Path(re.search(r"CreateShortcut\('([^']+)'\)", cmd[-1]).group(1))
                 link.write_text('new', encoding='utf-8')
                 return mock.Mock(returncode=0)
@@ -40,6 +43,8 @@ class Shortcut(unittest.TestCase):
                     mock.patch('pathlib.Path.home', return_value=home), mock.patch('subprocess.run', side_effect=fake_powershell), \
                     mock.patch.dict(os.environ, {'USERPROFILE': str(home), 'APPDATA': str(home / 'Roaming')}):
                 shortcut.create()
+            entry = apps / 'pegao.desktop'
+            self.entry = entry.read_text(encoding='utf-8') if entry.exists() else ''
             return {k: sorted(f.name for f in v.iterdir()) for k, v in places.items()}
 
     def test_old_linux_entries_are_removed_and_nothing_else(self):
@@ -47,6 +52,15 @@ class Shortcut(unittest.TestCase):
                                           ('Desktop', 'neonclipping-notes.desktop'), ('apps', 'NeonClipping.lnk')])
         self.assertEqual(after['Desktop'], ['neonclipping-notes.desktop', 'pegao.desktop'])
         self.assertEqual(after['apps'], ['NeonClipping.lnk', 'pegao.desktop'])
+
+    def test_the_descriptions_are_in_spanish(self):
+        self.make('Linux', None, [])
+        self.assertIn('Comment=Video largo a clips con subt', self.entry)
+        self.assertNotIn('Long video', self.entry)
+        self.make('Windows', None, [])
+        description = re.search(r"\$s\.Description='([^']*)'", self.commands[0]).group(1)
+        self.assertEqual(description, 'Pegao: video largo a clips con subtitulos')
+        description.encode('ascii')  # the command line goes through PowerShell: nothing that a code page could change
 
     def test_old_mac_command_is_removed(self):
         after = self.make('Darwin', None, [('Desktop', 'NeonClipping.command'), ('Desktop', 'NeonClipping.lnk')])
