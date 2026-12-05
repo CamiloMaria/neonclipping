@@ -145,6 +145,8 @@ const PRODUCED = [
   ['The AI reads the transcript to find clips. Next pass in about 4 min.', 'La IA lee la transcripción para encontrar clips. Próxima lectura en unos 4 min.'],
   ['Backup mode: the AI failed twice in a row, so clips are cut on a timer until it works again.', 'Modo respaldo: la IA falló dos veces seguidas, así que los clips se cortan con un temporizador hasta que vuelva a funcionar.'],
   ['Starting', 'Iniciando'],
+  ['● Recording 1:05 · clips 2', '● Grabando 1:05 · clips 2'],
+  ['● Recording 1:05 · clips 2 · cutting 1…', '● Grabando 1:05 · clips 2 · cortando 1…'],
   ['Starting...', 'Iniciando...'],
   ['Banner bar', 'Barra de banner'],
   ['Import failed. Try the original MP4. HTTP 403', 'La importación falló. Prueba con el MP4 original. HTTP 403'],

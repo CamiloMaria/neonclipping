@@ -268,6 +268,7 @@ module.exports = {
   '^(.+) · spikes (\\d+) · clips (\\d+)$': 'foo · spikes 5 · clips 5',
   '^(.+) · spikes (\\d+) · clips (\\d+) · cutting (\\d+)…$': 'foo · spikes 5 · clips 5 · cutting 5…',
   '^(.+) · clips (\\d+)$': 'foo · clips 5',
+  '^(.+) · clips (\\d+) · cutting (\\d+)…$': 'foo · clips 5 · cutting 5…',
   '^⚠ (.+)$': '⚠ foo',
   '^(.+) captions$': 'foo captions',
   '^(.+) hook$': 'foo hook',

@@ -1981,6 +1981,7 @@
       [/^(.+) · spikes (\d+) · clips (\d+)$/, '$t1 · picos $2 · clips $3'],
       [/^(.+) · spikes (\d+) · clips (\d+) · cutting (\d+)…$/, '$t1 · picos $2 · clips $3 · cortando $4…'],
       [/^(.+) · clips (\d+)$/, '$t1 · clips $2'],
+      [/^(.+) · clips (\d+) · cutting (\d+)…$/, '$t1 · clips $2 · cortando $3…'],
       [/^⚠ (.+)$/, '⚠ $t1'],
       [/^(\d+) s clips$/, 'clips de $1 s'],
       [/^(.+) captions$/, 'subtítulos $t1'],
