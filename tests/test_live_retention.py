@@ -173,6 +173,7 @@ class Clips(Base):
         self.assertEqual(self.store.deletions(), [])
         self.run_pass(now=since + 3 * DAY, free=NONE_FREE)      # the grace is over: the clip is past its expiry
         self.assertEqual(self.exist(before), [False, False])
+        self.assertEqual(self.reasons(before), ['expired', 'expired'])      # expiry runs before disk pressure
         after = self.clip(2, age=-0.5 * DAY)        # created after the grace started
         self.run_pass(now=since + DAY, free=NONE_FREE)
         self.assertEqual(self.exist(after), [False, False])

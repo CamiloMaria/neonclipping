@@ -219,7 +219,7 @@ class ReviewedAt(unittest.TestCase):
     def test_concurrent_open_tolerates_duplicate_column(self):
         first = live_store.open_store(self.data)
         self.addCleanup(first.close)
-        with patch.object(live_store.Store, '_columns', lambda s: set()):     # both openers saw the column missing
+        with patch.object(live_store.Store, '_columns', lambda s: {'id'}):     # both openers saw the column missing
             second = live_store.open_store(self.data)
         self.addCleanup(second.close)
         self.assertEqual(self.columns()[0].count('reviewed_at'), 1)
