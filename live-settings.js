@@ -416,7 +416,10 @@
     const foot = make('div', 'lv-btnrow lv-savebar');
     foot.append(save, status);
 
-    wrap.append(clips, look, post, alertsBlock(wrap, mine), pc, foot);
+    // one fieldset around the whole form: disabling it while a save is in flight freezes every control at once
+    const form = make('fieldset', 'lv-fieldset');
+    form.append(clips, look, post, alertsBlock(wrap, mine), pc, foot);
+    wrap.append(form);
     applyLabels();
     relabelers.forEach(fn => fn());
 
@@ -449,7 +452,8 @@
       clearErrors();
       const body = changes();
       if (!Object.keys(body).length) { status.textContent = T('settings.no_changes'); return; }
-      save.disabled = true;
+      const was = document.activeElement;
+      form.disabled = true;
       status.textContent = T('settings.saving');
       try {
         const fresh = await api('/live/settings', body);
@@ -458,7 +462,8 @@
         if ('language' in body) syncLiveLanguage(fresh.language);
         build(wrap, fresh, T('settings.saved'));
       } catch (e) {
-        save.disabled = false;
+        form.disabled = false;
+        if (was && was !== document.body && form.contains(was)) was.focus();
         const named = e.status === 400 ? errors[C.settingsErrorField(e.message)] : null;
         if (named) {
           named.slot.textContent = e.message;

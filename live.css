@@ -286,6 +286,8 @@ body.lv-phonebody{margin:0;background:var(--shell,#141210)}
 .lv-root .lv-hint{color:var(--text-muted);font-size:13px}
 .lv-root .lv-input{box-sizing:border-box;width:100%;min-height:44px;padding:8px 12px;border:1px solid var(--control-line)!important;border-radius:10px;background:var(--sunken)!important;color:var(--text)!important;font:400 14px/1.4 var(--font-sans)}
 .lv-root textarea.lv-input{min-height:72px;resize:vertical}
+.lv-fieldset{min-width:0;margin:0;padding:0;border:0}
+.lv-root .lv-input:disabled{opacity:.6;cursor:not-allowed}
 .lv-root .lv-input[aria-invalid=true]{border-color:var(--bad-fg)!important}
 .lv-root .lv-error{color:var(--bad-fg);font-size:13px}
 .lv-root .lv-status{min-height:1.5em;color:var(--text-2);font-size:13px}
