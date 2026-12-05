@@ -120,6 +120,15 @@
     'batch.confirm': { es: '¿Descartar {n} clips? Podrás deshacerlo durante 10 min.', en: 'Discard {n} clips? You can undo for 10 min.' },
     'batch.done': { es: '{n} clips descartados', en: '{n} clips discarded' },
     'batch.partial': { es: '{ok} clips descartados, {fail} no se pudieron descartar', en: '{ok} clips discarded, {fail} could not be discarded' },
+    'batch.failed': { es: 'No se pudo descartar {n} clips', en: 'Could not discard {n} clips' },
+    'batch.confirm_yes': { es: 'Descartar {n}', en: 'Discard {n}' },
+    'action.cancel': { es: 'Cancelar', en: 'Cancel' },
+    'action.close': { es: 'Cerrar', en: 'Close' },
+    'inbox.kept': { es: 'Guardado', en: 'Kept' },
+    'tone.ok': { es: 'Bien', en: 'OK' },
+    'tone.warn': { es: 'Atención', en: 'Warning' },
+    'tone.bad': { es: 'Problema', en: 'Problem' },
+    'tone.neutral': { es: 'Sin estado', en: 'No status' },
     // keyboard and health
     'shortcuts.title': { es: 'Atajos de teclado', en: 'Keyboard shortcuts' },
     'shortcuts.single_key': { es: 'Atajos de una tecla', en: 'Single-key shortcuts' },
@@ -192,6 +201,19 @@
     return t('expiry.in_hours', lang, { n: Math.max(1, Math.ceil(left / 3600)) });
   }
 
+  // the discard answer, read defensively: ids that were discarded, and those refused with their reason
+  function batchOutcome(result) {
+    const done = result && Array.isArray(result.done) ? result.done.filter(id => typeof id === 'string') : [];
+    const failed = result && Array.isArray(result.failed) ? result.failed.filter(f => f && typeof f.id === 'string') : [];
+    return { done, failed: failed.map(f => ({ id: f.id, reason: String(f.reason || '') })) };
+  }
+  // one sentence for the toast: a clean batch says the count, a partial one says the count of each, a total failure says how many
+  function batchText(outcome, lang) {
+    const ok = outcome.done.length, fail = outcome.failed.length;
+    if (!fail) return t('batch.done', lang, { n: ok });
+    return ok ? t('batch.partial', lang, { ok, fail }) : t('batch.failed', lang, { n: fail });
+  }
+
   // ---- row and player text
   const pad2 = n => String(n).padStart(2, '0');
   function clock(epoch) {
@@ -219,5 +241,5 @@
   // post text split by line; a line made only of hashtags is marked so the page can colour it
   const postLines = text => String(text || '').split('\n').map(line => ({ text: line, tags: /^\s*#\S+(\s+#\S+)*\s*$/.test(line) }));
 
-  return { clock, clockWithDay, durationText, clipMeta, postLines, createQueue, nextAfter, markDecided, arrivals, mergeArrivals, markUndecided, position, shortcut, expiryText, categoryLabel, t, currentLang, strings };
+  return { clock, clockWithDay, durationText, clipMeta, postLines, createQueue, nextAfter, markDecided, arrivals, mergeArrivals, markUndecided, position, shortcut, expiryText, batchOutcome, batchText, categoryLabel, t, currentLang, strings };
 });

@@ -199,3 +199,15 @@ test('clock with day shows the day only when the moment is not today', () => {
   assert.match(core.clockWithDay(at, longAgo, 'en'), /^(Dec 3|3 Dec) 13:57$/);
   assert.equal(core.clockWithDay(null, twoDays, 'es'), '');
 });
+
+test('batch discard text names the count of each side', () => {
+  const out = core.batchOutcome({ done: ['a', 'b', 3], failed: [{ id: 'c', reason: 'Ya está guardado' }, { id: 'd' }, null] });
+  assert.deepEqual(out.done, ['a', 'b']);
+  assert.deepEqual(out.failed, [{ id: 'c', reason: 'Ya está guardado' }, { id: 'd', reason: '' }]);
+  assert.equal(core.batchText(out, 'es'), '2 clips descartados, 2 no se pudieron descartar');
+  assert.equal(core.batchText(out, 'en'), '2 clips discarded, 2 could not be discarded');
+  assert.equal(core.batchText({ done: ['a', 'b', 'c'], failed: [] }, 'es'), '3 clips descartados');
+  assert.equal(core.batchText({ done: [], failed: [{ id: 'a', reason: '' }] }, 'es'), 'No se pudo descartar 1 clips');
+  assert.deepEqual(core.batchOutcome(null), { done: [], failed: [] });
+  assert.deepEqual(core.batchOutcome({ done: 'x', failed: {} }), { done: [], failed: [] });
+});

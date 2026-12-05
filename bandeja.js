@@ -24,6 +24,7 @@
   const stored = key => { try { return localStorage.getItem(key); } catch (e) { return null; } };
   // single-letter shortcuts are on unless the stored switch says off
   const lettersOn = () => stored('bandeja-shortcuts') !== 'off';
+  const storeLetters = on => { try { if (on) localStorage.removeItem('bandeja-shortcuts'); else localStorage.setItem('bandeja-shortcuts', 'off'); } catch (e) { /* private mode: the switch lasts until reload */ } };
 
   let lang = C.currentLang(stored('pegao-lang'), document.documentElement.lang, false);
   const T = (key, vars) => C.t(key, lang, vars);
@@ -31,13 +32,13 @@
   const S = {
     tab: 'new', cat: '', queue: C.createQueue([]), items: {}, counts: null, nextPass: null, now: null, lastIds: [],
     state: 'loading', loadError: '', busy: false, regen: null, err: null, lastKept: null, gen: 0, health: null,
-    listOpen: false, extraOpen: false, newCount: null,
+    listOpen: false, extraOpen: false, newCount: null, expiring: false, batch: null,
   };
   const ui = {};
   const labels = [];
   const rows = new Map();
   const checking = new Set();
-  let listKey = '', stateKey = '', root = null, nav = null, thumbs = null, undoToast = null;
+  let listKey = '', stateKey = '', root = null, nav = null, thumbs = null, undoToast = null, helpBack = null;
 
   // ---- network
   async function api(path, body) {
@@ -50,7 +51,7 @@
     if (!res.ok) throw Object.assign(new Error(data && typeof data.detail === 'string' ? data.detail : 'HTTP ' + res.status), { status: res.status });
     return data;
   }
-  const query = () => 'tab=' + S.tab + (S.tab === 'new' ? '&category=' + encodeURIComponent(S.cat) : '') + '&expiring=0';
+  const query = () => 'tab=' + S.tab + (S.tab === 'new' ? '&category=' + encodeURIComponent(S.cat) : '') + '&expiring=' + (S.tab === 'new' && S.expiring ? 1 : 0);
 
   async function fetchItems(ids, force) {
     const need = ids.filter(id => force || !S.items[id]);
@@ -75,6 +76,11 @@
     }
   }
   const announce = text => { ui.live.textContent = ''; setTimeout(() => { ui.live.textContent = text; }, 50); };
+  // a control that just disappeared or went disabled drops focus to the page: give it back to the selected row (or the empty state)
+  function refocus(force) {
+    const at = document.activeElement;
+    if (root && !root.hidden && (force || !at || at === document.body || at === root)) focusRow(S.queue.selected);
+  }
 
   // ---- labels that follow the language
   function bind(node, key, attr) { labels.push({ node, key, attr }); }
@@ -111,12 +117,12 @@
     });
     ui.healthBtn.setAttribute('aria-expanded', 'false');
     ui.healthPill = make('span', 'pill');
-    ui.healthBtn.append(ui.healthPill);
+    ui.healthTime = make('small', 'lv-refreshed num');
+    ui.healthBtn.append(ui.healthPill, ui.healthTime);
     ui.healthBox = make('div', 'lv-healthbox');
     ui.healthBox.hidden = true;
     ui.healthList = make('ul');
-    ui.healthNote = make('small');
-    ui.healthBox.append(ui.healthList, ui.healthNote);
+    ui.healthBox.append(ui.healthList);
     healthWrap.append(ui.healthBtn, ui.healthBox);
     head.append(labelled(make('h2', 'lv-h2'), 'inbox.title'), ui.counts, healthWrap);
 
@@ -125,14 +131,48 @@
     ui.tabs.setAttribute('role', 'group');
     bind(ui.tabs, 'inbox.tabs', 'aria-label');
     ui.tabButtons = TABS.map(([tab, key]) => {
-      const btn = button(null, undefined, () => { if (S.tab !== tab) { S.tab = tab; S.listOpen = false; load(); } });
+      const btn = button(null, undefined, () => { if (S.tab !== tab) { S.tab = tab; S.expiring = false; S.listOpen = false; load(); } });
       bind(btn, key);
       btn.dataset.tab = tab;
       return btn;
     });
     ui.tabs.append(...ui.tabButtons);
     ui.pos = button('secondary lv-pos num', undefined, () => { S.listOpen = !S.listOpen; renderLayout(); });
-    bar.append(ui.tabs, ui.pos);
+    ui.expBtn = button('lv-chip lv-expiring', undefined, () => {
+      S.expiring = !(S.expiring && S.tab === 'new');
+      S.tab = 'new';
+      S.listOpen = false;
+      load();
+    });
+    ui.expBtn.hidden = true;
+    ui.batchBtn = button('secondary lv-batchbtn', undefined, () => { S.batch = { error: null }; renderBatch(); ui.batchNo.focus(); });
+    bind(ui.batchBtn, 'batch.discard_rest');
+    ui.batchBtn.hidden = true;
+    ui.helpBtn = button('secondary lv-helpbtn', undefined, () => setHelp(ui.help.hidden));
+    ui.helpBtn.setAttribute('aria-expanded', 'false');
+    const helpLabel = make('span');
+    bind(helpLabel, 'action.help');
+    const helpKey = make('kbd', null, '?');
+    helpKey.setAttribute('aria-hidden', 'true');
+    ui.helpBtn.append(helpLabel, helpKey);
+    bar.append(ui.tabs, ui.expBtn, ui.batchBtn, ui.pos, ui.helpBtn);
+
+    ui.batch = make('div', 'lv-confirm');
+    ui.batch.setAttribute('role', 'alertdialog');
+    ui.batch.setAttribute('aria-labelledby', 'lv-batch-text');
+    ui.batch.hidden = true;
+    ui.batchText = make('p');
+    ui.batchText.id = 'lv-batch-text';
+    ui.batchDetail = make('details');
+    ui.batchDetailText = make('pre');
+    ui.batchDetail.append(make('summary'), ui.batchDetailText);
+    bind(ui.batchDetail.firstChild, 'action.details');
+    ui.batchYes = button('primary', undefined, discardRest);
+    ui.batchNo = button('secondary', undefined, () => { S.batch = null; renderBatch(); refocus(true); });
+    bind(ui.batchNo, 'action.cancel');
+    const confirmActions = make('div', 'lv-confirmactions');
+    confirmActions.append(ui.batchYes, ui.batchNo);
+    ui.batch.append(ui.batchText, ui.batchDetail, confirmActions);
 
     ui.chips = make('div', 'lv-chips');
     ui.chips.setAttribute('role', 'group');
@@ -161,8 +201,19 @@
     ui.help.setAttribute('role', 'group');
     bind(ui.help, 'shortcuts.title', 'aria-label');
     ui.helpList = make('ul');
-    ui.help.append(ui.helpList);
-    for (const [letter, key] of [['G', 'action.keep'], ['D', 'action.discard'], ['C', 'action.copy'], ['J', 'action.next'], ['K', 'action.prev'], ['␣', 'action.play'], ['?', 'action.help']]) {
+    ui.helpSwitch = make('input');
+    ui.helpSwitch.type = 'checkbox';
+    ui.helpSwitch.id = 'lv-letters';
+    ui.helpSwitch.addEventListener('change', () => { storeLetters(ui.helpSwitch.checked); applyLabels(); });
+    const switchRow = make('label', 'lv-switch');
+    switchRow.htmlFor = 'lv-letters';
+    const switchLabel = make('span');
+    bind(switchLabel, 'shortcuts.single_key');
+    switchRow.append(ui.helpSwitch, switchLabel);
+    ui.helpClose = button('secondary', undefined, () => setHelp(false));
+    bind(ui.helpClose, 'action.close');
+    ui.help.append(ui.helpList, switchRow, ui.helpClose);
+    for (const [letter, key] of [['G', 'action.keep'], ['D', 'action.discard'], ['C', 'action.copy'], ['J / ↓', 'action.next'], ['K / ↑', 'action.prev'], ['␣', 'action.play'], ['?', 'action.help']]) {
       const li = make('li');
       const label = make('span');
       bind(label, key);
@@ -183,7 +234,7 @@
     ui.live = make('div', 'lv-sr');
     ui.live.setAttribute('aria-live', 'polite');
     ui.toasts = make('div', 'lv-toasts');
-    root.append(head, bar, ui.chips, ui.notice, ui.last, ui.help, ui.state, ui.body, ui.live, ui.toasts);
+    root.append(head, bar, ui.batch, ui.chips, ui.notice, ui.last, ui.help, ui.state, ui.body, ui.live, ui.toasts);
     root.addEventListener('keydown', onKey);
     return root;
   }
@@ -331,12 +382,18 @@
     for (const li of ui.list.children) {
       li.setAttribute('role', choosing ? 'option' : 'listitem');
       if (choosing) li.setAttribute('aria-selected', String(li.dataset.id === S.queue.selected)); else li.removeAttribute('aria-selected');
+      // one tab stop: the selected row (arrows move it); the other rows are reached by selecting them
+      li.tabIndex = choosing && li.dataset.id === S.queue.selected ? 0 : -1;
     }
-    if (choosing && S.queue.selected) ui.list.setAttribute('aria-activedescendant', 'lv-opt-' + S.queue.selected); else ui.list.removeAttribute('aria-activedescendant');
   }
   function focusRow(id) {
     const li = id && rows.get(id);
-    if (li) { li.focus({ preventScroll: true }); li.scrollIntoView({ block: 'nearest' }); } else if (!ui.state.hidden) ui.state.focus();
+    if (li) {
+      li.focus({ preventScroll: true });
+      if (document.activeElement === li) { li.scrollIntoView({ block: 'nearest' }); return; }
+    }
+    // no focusable row (empty queue, or the narrow layout keeps the list closed): the empty state, else the player's main button
+    if (!ui.state.hidden) ui.state.focus(); else if (!ui.player.hidden) ui.keep.focus({ preventScroll: true });
   }
   function rowClick(id) {
     if (isGone(id)) {
@@ -430,11 +487,31 @@
       btn.children[1].textContent = typeof n === 'number' ? String(n) : '';
       btn.setAttribute('aria-pressed', String(S.cat === filter));
     }
+    const active = S.expiring && S.tab === 'new', soon = c && typeof c.expiring === 'number' ? c.expiring : 0;
+    ui.expBtn.hidden = !(soon > 0 || active);
+    ui.expBtn.textContent = T('filter.expiring', { n: soon });
+    ui.expBtn.setAttribute('aria-pressed', String(active));
+    renderBatch();
     const waiting = S.queue.pending.length;
     ui.notice.hidden = !waiting;
     if (waiting) ui.notice.textContent = T('inbox.new_clips', { n: waiting });
     renderLast();
     renderHealth();
+  }
+  const batchIds = () => openIds().filter(id => !isGone(id));
+  function renderBatch() {
+    const ids = S.tab === 'new' && S.expiring && S.state === 'ready' ? batchIds() : [];
+    ui.batchBtn.hidden = !ids.length;
+    ui.batchBtn.disabled = S.busy;
+    if (!ids.length) S.batch = null;
+    ui.batch.hidden = !S.batch;
+    if (!S.batch) return;
+    const failed = !!S.batch.error;
+    ui.batchText.textContent = failed ? S.batch.error : T('batch.confirm', { n: ids.length });
+    ui.batchYes.textContent = failed ? T('action.retry') : T('batch.confirm_yes', { n: ids.length });
+    ui.batchYes.disabled = ui.batchNo.disabled = S.busy;
+    ui.batchDetail.hidden = !(failed && S.batch.detail);
+    ui.batchDetailText.textContent = failed && S.batch.detail || '';
   }
   function renderLast() {
     const item = S.lastKept && S.items[S.lastKept];
@@ -444,23 +521,32 @@
     ui.lastDl.href = '/media/' + S.lastKept;
     ui.lastDl.download = 'pegao-live-' + S.lastKept + '.mp4';
   }
+  const toneOf = tone => ['ok', 'warn', 'bad'].includes(tone) ? tone : 'neutral';
   function renderHealth() {
     const h = S.health;
     if (!h || !h.pill) {
       ui.healthPill.dataset.tone = 'neutral';
       ui.healthPill.textContent = T('health.checking');
+      ui.healthTime.textContent = '';
+      ui.healthBtn.removeAttribute('aria-label');
       return;
     }
-    ui.healthPill.dataset.tone = h.pill.tone || 'neutral';
-    ui.healthPill.textContent = String(h.pill.text || '') + (h.pill.more > 0 ? ' · ' + T('health.more', { n: h.pill.more }) : '');
+    const tone = toneOf(h.pill.tone);
+    const text = String(h.pill.text || '') + (h.pill.more > 0 ? ' · ' + T('health.more', { n: h.pill.more }) : '');
+    const when = typeof h.refreshed === 'number' ? T('health.refreshed', { hora: C.clock(h.refreshed) }) : '';
+    ui.healthPill.dataset.tone = tone;
+    ui.healthPill.textContent = text;
+    ui.healthTime.textContent = when;
+    // the colour is not the only carrier of the state: the accessible name says it in words
+    ui.healthBtn.setAttribute('aria-label', [T('tone.' + tone), text, when].filter(Boolean).join('. '));
     ui.healthList.replaceChildren(...(h.rows || []).map(row => {
       const li = make('li');
-      const pill = make('span', 'pill', String(row.value || ''));
-      pill.dataset.tone = row.tone || 'neutral';
-      li.append(make('span', null, String(row.name || '')), pill);
+      const rowTone = toneOf(row.tone);
+      const pill = make('span', 'pill', T('tone.' + rowTone));
+      pill.dataset.tone = rowTone;
+      li.append(make('span', 'lv-rowname', String(row.name || '')), pill, make('span', 'lv-rowvalue', String(row.value || '')));
       return li;
     }));
-    ui.healthNote.textContent = typeof h.refreshed === 'number' ? T('health.refreshed', { hora: C.clock(h.refreshed) }) : '';
   }
   function renderNavCount() { if (nav) nav.querySelector('.lv-navcount').textContent = S.newCount === null ? '' : String(S.newCount); }
 
@@ -472,7 +558,7 @@
     if (S.tab === 'kept') return 'empty_kept';
     if (S.tab === 'discarded') return 'empty_discarded';
     const c = S.counts || {};
-    if (c.new > 0) return S.cat ? 'filter' : null;
+    if (c.new > 0) return S.cat || S.expiring ? 'filter' : null;
     if (c.reviewed_today > 0) return 'all_done';
     return S.nextPass ? 'wait' : 'empty_new';
   }
@@ -585,6 +671,7 @@
     S.queue = C.mergeArrivals(S.queue, S.lastIds);
     if (!keepSelected) S.queue = Object.assign({}, S.queue, { selected: openIds().find(id => !isGone(id)) || null });
     renderAfterQueue();
+    refocus();
   }
   async function checkGone(id) {
     if (checking.has(id) || isGone(id)) return;
@@ -632,13 +719,14 @@
       if (gen !== S.gen) { if (kind === 'kept') renderLast(); else offerUndo(id); poll(); return; }
       bump(kind);
       const next = leave(id);
-      if (kind === 'kept') { renderLast(); if (next) announce(T('inbox.kept_next', { frase: S.items[next].key_line || S.items[next].title || '' })); } else offerUndo(id);
+      if (kind === 'kept') { renderLast(); announce(next ? T('inbox.kept_next', { frase: S.items[next].key_line || S.items[next].title || '' }) : T('inbox.kept')); } else offerUndo(id);
       poll();
     } catch (e) {
       await failed(id, kind, e, gen);
     } finally {
       S.busy = false;
       renderPlayer();
+      refocus();
     }
   }
   async function failed(id, kind, e, gen) {
@@ -671,6 +759,49 @@
     if (gen !== S.gen) { poll(); return; }
     if (S.tab === 'discarded') { S.queue = C.markDecided(S.queue, id); renderAfterQueue(); } else if (S.queue.ids.includes(id)) { S.queue = C.markUndecided(S.queue, id); select(id, true); } else load(id);
     poll();
+  }
+  // Discards every clip still open in the expiring filter. The answer is applied to the queue as it is NOW: a tab change
+  // during the request rebuilt it from the server, and a write from the old snapshot would bring discarded clips back.
+  async function discardRest() {
+    const ids = batchIds();
+    if (!ids.length || S.busy) return;
+    const gen = S.gen;
+    S.busy = true;
+    renderPlayer();
+    renderBatch();
+    let outcome = null, error = null;
+    try {
+      outcome = C.batchOutcome(await api('/live/inbox/discard', { ids }));
+      // a refused clip was usually decided or deleted elsewhere: learn its real state
+      if (outcome.failed.length) await fetchItems(outcome.failed.map(f => f.id), true).catch(() => {});
+    } catch (e) { error = e; }
+    S.busy = false;
+    if (error) {
+      if (gen === S.gen) S.batch = { error: T('batch.failed', { n: ids.length }), detail: error.message };
+      else toast(T('batch.failed', { n: ids.length }));
+      renderPlayer();
+      renderAfterQueue();
+      refocus(true);
+      return;
+    }
+    const text = C.batchText(outcome, lang);
+    if (gen !== S.gen) { toast(text, null, UNDO_MS); poll(); return; }
+    const stale = outcome.failed.filter(f => isGone(f.id) || (S.items[f.id] && S.items[f.id].review !== 'new')).map(f => f.id);
+    const left = new Set(outcome.done.concat(stale)), selected = S.queue.selected;
+    outcome.done.forEach(() => bump('discarded'));
+    for (const id of left) if (id !== selected) S.queue = C.markDecided(S.queue, id);
+    if (outcome.done.length || !outcome.failed.length) toast(text, { label: T('tab.discarded_short'), run: showDiscarded }, UNDO_MS);
+    S.batch = outcome.done.length ? null : { error: text, detail: outcome.failed.map(f => f.reason).filter(Boolean).join('\n') };
+    if (left.has(selected)) leave(selected); else renderAfterQueue();
+    renderPlayer();
+    refocus(true);
+    poll();
+  }
+  function showDiscarded() {
+    S.tab = 'discarded';
+    S.expiring = false;
+    S.listOpen = false;
+    load();
   }
   async function regenerate(id) {
     const item = id && S.items[id];
@@ -737,13 +868,35 @@
     const target = open[at < 0 ? 0 : at + step];
     if (target) select(target, true);
   }
+  function setHelp(show) {
+    if (show === !ui.help.hidden) return;
+    ui.help.hidden = !show;
+    ui.helpBtn.setAttribute('aria-expanded', String(show));
+    if (show) {
+      helpBack = document.activeElement;
+      ui.helpSwitch.checked = lettersOn();
+      ui.helpSwitch.focus();
+    } else {
+      const back = helpBack && root.contains(helpBack) && !helpBack.hidden ? helpBack : null;
+      helpBack = null;
+      if (back) back.focus({ preventScroll: true }); else refocus(true);
+    }
+  }
+  // Escape closes the innermost open panel; true when it closed one
+  function closeTopPanel() {
+    if (S.batch) { S.batch = null; renderBatch(); refocus(true); return true; }
+    if (!ui.help.hidden) { setHelp(false); return true; }
+    if (!ui.healthBox.hidden) { ui.healthBtn.click(); ui.healthBtn.focus(); return true; }
+    return false;
+  }
   function onKey(e) {
     const t = e.target;
+    if (e.key === 'Escape' && closeTopPanel()) { e.preventDefault(); return; }
     if (e.key === 'Enter' && t.classList && t.classList.contains('lv-row')) { rowClick(t.dataset.id); return; }
     const closest = sel => !!(t.closest && t.closest(sel));
     const action = C.shortcut(e, {
       inText: closest('input,textarea,select,[contenteditable=""],[contenteditable=true]'),
-      inDialog: closest('dialog,[role=dialog]') || !!document.querySelector('dialog[open]'),
+      inDialog: closest('dialog,[role=dialog],[role=alertdialog]') || !!document.querySelector('dialog[open]'),
       inPlayer: t === ui.video,
       enabled: lettersOn(),
     });
@@ -756,7 +909,7 @@
     else if (action === 'next') move(1);
     else if (action === 'prev') move(-1);
     else if (action === 'play') { if (ui.video.dataset.id) { if (ui.video.paused) ui.video.play().catch(() => {}); else ui.video.pause(); } }
-    else if (action === 'help') ui.help.hidden = !ui.help.hidden;
+    else if (action === 'help') setHelp(ui.help.hidden);
   }
 
   // ---- show and hide
