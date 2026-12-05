@@ -2923,6 +2923,10 @@ def check_rail(args):
                     failures.append({"at": tag_, "step": "a live session is listed in the rail activity", "activity": act})
                 if width == 1440 and wait_until(page, "!!document.getElementById('rb-live').querySelector('.rb-session')"):
                     page.evaluate("window.scrollTo(0, document.documentElement.scrollHeight)")
+                    page.focus("#rb-live .rb-session")
+                    page.wait_for_timeout(4500)  # two refreshes of the rail
+                    if not page.evaluate("document.activeElement.matches('#rb-live .rb-session')"):
+                        failures.append({"at": tag_, "step": "the live row keeps keyboard focus across refreshes", "active": page.evaluate("document.activeElement.tagName + '.' + document.activeElement.className")})
                     page.click("#rb-live .rb-session")
                     top = page.evaluate("document.getElementById('live-card').getBoundingClientRect().top")
                     if not -1 <= top <= 900 or page.evaluate("document.activeElement.id") != "live-card":

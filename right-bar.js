@@ -68,9 +68,22 @@
   // A live session is not a job of /runtime: its row reads the live card the page already keeps up to date, and opens it.
   function sessionRow() {
     const card = $('live-card'), phase = card && card.dataset.phase;
-    if (!phase || ['idle', 'stopped', 'ended', 'error'].includes(phase)) return '';
-    const src = el => (window.I18n ? I18n.original(el) : el.textContent).trim(), clock = $('live-clock') ? $('live-clock').textContent.trim() : '';
-    return '<button type="button" class="rb-row2 rb-session" data-go="live"><span class="rb-top"><b>Live</b>' + (clock ? '<span class="rb-pct">' + esc(clock) + '</span>' : '') + '</span><small>' + esc(src($('live-phase'))) + '</small></button>';
+    if (!phase || ['idle', 'stopped', 'ended', 'error'].includes(phase)) return null;
+    const src = el => (window.I18n ? I18n.original(el) : el.textContent).trim();
+    return { clock: $('live-clock') ? $('live-clock').textContent.trim() : '', phase: src($('live-phase')) };
+  }
+  // The activity list has two parts: the session button, kept as one node and updated in place (the clock changes every poll, and a
+  // rebuilt button cannot hold the keyboard focus), and the job rows, rewritten only when their own markup changed.
+  function paint(live, session, rowsHtml) {
+    if (!live.querySelector('[data-slot=rows]')) live.innerHTML = '<div data-slot="session"></div><div data-slot="rows"></div>';
+    const [slot, rows] = live.children;
+    if (!session) slot.textContent = '';
+    else {
+      if (!slot.firstElementChild) slot.innerHTML = '<button type="button" class="rb-row2 rb-session" data-go="live"><span class="rb-top"><b>Live</b><span class="rb-pct"></span></span><small></small></button>';
+      const put = (el, text) => { if (el.dataset.shown !== text) { el.dataset.shown = text; el.textContent = text; } };
+      put(slot.querySelector('.rb-pct'), session.clock); put(slot.querySelector('small'), session.phase);
+    }
+    if (rows.dataset.shown !== rowsHtml) { rows.dataset.shown = rowsHtml; rows.innerHTML = rowsHtml; }
   }
 
   async function refresh() {
@@ -94,12 +107,12 @@
         if (j.status === 'running') { const pr = j.child ? await prog(j.child) : {}; rows.push({ t: String(url).replace(/^https?:\/\/(www\.)?/, '').slice(0, 44), fb: 'Queued link', s: (j.result && j.result.stage) || 'Running', p: pr.p }); }
         else rows.push({ t: String(url).replace(/^https?:\/\/(www\.)?/, '').slice(0, 44), fb: 'Queued link', s: 'Waiting for its turn in the queue', wait: true });
       }
-      live.innerHTML = rows.length || session ? session + rows.map(r => {
+      paint(live, session, rows.length ? rows.map(r => {
         const pct = typeof r.p === 'number' ? Math.max(2, Math.min(100, Math.round(r.p * 100))) : null;
         return '<div class="rb-row2"><div class="rb-top">' + (r.t ? '<b data-i18n="off">' + esc(r.t) + '</b>' : '<b>' + esc(r.fb) + '</b>') + (r.wait ? '<span class="rb-pct">waiting</span>' : '<span class="rb-pct">' + (pct == null ? '…' : pct + '%') + '</span>') + '</div>' +
           (r.wait ? '' : '<div class="rb-bar"><i' + (pct == null ? ' class="indet"' : ' style="width:' + pct + '%"') + '></i></div>') + '<small>' + esc(String(r.s).slice(0, 120)) + '</small></div>';
-      }).join('') : '<small class="rb-empty">Nothing is being made right now.</small>';
-    } catch (e) { live.innerHTML = session || '<small class="rb-empty">Activity is unavailable.</small>'; }
+      }).join('') : session ? '' : '<small class="rb-empty">Nothing is being made right now.</small>');
+    } catch (e) { paint(live, session, session ? '' : '<small class="rb-empty">Activity is unavailable.</small>'); }
   }
 
   function init() {
