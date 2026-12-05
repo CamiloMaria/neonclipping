@@ -23,10 +23,10 @@ DEMO_CLIP = sys.argv[1] if len(sys.argv) > 1 else ''
 
 # name -> (setup function name, [(selector, marker note)])  ; markers are numbered in the order listed
 SHOTS = {
-    'home': ('home', [('[data-view=editor]', 'r'), ('[data-view=library]', 'r'), ('#nav-clip-editor', 'r'), ('#url', 't'), ('#srcq', 'b'), ('#link', 't'), ('#make', 'b'), ('#rb-make', 'l')]),
+    'home': ('home', [('[data-view=editor]', 'r'), ('[data-view=library]', 'r'), ('#nav-clip-editor', 'r'), ('#url', 't'), ('#srcq', 'b'), ('#link', 't'), ('#make', 'b')]),
     'frame': ('frame', [('#source', 'l'), ('#layouts', 'r'), ('#top', 'b')]),
     'captions': ('captions', [('.caption-styles', 'l'), ('#captions', 'r'), ('#language', 'r'), ('#hook', 'b')]),
-    'live': ('live', [('#rb-canvas', 'l'), ('#rb-make', 'l'), ('#rb-tabs', 'l'), ('.rb-styles', 'l')]),
+    'live': ('live', [('#rb-canvas', 'l'), ('#rb-tabs', 'l'), ('.rb-styles', 'l')]),
     'library': ('library', [('#lib-select', 'b'), ('.clip-card', 'l'), ('.clip-card .trash', 'b')]),
     'editor': ('editor', [('#ed-list', 'b'), ('#ed-stage', 'l'), ('#ed-lane', 'b'), ('#ed-tabs', 't'), ('#ed-export', 'r')]),
     'editor_frame': ('editor_frame', [('.ed-lays', 'l'), ('#ed-frame', 'l')]),

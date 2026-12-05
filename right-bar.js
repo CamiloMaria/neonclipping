@@ -56,7 +56,7 @@
   function mirror() {
     const dst = $('rb-canvas');
     try {
-      if (dst && typeof pc !== 'undefined' && pc.canvas && (document.body.classList.contains('rb-open') || dst.closest('#editor-view'))) { // painted when the rail is open, or in the page flow where it is always shown
+      if (dst && !$('right-bar').hidden && typeof pc !== 'undefined' && pc.canvas && (document.body.classList.contains('rb-open') || dst.closest('#editor-view'))) { // painted when the rail is open, or in the page flow where it is always shown
         const x = dst.getContext('2d'); x.fillStyle = '#000'; x.fillRect(0, 0, dst.width, dst.height);
         if (typeof c !== 'undefined' && c.width && typeof still !== 'undefined') x.drawImage(pc.canvas, 0, 0, dst.width, dst.height);
         if (!window.__rbHint) { window.__rbHint = 1; }
@@ -65,9 +65,18 @@
     requestAnimationFrame(mirror);
   }
 
+  // A live session is not a job of /runtime: its row reads the live card the page already keeps up to date, and opens it.
+  function sessionRow() {
+    const card = $('live-card'), phase = card && card.dataset.phase;
+    if (!phase || ['idle', 'stopped', 'ended', 'error'].includes(phase)) return '';
+    const src = el => (window.I18n ? I18n.original(el) : el.textContent).trim(), clock = $('live-clock') ? $('live-clock').textContent.trim() : '';
+    return '<button type="button" class="rb-row2 rb-session" data-go="live"><span class="rb-top"><b>Live</b>' + (clock ? '<span class="rb-pct">' + esc(clock) + '</span>' : '') + '</span><small>' + esc(src($('live-phase'))) + '</small></button>';
+  }
+
   async function refresh() {
     if (document.hidden) return;
     const live = $('rb-live'); if (!live) return;
+    const session = sessionRow();
     try {
       const rt = await get('/runtime');
       let q = [];
@@ -85,12 +94,12 @@
         if (j.status === 'running') { const pr = j.child ? await prog(j.child) : {}; rows.push({ t: String(url).replace(/^https?:\/\/(www\.)?/, '').slice(0, 44), fb: 'Queued link', s: (j.result && j.result.stage) || 'Running', p: pr.p }); }
         else rows.push({ t: String(url).replace(/^https?:\/\/(www\.)?/, '').slice(0, 44), fb: 'Queued link', s: 'Waiting for its turn in the queue', wait: true });
       }
-      live.innerHTML = rows.length ? rows.map(r => {
+      live.innerHTML = rows.length || session ? session + rows.map(r => {
         const pct = typeof r.p === 'number' ? Math.max(2, Math.min(100, Math.round(r.p * 100))) : null;
         return '<div class="rb-row2"><div class="rb-top">' + (r.t ? '<b data-i18n="off">' + esc(r.t) + '</b>' : '<b>' + esc(r.fb) + '</b>') + (r.wait ? '<span class="rb-pct">waiting</span>' : '<span class="rb-pct">' + (pct == null ? '…' : pct + '%') + '</span>') + '</div>' +
           (r.wait ? '' : '<div class="rb-bar"><i' + (pct == null ? ' class="indet"' : ' style="width:' + pct + '%"') + '></i></div>') + '<small>' + esc(String(r.s).slice(0, 120)) + '</small></div>';
       }).join('') : '<small class="rb-empty">Nothing is being made right now.</small>';
-    } catch (e) { live.innerHTML = '<small class="rb-empty">Activity is unavailable.</small>'; }
+    } catch (e) { live.innerHTML = session || '<small class="rb-empty">Activity is unavailable.</small>'; }
   }
 
   function init() {
@@ -103,7 +112,7 @@
     $('rb-toggle').onclick = () => set(!document.body.classList.contains('rb-open'));
     bar.addEventListener('click', e => {
       const t = e.target; let b;
-      if (t.closest('#rb-make')) { const m = $('make'); if (m) { setInputMode('video'); m.click(); setTimeout(refresh, 800); } return; } // the link box and the progress live in the video input
+      if (t.closest('[data-go="live"]')) { showLiveControls(); const card = $('live-card'); if (card) { card.scrollIntoView({ block: 'nearest' }); card.focus({ preventScroll: true }); } return; }
       if ((b = t.closest('[data-tab]'))) { tab = b.dataset.tab; drawPane(); return; }
       if ((b = t.closest('[data-style]'))) { press('.caption-choice[data-style="' + b.dataset.style + '"]'); }
       else if ((b = t.closest('[data-layout]'))) { press('.choice[data-layout="' + b.dataset.layout + '"]'); }
@@ -129,7 +138,19 @@
     };
     narrow.addEventListener('change', place); place();
     drawPane(); mirror(); refresh(); setInterval(refresh, 2000);
-    setInterval(() => { const e = $('rb-empty'); if (e) { try { e.style.display = (typeof sourceW !== 'undefined' && sourceW) ? 'none' : ''; } catch (x) { /* ignore */ } } }, 700);
+    // the rail belongs to Create clips only; its empty-preview note says what is true of the source shown (a recorded video has Get preview, a live stream has none)
+    const view = $('editor-view');
+    const sync = () => {
+      bar.hidden = !view || view.hidden;
+      const e = $('rb-empty'); if (!e) return;
+      let hasSource = false; try { hasSource = typeof sourceW !== 'undefined' && !!sourceW; } catch (x) { /* ignore */ }
+      let mode = 'live'; try { mode = inputMode; } catch (x) { /* ignore */ }
+      e.style.display = hasSource && mode === 'video' ? 'none' : '';
+      e.querySelectorAll('[data-rb-mode]').forEach(s => { s.hidden = s.dataset.rbMode !== mode; });
+    };
+    if (view) new MutationObserver(sync).observe(view, { attributes: true, attributeFilter: ['hidden'] });
+    $('input-seg').addEventListener('click', sync);
+    sync(); setInterval(sync, 700);
   }
   PegaoBoot.run('right-bar', init);
 })();

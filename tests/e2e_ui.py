@@ -1424,12 +1424,6 @@ def check_live_panel(args):
         expect(page, "Create clips keeps the last mode", visible=False, urlVisible=True, pressed=["video"])
         side_click(page, "#side-live")
         expect(page, "sidebar Live", visible=True, pane=False, urlVisible=False, pressed=["live"], stored="live", nav=["side-live"])
-        # Make clips from the preview rail while in live mode: the video input opens and its feedback is on screen
-        page.click("#rb-make")
-        shown_note = wait_until(page, "(() => { const n = document.getElementById('composer-note'); return !!n && __e2e.shown(n) && /Paste a video link or upload/.test(I18n.original(n)); })()")
-        if not shown_note:
-            failures.append({"step": "Make clips from the rail in live mode", "problem": "no visible feedback"})
-        expect(page, "after the rail Make clips", urlVisible=True, pressed=["video"])
         side_click(page, '[data-view="editor"]')
         expect(page, "Create clips lights its own item", nav=["editor"])
         side_click(page, "#side-live")
@@ -2816,12 +2810,88 @@ def check_load(args):
     return not failures, {"info": info, "failures": failures}
 
 
+# --- the right bar: what it says about a live session, which views carry it, and the one Make clips button ---------------------------------------
+def check_rail(args):
+    failures = []
+    visible_make = """() => [...document.querySelectorAll('button')].filter(b => __e2e.shown(b) && /^(⚡ )?Make clips$/.test(__e2e.collapse(I18n.original(b)))).map(b => b.id)"""
+    rail = """() => { const r = document.getElementById('right-bar'), n = document.getElementById('rb-empty');
+      return { shown: __e2e.shown(r), toggle: __e2e.shown(document.getElementById('rb-toggle')),
+               note: __e2e.shown(n) ? [...n.querySelectorAll('[data-rb-mode]')].filter(__e2e.shown).map(e => __e2e.collapse(e.textContent)).join(' ') : '',
+               padding: parseFloat(getComputedStyle(document.body).paddingRight), activity: __e2e.collapse(document.getElementById('rb-live').textContent) }; }"""
+    with sync_playwright() as p:
+        browser = p.chromium.launch(executable_path=args.chromium or chromium_path(), headless=True)
+        for theme in args.themes or ALL_THEMES:
+            for width in (1440, 390):
+                ctx = browser.new_context(viewport={"width": width, "height": 900 if width > 600 else 844})
+                ctx.add_init_script("localStorage.setItem('nc_auto_update','0');")
+                LIVE_MOCK.attach(ctx)
+                ctx.route(re.compile(r"/youtube-feed$"), lambda r: r.fulfill(json=feed_payload()))
+                page = ctx.new_page()
+                watch(page)
+                page.set_default_timeout(8000)
+                tag_ = f"{theme} {width}"
+                LIVE_MOCK.off()
+                page.goto(f"{args.base}/?theme={theme}")
+                settle(page)
+                page.evaluate(JS_LIB)
+                page.click(f'{INPUT_SEG} [data-mode="live"]')
+                page.wait_for_timeout(900)  # the rail follows the mode on its own clock
+                got = page.evaluate(rail)
+                if width == 1440 and "Vista previa" in got["note"]:
+                    failures.append({"at": tag_, "step": "in live mode the rail does not point to a Get preview button", "note": got["note"]})
+                if width == 1440 and not got["note"]:
+                    failures.append({"at": tag_, "step": "in live mode the rail says what its preview is for", "note": got["note"]})
+                if page.evaluate(visible_make):
+                    failures.append({"at": tag_, "step": "no Make clips button in live mode", "found": page.evaluate(visible_make)})
+                page.click(f'{INPUT_SEG} [data-mode="video"]')
+                page.wait_for_timeout(900)
+                got = page.evaluate(rail)
+                if width == 1440 and "Vista previa" not in got["note"]:
+                    failures.append({"at": tag_, "step": "in video mode the rail points to Get preview", "note": got["note"]})
+                found = page.evaluate(visible_make)
+                if found != ["make"]:
+                    failures.append({"at": tag_, "step": "exactly one Make clips button in video mode", "found": found})
+                # the rail belongs to Create clips: no other view carries it, and none keeps its padding or its edge tab
+                if width == 1440:
+                    for view in ("library", "youtube", "creators"):
+                        side_click(page, f'[data-view="{view}"]')
+                        page.wait_for_timeout(300)
+                        got = page.evaluate(rail)
+                        if got["shown"] or got["toggle"] or got["padding"] > 28:
+                            failures.append({"at": tag_, "step": f"no right bar on {view}", "got": {k: got[k] for k in ("shown", "toggle", "padding")}})
+                    side_click(page, CLIP_EDITOR_NAV)
+                    page.wait_for_timeout(300)
+                    if page.evaluate(rail)["shown"]:
+                        failures.append({"at": tag_, "step": "no right bar in the clip editor"})
+                    side_click(page, '[data-view="editor"]')
+                    page.wait_for_timeout(300)
+                    if not page.evaluate(rail)["shown"]:
+                        failures.append({"at": tag_, "step": "the right bar is back on Create clips"})
+                # a live session shows in the rail's activity, and its row opens the live card
+                open_live_state(page, "recording")
+                page.click(f'{INPUT_SEG} [data-mode="live"]')
+                wait_until(page, "document.getElementById('rb-live').textContent.includes('Grabando')", timeout=6000)
+                act = page.evaluate(rail)["activity"]
+                if "Grabando" not in act or "En vivo" not in act or "no se está haciendo nada" in act:
+                    failures.append({"at": tag_, "step": "a live session is listed in the rail activity", "activity": act})
+                if width == 1440 and wait_until(page, "!!document.getElementById('rb-live').querySelector('.rb-session')"):
+                    page.evaluate("window.scrollTo(0, document.documentElement.scrollHeight)")
+                    page.click("#rb-live .rb-session")
+                    top = page.evaluate("document.getElementById('live-card').getBoundingClientRect().top")
+                    if not -1 <= top <= 900 or page.evaluate("document.activeElement.id") != "live-card":
+                        failures.append({"at": tag_, "step": "the rail's live row takes the person to the live card", "card_top": top, "focus": page.evaluate("document.activeElement.id")})
+                LIVE_MOCK.off()
+                ctx.close()
+        browser.close()
+    return not failures, {"failures": failures}
+
+
 CHECKS = {"views": check_views, "overflow": check_overflow, "contrast": check_contrast,
           "inventory": check_inventory, "crawl": check_crawl, "primaries": check_primaries, "primaries-by-state": check_primaries_by_state,
           "live-panel": check_live_panel, "live-card": check_live_card, "sys-pill": check_sys_pill, "i18n": check_i18n,
           "appearance": check_appearance, "errors": check_errors, "library": check_library,
           "keyboard": check_keyboard, "touch-targets": check_touch_targets, "labels-wrap": check_labels_wrap, "create-order": check_create_order,
-          "activity-stable": check_activity_stable, "load": check_load}
+          "activity-stable": check_activity_stable, "load": check_load, "rail": check_rail}
 
 
 def main():

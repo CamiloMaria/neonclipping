@@ -618,6 +618,7 @@
     'Live Preview (9:16)': 'Vista previa (9:16)',
     '● Real-time style preview': '● Vista previa del estilo en tiempo real',
     'Paste a link and press Get preview to see your clip here.': 'Pega un enlace y pulsa Vista previa para ver tu clip aquí.',
+    'Your live clips use the caption style and layout you pick here.': 'Tus clips en vivo usan el estilo de subtítulos y el diseño que elijas aquí.',
     'Aa Caption': 'Aa Subtítulos',
     '▦ Layout': '▦ Diseño',
     '✦ Hook': '✦ Gancho',

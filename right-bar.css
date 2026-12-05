@@ -1,7 +1,7 @@
 .right-bar{position:fixed;top:var(--inset);right:var(--inset);bottom:var(--inset);width:340px;z-index:30;background:var(--panel-bg);border:1px solid var(--hairline);border-radius:var(--r-xl);box-shadow:var(--shadow-panel);transform:translateX(calc(100% + var(--inset)));transition:transform .2s;display:flex;flex-direction:column}
 body.rb-open .right-bar{transform:none}
-body:has(.right-bar){padding-right:28px}
-@media(min-width:1281px){body.rb-open{padding-right:calc(340px + var(--inset) + 28px)}}
+body:has(.right-bar:not([hidden])){padding-right:28px}
+@media(min-width:1281px){body.rb-open:has(.right-bar:not([hidden])){padding-right:calc(340px + var(--inset) + 28px)}}
 .rb-toggle{position:absolute;left:-28px;top:90px;width:28px;height:40px;padding:0;border-radius:10px 0 0 10px;border:1px solid var(--hairline);border-right:0;background:var(--panel-bg);color:var(--text);font-size:16px;cursor:pointer}
 .rb-inner{padding:14px;overflow:auto;display:flex;flex-direction:column;gap:10px;height:100%}
 .rb-head{display:flex;justify-content:space-between;align-items:center;gap:8px}
@@ -33,7 +33,9 @@ body:has(.right-bar){padding-right:28px}
 .rb-row2 small,.rb-empty{color:var(--text-muted)}
 @media(max-width:1280px){.right-bar{width:min(92vw,360px)}}
 .rb-inner>*{flex-shrink:0}
-.rb-make{width:100%;min-height:44px;border-radius:12px}
+.rb-session{width:100%;background:none;border:0;border-top:1px solid var(--hairline);border-radius:0;color:inherit;font:inherit;text-align:left;cursor:pointer;min-height:44px}
+.rb-session small{color:var(--text-muted)}
+.right-bar[hidden]{display:none!important}
 .rb-top{display:flex;justify-content:space-between;gap:8px;align-items:baseline}
 .rb-pct{font-weight:600;color:var(--brand-text);font-size:13px}
 .rb-bar{height:8px;border-radius:99px;background:var(--hairline);overflow:hidden}

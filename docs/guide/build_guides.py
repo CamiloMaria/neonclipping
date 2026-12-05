@@ -206,8 +206,7 @@ def build(lang):
                '#url': ('Paste a YouTube, Twitch or Kick link here (or press <b>Upload video</b>).', 'यहाँ YouTube, Twitch या Kick का लिंक पेस्ट करें (या <b>Upload video</b> दबाएँ)।'),
                '#srcq': ('Download quality. Default 1080p; choose 4K here if you want it.', 'डाउनलोड क्वालिटी। डिफ़ॉल्ट 1080p; चाहें तो यहाँ 4K चुनें।'),
                '#link': ('<b>Get preview</b>: load frames first, set the camera area, then make clips.', '<b>Get preview</b>: पहले फ्रेम लोड करें, कैमरा एरिया सेट करें, फिर क्लिप बनाएँ।'),
-               '#make': ('<b>Make clips</b>: one click, everything automatic.', '<b>Make clips</b>: एक क्लिक, सब कुछ अपने आप।'),
-               '#rb-make': ('The same Make clips button, in the Live Preview panel, with progress bars below it.', 'वही Make clips बटन, Live Preview पैनल में, नीचे प्रोग्रेस बार के साथ।')})}""")
+               '#make': ('<b>Make clips</b>: one click, everything automatic.', '<b>Make clips</b>: एक क्लिक, सब कुछ अपने आप।')})}""")
     out.append(f"""<h3>{t('Make clips in one click', 'एक क्लिक में क्लिप बनाएँ')}</h3>
 {step(1, t('Paste the link', 'लिंक पेस्ट करें'), t('A YouTube video, a Twitch or Kick replay, or press <b>Upload video</b> for your own MP4. For a very long video you can pick the part you want.', 'YouTube वीडियो, Twitch या Kick रीप्ले, या अपनी MP4 के लिए <b>Upload video</b> दबाएँ। बहुत लंबे वीडियो में आप अपना हिस्सा चुन सकते हैं।'))}
 {step(2, t('Press <b>Make clips</b>', '<b>Make clips</b> दबाएँ'), t('NeonClipping downloads, finds the best moments, writes a title and a hook for each, adds captions and renders vertical 9:16 clips. About two minutes for a normal video.', 'NeonClipping डाउनलोड करता है, सबसे अच्छे पल ढूँढता है, हर एक का टाइटल और हुक लिखता है, कैप्शन जोड़ता है और वर्टिकल 9:16 क्लिप बनाता है। आम वीडियो में करीब दो मिनट।'))}
@@ -228,7 +227,6 @@ def build(lang):
     out.append(f"""<h3>{t('The Live Preview panel (right side)', 'लाइव प्रीव्यू पैनल (दाईं तरफ)')}</h3>
 <p>{t('This panel mirrors the real preview, so what you pick is what you see: caption style, layout and heading drawn on your clip. Open or close it with the small arrow button on the edge.', 'ये पैनल असली प्रीव्यू को दोहराता है, इसलिए जो चुनते हैं वही दिखता है: आपके क्लिप पर कैप्शन स्टाइल, लेआउट और हेडिंग। किनारे के छोटे तीर वाले बटन से इसे खोलें या बंद करें।')}</p>
 {shot('live', {'#rb-canvas': ('The live 9:16 preview of your clip, with the chosen caption and heading.', 'आपके क्लिप का लाइव 9:16 प्रीव्यू, चुने हुए कैप्शन और हेडिंग के साथ।'),
-               '#rb-make': ('<b>Make clips</b> from here, then watch the bar and the percentage under it.', 'यहीं से <b>Make clips</b>, फिर उसके नीचे बार और प्रतिशत देखें।'),
                '#rb-tabs': ('Four tabs: <b>Caption</b>, <b>Layout</b>, <b>Heading</b> and <b>Output</b> (shape, quality, number of clips).', 'चार टैब: <b>Caption</b>, <b>Layout</b>, <b>Heading</b> और <b>Output</b> (शेप, क्वालिटी, क्लिप की संख्या)।'),
                '.rb-styles': ('Every caption style drawn the way it looks. Press one to use it.', 'हर कैप्शन स्टाइल वैसा ही बना है जैसा दिखता है। चुनने के लिए दबाएँ।')})}""")
     out.append(f"""<h3>{t('My clips: download, edit, delete', 'My clips: डाउनलोड, एडिट, डिलीट')}</h3>
