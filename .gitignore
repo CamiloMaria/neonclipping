@@ -45,6 +45,14 @@ __pycache__/
 !vision.js
 
 !mobile.html
+!bandeja-core.js
+!bandeja.js
+!bandeja-phone.html
+!bandeja-phone.js
+!live-settings.js
+!live.css
+!tests/js/
+!tests/js/*.test.js
 !alerts.html
 
 !report.js
