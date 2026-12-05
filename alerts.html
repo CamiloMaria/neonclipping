@@ -1,30 +1,39 @@
 <!doctype html>
-<html lang="es">
+<html lang="es" data-theme="dark">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#141210"><meta name="color-scheme" content="dark">
 <title>Avisos al teléfono</title>
+<link rel="icon" href="/phone-icon.svg">
+<link rel="stylesheet" href="/assets/pegao.css?v=20261204-d3">
 <style>
- :root { color-scheme: light dark; }
- body { font: 16px/1.5 system-ui, sans-serif; max-width: 34rem; margin: 2rem auto; padding: 0 1rem; }
- button { font: inherit; padding: .5rem 1rem; margin: .25rem .25rem .25rem 0; cursor: pointer; }
- #qr svg { max-width: 100%; height: auto; background: #fff; padding: .5rem; }
- #topic { font-family: monospace; font-size: 1.1rem; word-break: break-all; user-select: all; }
- .note { opacity: .75; }
+ body { font: 16px/1.5 var(--font-sans); max-width: 34rem; margin: 2rem auto; padding: 0 1rem; }
+ :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+ h1 { font: 600 22px/1.3 var(--font-sans); margin: 0 0 .5rem; }
+ .card { background: var(--panel-bg); border: 1px solid var(--hairline); border-radius: var(--r-lg); padding: 14px; margin: 12px 0; }
+ .card p:first-child { margin-top: 0; } .card p:last-child { margin-bottom: 0; }
+ button, button.primary, button.secondary { min-height: 44px; margin: .25rem .25rem .25rem 0; padding: 0 18px; cursor: pointer; }
+ #qr svg { max-width: 100%; height: auto; background: #fff; padding: .5rem; border-radius: var(--r-md); }
+ #topic { font-family: var(--font-mono); font-size: 1.1rem; word-break: break-all; user-select: all; }
+ .note { color: var(--text-muted); font-size: 14px; }
+ #state { font-size: 14px; min-height: 1.5em; }
 </style>
 </head>
 <body>
 <h1>Avisos al teléfono</h1>
+<div class="card">
 <p>1. Instala ntfy. 2. Escanea este código. 3. Enviar aviso de prueba</p>
-<p><button id="show">Mostrar código</button></p>
+<p><button id="show" class="primary">Mostrar código</button></p>
 <div id="code" hidden>
  <div id="qr"></div>
  <p>Si no puedes escanear, en ntfy suscríbete al tema: <span id="topic"></span></p>
  <p class="note">En iPhone escribe el tema a mano; en Android el código abre la aplicación.</p>
 </div>
-<p><button id="test">Enviar aviso de prueba</button><button id="got">Me llegó</button></p>
+<p><button id="test" class="secondary">Enviar aviso de prueba</button><button id="got" class="secondary">Me llegó</button></p>
 <p id="state" aria-live="polite"></p>
 <p class="note">Si la PC se apaga, no llegan avisos</p>
+</div>
 <script>
 const $ = id => document.getElementById(id);
 // One fetch for every call; the POSTs carry a JSON body or the server answers 422.
@@ -42,6 +51,7 @@ $('show').onclick = async () => {
     $('qr').innerHTML = c.qr || '';      // the SVG comes from the server's segno output
     $('topic').textContent = c.topic;
     $('code').hidden = false;
+    $('show').className = 'secondary'; $('test').className = 'primary';      // one filled button: the next step
   } catch (e) { $('state').textContent = 'No se pudo mostrar el código'; }
 };
 $('test').onclick = () => act('/live/alerts/test');
