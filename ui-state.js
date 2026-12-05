@@ -10,6 +10,9 @@ function primaryFor(s) {
   return s.hasUrl ? 'make' : null;
 }
 
+// What the link field accepts as a link: a full address, because that is what the server takes. Anything else is not one yet.
+function looksLikeLink(text) { return /^https?:\/\/[^\s/]+\.[^\s/]+\S*$/i.test(String(text || '').trim()); }
+
 // Every error the user can see goes through here: one box that stays until it is closed. The sentence is Spanish when the
 // dictionary knows the message and the generic one when it does not; the English original is always under Details, followed
 // by the technical cause when the error carries one (err.detail).
@@ -107,4 +110,4 @@ function mountRows(host, cache, rows) {
   host.replaceChildren(...nodes);
 }
 
-if (typeof module !== 'undefined') module.exports = { primaryFor, captionText, jobStatus, jobKind, mountRows };
+if (typeof module !== 'undefined') module.exports = { primaryFor, captionText, jobStatus, jobKind, mountRows, looksLikeLink };

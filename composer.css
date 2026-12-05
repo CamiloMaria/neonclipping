@@ -1,12 +1,19 @@
 /* composer: link box first, everything else behind tabs */
-.import-panel .url-row{align-items:stretch;flex-wrap:wrap}
 .import-panel .url-row input#url{min-width:0}
-/* the 360px basis is the field's width in a row; at 760px or less the row is a column and the basis would be its height */
-@media(min-width:761px){.import-panel .url-row input#url{flex:1 1 360px}}
-@media(max-width:760px){.import-panel .url-row input#url{flex:none}}
-.import-panel #make,.import-panel #resume-make{order:1}
-.import-panel .srcq-inline{order:2}
-.import-panel #link{order:3}
+/* the link row reads in the order Tab walks it: the field and Make clips, the message right under the field, then quality and Get preview.
+   On a phone the groups dissolve into the column the row already is. */
+@media(min-width:761px){
+  .import-panel .url-row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px;align-items:stretch}
+  .import-panel .url-row input#url{grid-column:1;grid-row:1}
+  .import-panel .url-go{grid-column:2;grid-row:1;display:flex;gap:10px}
+  .import-panel #url-msg,.import-panel .url-more{grid-column:1/-1}
+  .import-panel .url-more{display:flex;gap:10px;align-items:stretch;flex-wrap:wrap}
+}
+@media(max-width:760px){.import-panel .url-go,.import-panel .url-more{display:contents}}
+.field-msg{display:flex;gap:10px;align-items:flex-start;margin:0;font-size:13px;line-height:1.5;color:var(--text)}
+.field-msg[hidden]{display:none}
+.field-msg::before{content:"!";flex:none;display:grid;place-items:center;width:18px;height:18px;margin-top:1px;border:2px solid var(--bad-fg);border-radius:50%;box-sizing:border-box;color:var(--bad-fg);font:700 11px/1 var(--font-sans)}
+input[aria-invalid=true]{border-color:var(--bad-fg)}
 .import-panel .url-row input#url{font-size:18px;padding:20px 22px;border-radius:14px}
 .import-panel #make{font-size:17px;padding:16px 26px;border-radius:14px}
 .url-tools{display:flex;flex-wrap:wrap;gap:4px 10px;margin:10px 0 0}

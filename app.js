@@ -5,6 +5,9 @@ let rectEdited=false,layoutClicked=false,layoutSpecs={},editingClip=null,layoutL
 let rect={cam:{x:0,y:0,w:.25,h:.3},game:{x:.25,y:0,w:.75,h:1}};
 const sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 const status=t=>$('status').textContent=t;
+// A problem with the link field is said right under it and marked on the field; it goes away when the field holds a link.
+function urlProblem(text){const m=$('url-msg');m.textContent=text;m.hidden=false;$('url').setAttribute('aria-invalid','true');$('url').setAttribute('aria-describedby','url-msg');}
+function urlClear(){const m=$('url-msg');m.hidden=true;m.textContent='';$('url').removeAttribute('aria-invalid');$('url').removeAttribute('aria-describedby');}
 // An error stays in a box under the Create clips header until it is closed; the status line only says that something failed.
 // the server sends a plain message in `error` and the technical cause in `error_detail`: both reach the box
 const jobError=s=>Object.assign(Error(s.error),{detail:s.error_detail});
@@ -24,7 +27,7 @@ const hms=t=>{const p=String(t).trim().split(':').map(Number);if(!p.length||p.le
 const fmt=s=>{s=Math.round(s);return Math.floor(s/3600)+':'+String(Math.floor(s%3600/60)).padStart(2,'0')+':'+String(s%60).padStart(2,'0');};
 $('range-go').onclick=()=>{const a=hms($('range-start').value),b=hms($('range-end').value);if(!(b>a)){$('range-text').textContent='End must be later than start (use h:mm:ss).';return;}$('link').onclick(null,{start:a,end:b});};
 $('link').onclick=async(_e,range)=>{
- const url=$('url').value.trim();if(!url){status('Paste a video link first.');return;}$('range-pick').hidden=true;
+ const url=$('url').value.trim();if(!url){urlProblem('Paste a video link first.');$('url').focus();return;}$('range-pick').hidden=true;
  if(!range&&$('part-end').value.trim()){const a=hms($('part-start').value),b=hms($('part-end').value);if(!(b>a)){$('link-status').textContent='Part: To must be later than From (h:mm:ss).';return;}range={start:a,end:b};}
  const token=++importToken;id=null;updatePrimary();still=null;clearWords();$('frames').replaceChildren();$('link').disabled=true;$('progress-wrap').hidden=false;$('progress').style.width='2%';$('link-status').textContent='Getting early source frames…';
  const operation=(async()=>{const {job}=await request('/link',{url,source_height:Number(($('srcq')||{}).value)||1080,...(range||{})});let completed=false;
@@ -41,7 +44,7 @@ $('link').onclick=async(_e,range)=>{
  if(token===importToken&&id&&$('auto-analyze').checked&&!$('analyze').disabled)await $('analyze').onclick();
 };
 $('upload-video').onclick=()=>$('file').click();
-$('file').onchange=async()=>{try{if(!$('file').files[0])return;++importToken;pendingImport=null;id=null;updatePrimary();still=null;$('link').disabled=false;$('frames').replaceChildren();status('Uploading source…');const form=new FormData();form.append('file',$('file').files[0]);const response=await fetch('/upload',{method:'POST',body:form});const j=await response.json();if(!response.ok)throw Error(j.detail);$('url').value='';setSource(j);setRange(0,Math.min(30,j.duration));$('link-status').textContent='File ready';status('Draw the facecam and gameplay areas.');}catch(e){fail(e);}};
+$('file').onchange=async()=>{try{if(!$('file').files[0])return;++importToken;pendingImport=null;id=null;updatePrimary();still=null;$('link').disabled=false;$('frames').replaceChildren();status('Uploading source…');const form=new FormData();form.append('file',$('file').files[0]);const response=await fetch('/upload',{method:'POST',body:form});const j=await response.json();if(!response.ok)throw Error(j.detail);$('url').value='';urlClear();setSource(j);setRange(0,Math.min(30,j.duration));$('link-status').textContent='File ready';status('Draw the facecam and gameplay areas.');}catch(e){fail(e);}};
 function showHighlights(jobs){highlights=jobs.flatMap(job=>(job.clips||[]).map(clip=>({...clip,job:job.job||job.id,video:job.title})));highlights=highlights.filter(h=>Number.isFinite(h.start)&&Number.isFinite(h.end));const select=$('recent');select.replaceChildren();if(!highlights.length){const option=document.createElement('option');option.textContent='No highlights yet — add a video and Find highlights';select.append(option);}highlights.forEach((h,index)=>{const option=document.createElement('option');option.value=index;option.textContent=h.start.toFixed(1)+'–'+h.end.toFixed(1)+'s · '+h.title+(h.score!==undefined?' · activity '+h.score:'');option.dataset.i18n='off';select.append(option);});}
 async function openHighlight(){const h=highlights[Number($('recent').value)];if(!h)return;const j=await request('/highlight-source',{job:h.job});setSource(j,h.start);setRange(h.start,h.end);status('Moment loaded. Review the source and selected areas.');}
 $('import').onclick=()=>openHighlight().catch(fail);
@@ -341,7 +344,9 @@ function showResultsOverview(batch, job) {
   });
   overview.append(list);
 }
-async function showMake(resumeId){const url=$('url').value.trim();if(!resumeId&&!url&&!id){status('Paste a video link or upload a file first.');return;}
+async function showMake(resumeId){const url=$('url').value.trim();
+ if(!resumeId&&!url&&!id){urlProblem('Paste a video link or upload a file first.');$('url').focus();return;}
+ if(!resumeId&&!id&&!looksLikeLink(url)){urlProblem('Paste a full YouTube, Twitch or Kick video URL.');$('url').focus();return;}
  const b=$('make');const held=[b,$('resume-make')].includes(document.activeElement);b.disabled=true;updatePrimary();$('make-results').hidden=false;if(held)$('make-results').focus({preventScroll:true});   // the button that started the batch is disabled or hidden now: keep a keyboard user's place at the results
  $('make-grid').replaceChildren();$('make-overview').hidden=true;$('make-progress').style.width='2%';$('make-steps').innerHTML=makeStepsMarkup('source');
  try{const {job}=resumeId?await request('/make/'+resumeId+'/resume',{}):await request('/make',{...(url?{url}:{id}),count:Number($('count').value),mode:$('mode').value,source_height:Number(($('srcq')||{}).value)||1080,accurate:$('accurate').value,min_len:Number($('minlen').value),max_len:Number($('length').value),layout:makeLayout(),aspect:$('aspect').value,resolution:Number($('resolution').value),fps:Number($('fps').value),cam:rect.cam,game:rect.game,top:Number($('top').value)/100,caption_style:style,language:$('language').value==='auto'?'':$('language').value,...(()=>{const pe=$('part-end')&&$('part-end').value.trim();if(!pe)return {};const a0=hms($('part-start').value||'0'),b0=hms(pe);return b0>a0?{from_s:a0,to_s:b0}:{};})()});
@@ -612,14 +617,15 @@ function lightLiveNav() {
 }
 // One filled primary per state: primaryFor says which of the four buttons, the others become secondary.
 function updatePrimary() {
-  const which = primaryFor({ mode: inputMode, hasUrl: !!$('url').value.trim() || !!id, running: $('make').disabled, interrupted: !$('resume-make').hidden, liveStatus: liveState });
+  const which = primaryFor({ mode: inputMode, hasUrl: looksLikeLink($('url').value) || !!id, running: $('make').disabled, interrupted: !$('resume-make').hidden, liveStatus: liveState });
   ['make', 'resume-make', 'live-start', 'live-now'].forEach(key => {
     $(key).classList.toggle('primary', key === which);
     $(key).classList.toggle('secondary', key !== which);
   });
 }
 $('input-seg').addEventListener('click', e => { const b = e.target.closest('button[data-mode]'); if (b) setInputMode(b.dataset.mode); });
-$('url').addEventListener('input', updatePrimary);
+$('url').addEventListener('input', () => { updatePrimary(); if (looksLikeLink($('url').value) || !$('url').value.trim()) urlClear(); });
+$('url').addEventListener('change', () => { const v = $('url').value.trim(); if (v && !looksLikeLink(v)) urlProblem('Paste a full YouTube, Twitch or Kick video URL.'); });
 try { setInputMode(localStorage.getItem('pegao-input')); } catch (e) { setInputMode('live'); }
 async function saveTrackedCreator(url, auto) {
   await request('/creators', { url, ...creatorOpts(), auto });

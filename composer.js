@@ -74,7 +74,7 @@
     if ($('readiness')) $('readiness').after(composerNote); // in view in both input modes
     queueLink.onclick = async () => {
       const url = ($('url') && $('url').value.trim()) || '';
-      if (!url) { if (typeof status === 'function') status('Paste a video link first.'); return; }
+      if (!url) { urlProblem('Paste a video link first.'); $('url').focus(); return; }
       if ($('queue-urls') && $('queue-add')) {
         $('queue-urls').value = url;
         $('queue-add').click();

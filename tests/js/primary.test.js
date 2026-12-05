@@ -73,3 +73,9 @@ test('mountRows forgets a row that left the list and keeps the order of the new 
   mountRows(host, cache, [row('b', 1), row('a', 1)]);
   assert.deepEqual(host.kids.map(n => n.key), ['b', 'a']);
 });
+
+const { looksLikeLink } = require('../../ui-state.js');
+test('looksLikeLink takes a full address and nothing else', () => {
+  for (const ok of ['https://www.youtube.com/watch?v=AAAAAAAAAAA', 'http://twitch.tv/alofoke', ' https://youtu.be/zzzzzzzzzzz ']) assert.equal(looksLikeLink(ok), true, ok);
+  for (const no of ['', '   ', 'hola esto no es un enlace', 'youtube.com/watch?v=1', 'https://', 'https://localhost', 'https://a.b c', null, undefined]) assert.equal(looksLikeLink(no), false, String(no));
+});

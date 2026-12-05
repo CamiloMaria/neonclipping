@@ -2964,12 +2964,64 @@ def check_live_form(args):
     return not failures, {"failures": failures}
 
 
+# --- the link field: its problem is said under it, only a link lights the primary, and Tab follows what is on screen -----------------------------------
+def check_link_field(args):
+    failures = []
+    field = """() => { const u = document.getElementById('url'), m = document.getElementById('url-msg'), ub = u.getBoundingClientRect(), mb = m.getBoundingClientRect(), make = document.getElementById('make');
+      return { shown: __e2e.shown(m), text: __e2e.collapse(m.textContent), gap: mb.top - ub.bottom, dx: Math.abs(mb.left - ub.left), invalid: u.getAttribute('aria-invalid'),
+               describedby: u.getAttribute('aria-describedby'), primary: make.classList.contains('primary'),
+               note: __e2e.collapse(document.getElementById('composer-note').textContent) }; }"""
+    with sync_playwright() as p:
+        browser = p.chromium.launch(executable_path=args.chromium or chromium_path(), headless=True)
+        for theme in args.themes or ALL_THEMES:
+            for width in (1440, 390):
+                ctx, page = editor_page(browser, args, width=width, theme=theme)
+                at = f"{theme} {width}"
+                page.click(f'{INPUT_SEG} [data-mode="video"]')
+                page.wait_for_timeout(300)
+                page.click("#make")
+                got = page.evaluate(field)
+                if not got["shown"] or got["text"] != "Primero pega un enlace de video o sube un archivo.":
+                    failures.append({"at": at, "step": "an empty link says so under the field", "got": got})
+                if not -2 <= got["gap"] < 24 or got["dx"] > 2:
+                    failures.append({"at": at, "step": "the message sits directly under the field", "gap": got["gap"], "dx": got["dx"]})
+                if got["invalid"] != "true" or got["describedby"] != "url-msg":
+                    failures.append({"at": at, "step": "the field is marked invalid and described by the message", "invalid": got["invalid"], "describedby": got["describedby"]})
+                if "Primero pega" in got["note"]:
+                    failures.append({"at": at, "step": "the message is not repeated under the header", "note": got["note"]})
+                if page.evaluate("document.activeElement.id") != "url":
+                    failures.append({"at": at, "step": "focus goes to the field"})
+                page.fill("#url", "hola esto no es un enlace")
+                got = page.evaluate(field)
+                if got["primary"]:
+                    failures.append({"at": at, "step": "text that is not a link does not light the primary"})
+                page.click("#make")
+                got = page.evaluate(field)
+                if not got["shown"] or got["text"] != "Pega la URL completa de un video de YouTube, Twitch o Kick." or got["invalid"] != "true":
+                    failures.append({"at": at, "step": "text that is not a link is refused under the field", "got": got})
+                page.fill("#url", "https://www.youtube.com/watch?v=AAAAAAAAAAA")
+                got = page.evaluate(field)
+                if got["shown"] or got["invalid"] is not None or got["describedby"] is not None or not got["primary"]:
+                    failures.append({"at": at, "step": "a link clears the message and lights the primary", "got": got})
+                # Tab from the field reaches what sits next to it on screen: Make clips, then the quality, then Get preview
+                page.focus("#url")
+                order = []
+                for _ in range(3):
+                    page.keyboard.press("Tab")
+                    order.append(page.evaluate("document.activeElement.id"))
+                if order != ["make", "srcq", "link"]:
+                    failures.append({"at": at, "step": "Tab follows the row on screen", "order": order})
+                ctx.close()
+        browser.close()
+    return not failures, {"failures": failures}
+
+
 CHECKS = {"views": check_views, "overflow": check_overflow, "contrast": check_contrast,
           "inventory": check_inventory, "crawl": check_crawl, "primaries": check_primaries, "primaries-by-state": check_primaries_by_state,
           "live-panel": check_live_panel, "live-card": check_live_card, "sys-pill": check_sys_pill, "i18n": check_i18n,
           "appearance": check_appearance, "errors": check_errors, "library": check_library,
           "keyboard": check_keyboard, "touch-targets": check_touch_targets, "labels-wrap": check_labels_wrap, "create-order": check_create_order,
-          "activity-stable": check_activity_stable, "load": check_load, "rail": check_rail, "live-form": check_live_form}
+          "activity-stable": check_activity_stable, "load": check_load, "rail": check_rail, "live-form": check_live_form, "link-field": check_link_field}
 
 
 def main():
