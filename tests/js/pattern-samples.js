@@ -50,6 +50,7 @@ module.exports = {
   '^Ready: (.+)$': 'Ready: foo',
   '^Works: (.+) answered in (.+) ms$': 'Works: foo answered in foo ms',
   '^(\\d+) clips$': '5 clips',
+  '^(\\d+) s clips$': '20 s clips',
   '^Viral score (.+) \\(a heuristic: loudness, shouting, what is said, on-screen action and a local AI read\\)$': 'Viral score foo (a heuristic: loudness, shouting, what is said, on-screen action and a local AI read)',
   '^Clip job (.+)$': 'Clip job foo',
   '^(\\d+) running$': '5 running',

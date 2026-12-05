@@ -124,3 +124,14 @@ html body .result-source-map .result-marker.ready{background:var(--hue-4)!import
 .caption-choice.cs-boxed>span em{font-style:normal;background:#181018;color:#fff;padding:4px 10px;border-radius:4px}
 .caption-choice.cs-outlined>span{color:#fff;-webkit-text-stroke:3px #000;paint-order:stroke fill}
 .caption-choice.cs-comic>span{color:#ffe500;font-style:italic;text-shadow:3px 3px 0 #ff4ba5,-2px -2px 0 #000,2px -2px 0 #000}
+
+/* live: phone access is one status row; on a phone the card of a running session goes above the start form */
+.phone-row{display:flex;flex-wrap:wrap;gap:6px 16px;align-items:center;margin:10px 0;font-size:13px;color:var(--text-muted);min-height:20px}
+.phone-row b{color:var(--text);font-weight:600}
+.phone-row .phone-pin{font:500 15px var(--font-mono);letter-spacing:.1em}
+.phone-row .mini-btn{padding:4px 10px}
+@media(max-width:760px){
+  #live-panel:has(#live-card:is([data-phase=starting],[data-phase=chat-connecting],[data-phase=warmup],[data-phase=recording],[data-phase=reconnecting])){display:flex;flex-direction:column}
+  #live-panel:has(#live-card:is([data-phase=starting],[data-phase=chat-connecting],[data-phase=warmup],[data-phase=recording],[data-phase=reconnecting])) #live-box{order:-1}
+  .phone-row .mini-btn{min-height:44px}
+}

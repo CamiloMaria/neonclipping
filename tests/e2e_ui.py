@@ -42,7 +42,7 @@ MENU_BTN = "#menu-btn"
 # Words that stay untranslated on purpose. Extend as the product grows.
 ALLOW_WORDS = ("Pegao", "PEGAO STUDIO", "YouTube", "TikTok", "Twitch", "Kick", "MP4", "SRT", "WebVTT", "ASS", "FFmpeg", "GPU",
                "NVIDIA", "Instagram", "Reels", "Shorts", "Whisper", "Gemini", "OpenAI", "Claude", "Groq", "AI Studio", "xAI", "Grok",
-               "Anthropic", "OpenRouter", "LM Studio", "Ollama", "Gemma4", "Pexels", "GitHub", "Discord", "Zapier", "Whop",
+               "Anthropic", "OpenRouter", "PIN", "LM Studio", "Ollama", "Gemma4", "Pexels", "GitHub", "Discord", "Zapier", "Whop",
                "Clipster", "Content Rewards", "100x Clipping", "Google", "build.nvidia.com", "Error", "Audio", "Clip", "GTA", "UGC", "Gaming", "Chrome", "Edge", "Firefox", "Brave", "Opera", "Vivaldi",
                # caption styles keep their names; Viral, Editor, Clips and Chat are written the same in Spanish
                "GTA Neon", "Hormozi", "MrBeast", "Karaoke", "Viral", "Editor", "Clips", "clips", "4K", "fps", "auto", "Chat",
@@ -2886,12 +2886,90 @@ def check_rail(args):
     return not failures, {"failures": failures}
 
 
+# --- En vivo: what the form says, what the summary says, and where the card of a running session sits ---------------------------------------------
+def check_live_form(args):
+    failures = []
+    phone_on = {"enabled": True, "port": 8770, "urls": ["http://192.168.1.20:8770/m"], "pin": "123456"}
+    top = "(s) => document.querySelector(s).getBoundingClientRect().top"
+    summary = "() => __e2e.collapse(document.getElementById('composer-summary').innerText)"
+    with sync_playwright() as p:
+        browser = p.chromium.launch(executable_path=args.chromium or chromium_path(), headless=True)
+        for theme in args.themes or ALL_THEMES:
+            for width in (1440, 390):
+                for phone in ("off", "on"):
+                    ctx = browser.new_context(viewport={"width": width, "height": 900 if width > 600 else 844})
+                    ctx.add_init_script("localStorage.setItem('nc_auto_update','0');")
+                    LIVE_MOCK.attach(ctx)
+                    ctx.route(re.compile(r"/youtube-feed$"), lambda r: r.fulfill(json=feed_payload()))
+                    ctx.route(re.compile(r"/phone/status$"), (lambda body: lambda r: r.fulfill(json=body))(phone_on if phone == "on" else {"enabled": False, "port": 8770, "urls": [], "pin": None}))
+                    page = ctx.new_page()
+                    watch(page)
+                    page.set_default_timeout(8000)
+                    at = f"{theme} {width} phone {phone}"
+                    LIVE_MOCK.off()
+                    page.goto(f"{args.base}/?theme={theme}")
+                    settle(page)
+                    page.evaluate(JS_LIB)
+                    page.click(f'{INPUT_SEG} [data-mode="live"]')
+                    page.wait_for_timeout(400)
+                    # one sentence under the field; the rest sits behind "Cómo funciona"
+                    note = page.evaluate(r"""() => { const n = document.querySelector('#live-panel > .import-note'), d = document.getElementById('live-how');
+                      return { note: __e2e.collapse(n.textContent), sentences: (n.textContent.match(/[.!?](\s|$)/g) || []).length, open: d.open, summary: __e2e.collapse(d.querySelector('summary').textContent),
+                               bodyShown: __e2e.shown(d.querySelector('p')), phone: __e2e.collapse(document.getElementById('phone-box').innerText), phoneHeight: document.getElementById('phone-box').getBoundingClientRect().height }; }""")
+                    if note["sentences"] != 1 or note["open"] or note["bodyShown"] or note["summary"] != "Cómo funciona":
+                        failures.append({"at": at, "step": "one sentence under the field and the rest behind Cómo funciona", "got": note})
+                    want = "Acceso desde el teléfono: apagado" if phone == "off" else "Acceso desde el teléfono: encendido"
+                    if want not in note["phone"] or (phone == "off" and len(note["phone"]) > 60) or (phone == "on" and not ("123456" in note["phone"] and "192.168.1.20" in note["phone"])):
+                        failures.append({"at": at, "step": "phone access is a status row", "got": note["phone"]})
+                    if "Windows" in note["phone"] or note["phoneHeight"] > (60 if width > 600 else 140):
+                        failures.append({"at": at, "step": "the phone row is one short line, the how-to is behind Cómo funciona", "height": note["phoneHeight"]})
+                    page.evaluate("document.getElementById('live-how').open = true")
+                    how = page.evaluate("__e2e.collapse(document.getElementById('phone-how').innerText)")
+                    if ("Windows" in how) != (phone == "off") or "PIN" in how and phone == "off":
+                        failures.append({"at": at, "step": "the phone how-to is under Cómo funciona", "got": how})
+                    if phone == "off":
+                        if width == 1440:
+                            # the summary follows the source on screen: live options in live mode, the video ones in video mode
+                            got = page.evaluate(summary)
+                            if not got.startswith("clips de 20 s · solo picos del chat · subtítulos") or "4 clips" in got or "30–60" in got:
+                                failures.append({"at": at, "step": "the live summary reads the live options", "got": got})
+                            page.select_option("#lv-len", "10")
+                            page.select_option("#lv-every", "5")
+                            page.wait_for_timeout(300)
+                            got = page.evaluate(summary)
+                            if not got.startswith("clips de 10 s · y también cada 5 min"):
+                                failures.append({"at": at, "step": "the live summary follows the live selects", "got": got})
+                            page.click(f'{INPUT_SEG} [data-mode="video"]')
+                            page.wait_for_timeout(300)
+                            got = page.evaluate(summary)
+                            if not got.startswith("4 clips · 30–60 s"):
+                                failures.append({"at": at, "step": "the video summary reads the video options", "got": got})
+                            page.click(f'{INPUT_SEG} [data-mode="live"]')
+                        # a running session: the card is above the start form on a phone, and back below it when the session is over
+                        for name, card_first in (("recording", width < 600), ("warmup", width < 600), ("stopped", False)):
+                            open_live_state(page, name)
+                            page.click(f'{INPUT_SEG} [data-mode="live"]')
+                            page.evaluate("window.scrollTo(0, 0)")
+                            page.wait_for_timeout(200)
+                            card, url, now = page.evaluate(top, "#live-card"), page.evaluate(top, "#live-url"), page.evaluate("document.getElementById('live-now').getBoundingClientRect().bottom")
+                            if card_first and not card < url:
+                                failures.append({"at": at, "step": f"{name}: the live card is above the start form", "card_top": card, "form_top": url})
+                            if not card_first and not url < card:
+                                failures.append({"at": at, "step": f"{name}: the start form is above the live card", "card_top": card, "form_top": url})
+                            if card_first and name == "recording" and now > 844:
+                                failures.append({"at": at, "step": "Clip now is in the first screen while recording", "bottom": now})
+                        LIVE_MOCK.off()
+                    ctx.close()
+        browser.close()
+    return not failures, {"failures": failures}
+
+
 CHECKS = {"views": check_views, "overflow": check_overflow, "contrast": check_contrast,
           "inventory": check_inventory, "crawl": check_crawl, "primaries": check_primaries, "primaries-by-state": check_primaries_by_state,
           "live-panel": check_live_panel, "live-card": check_live_card, "sys-pill": check_sys_pill, "i18n": check_i18n,
           "appearance": check_appearance, "errors": check_errors, "library": check_library,
           "keyboard": check_keyboard, "touch-targets": check_touch_targets, "labels-wrap": check_labels_wrap, "create-order": check_create_order,
-          "activity-stable": check_activity_stable, "load": check_load, "rail": check_rail}
+          "activity-stable": check_activity_stable, "load": check_load, "rail": check_rail, "live-form": check_live_form}
 
 
 def main():

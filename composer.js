@@ -122,16 +122,22 @@
     function summarize() {
       const num = id => ($(id) && $(id).value) || '';
       const select = id => ($(id) && $(id).selectedOptions && $(id).selectedOptions[0] ? (window.I18n ? I18n.original($(id).selectedOptions[0]) : $(id).selectedOptions[0].textContent).split('(')[0].trim() : '');
-      const parts = [
+      const live = typeof inputMode !== 'undefined' && inputMode === 'live'; // the live source has its own length, cadence and captions switch
+      const caption = $('captions') && !$('captions').checked ? 'no captions' : (pick('.caption-choice.active b') || 'GTA Neon') + ' captions';
+      const parts = live ? [
+        num('lv-len') === '0' ? 'auto-length clips' : num('lv-len') + ' s clips',
+        select('lv-every').toLowerCase(),
+        $('lv-caps') && !$('lv-caps').checked ? 'no captions' : caption,
+      ].filter(Boolean) : [
         (num('count') || '4') + ' clips',
         (num('minlen') || '30') + '–' + (num('length') || '60') + ' s',
         select('srcq'),
         pick('[data-layout].active b') || 'auto layout',
-        $('captions') && !$('captions').checked ? 'no captions' : (pick('.caption-choice.active b') || 'GTA Neon') + ' captions',
+        caption,
         select('hook-style') ? select('hook-style') + ' hook' : '',
       ].filter(Boolean);
       $('composer-summary').innerHTML = '<span>' + parts.map(p => '<b>' + esc(p) + '</b>').join(' · ') + '</span> <button type="button" class="linklike" id="composer-change">Change</button>';
-      $('composer-change').onclick = () => { setAdvanced(true); open('options'); };
+      $('composer-change').onclick = () => { setAdvanced(true); open(live ? 'captions' : 'options'); };
     }
     // remember what the person chose last time, so nobody has to open Advanced twice
     const PREFS = 'neon-prefs';

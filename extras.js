@@ -237,7 +237,7 @@
     $('live-language').value = 'es';
     $('lv-hook').addEventListener('change', () => { $('lv-hook-wrap').hidden = $('lv-hook').value !== 'custom'; });
     const phoneBox = document.createElement('div');
-    phoneBox.className = 'import-note'; phoneBox.id = 'phone-box'; phoneBox.textContent = 'Phone access: checking…';
+    phoneBox.className = 'phone-row'; phoneBox.id = 'phone-box'; phoneBox.textContent = 'Phone access: checking…';
     liveBox.parentNode.insertBefore(phoneBox, opts.nextSibling);
     const PRE = { 10: [7, 3], 20: [12, 8], 30: [20, 10], 0: [24, 14] };
     window.__liveOpts = () => {
@@ -247,15 +247,17 @@
     const nowLabel = () => { $('live-now').textContent = '✂ Clip the last ' + (Number($('lv-len').value) || 38) + ' s now'; };
     $('lv-len').addEventListener('change', nowLabel); nowLabel();
     async function loadPhone() {
+      const how = $('phone-how');
       try {
         const p = await baseRequest('/phone/status');
         if (!p.enabled) {
-          phoneBox.innerHTML = '📱 <b>Phone access is off.</b> To control live clipping and watch clips on your phone, close Pegao and start it with the <b>phone access</b> shortcut. Windows may ask once to allow it on private networks: choose Allow.';
+          phoneBox.textContent = 'Phone access: off';
+          if (how) how.textContent = 'To control live clipping and watch clips on your phone, close Pegao and start it with the phone access shortcut. Windows may ask once to allow it on private networks: choose Allow.';
         } else {
-          const urls = p.urls.length ? p.urls.map(u => '<b>' + u + '</b>').join(' or ') : '(no Wi-Fi address found)';
-          phoneBox.innerHTML = '📱 <b>Phone access is on.</b> On a phone connected to the same Wi-Fi open ' + urls + ' and enter the PIN <b style="color:var(--lime);font-size:18px;letter-spacing:.1em">' + p.pin + '</b> <button class="secondary" id="phone-newpin" style="margin-left:8px;padding:4px 10px">New PIN</button>' +
-            '<br><span class="muted">Only people on your Wi-Fi who know the PIN can open it. Uploads and file tools stay on this PC.</span>';
+          const urls = p.urls.length ? p.urls.map(u => '<b>' + u + '</b>').join(' ') : '(no Wi-Fi address found)';
+          phoneBox.innerHTML = '<span>Phone access: on</span> <span>Open ' + urls + '</span> <span>PIN <b class="phone-pin">' + p.pin + '</b></span> <button type="button" class="secondary mini-btn" id="phone-newpin">New PIN</button>';
           $('phone-newpin').onclick = async () => { await baseRequest('/phone/newpin', {}); loadPhone(); };
+          if (how) how.textContent = 'Only people on your Wi-Fi who know the PIN can open it. Uploads and file tools stay on this PC.';
         }
       } catch (e) { phoneBox.textContent = ''; }
     }
