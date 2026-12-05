@@ -284,7 +284,7 @@ def find(src,duration,count,length,report,language=None,data=None,min_len=None,m
             c.setdefault('features',{})['words']=excite.window_score(c['words'],c['end']-c['start'])
             events=excite.game_events(c['words'])
             if events:c['game_events']=events;c['reason']=(c.get('reason') or '')+' · game: '+', '.join(events)
-            if len(text.split())<4:c['reason']='Mostly gameplay audio';c['llm']=2;c['features']['llm']=.2;continue
+            if len(text.split())<4:c['reason']='Mostly non-speech audio';c['llm']=2;c['features']['llm']=.2;continue
             if model:
                 ctx=text
                 if deep and words:

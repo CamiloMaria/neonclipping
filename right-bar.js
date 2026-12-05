@@ -4,8 +4,8 @@
   const $ = id => document.getElementById(id);
   const esc = t => String(t == null ? '' : t).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   const get = async path => { const r = await fetch(path); if (!r.ok) throw new Error('x'); return r.json(); };
-  const STYLES = [['karaoke', 'Karaoke'], ['tiktok', 'TikTok'], ['pill', 'Pill'], ['oneword', 'One word'], ['cine', 'Cinematic'], ['boxed', 'Boxed'], ['outlined', 'Outlined'], ['comic', 'Comic'], ['gta', 'GTA Neon'], ['bold', 'Impact'], ['hormozi', 'Hormozi'], ['mrbeast', 'MrBeast'], ['clean', 'Clean']];
-  const LAYOUTS = [['stack', 'Face + gameplay'], ['bottom', 'Gameplay + face'], ['blur', 'Blurred'], ['fill', 'Fill'], ['game', 'Gameplay only'], ['pip_tl', 'Cam ↖'], ['pip_tr', 'Cam ↗'], ['pip_bl', 'Cam ↙'], ['pip_br', 'Cam ↘'], ['circle', 'Circle'], ['side', 'Side by side']];
+  const STYLES = [['karaoke', 'Karaoke'], ['tiktok', 'TikTok'], ['pill', 'Pill'], ['oneword', 'One word'], ['cine', 'Cinematic'], ['boxed', 'Boxed'], ['outlined', 'Outlined'], ['comic', 'Comic'], ['gta', 'Neon'], ['bold', 'Impact'], ['hormozi', 'Hormozi'], ['mrbeast', 'MrBeast'], ['clean', 'Clean']];
+  const LAYOUTS = [['stack', 'Host + set'], ['bottom', 'Set + host'], ['blur', 'Blurred'], ['fill', 'Fill'], ['game', 'Set only'], ['pip_tl', 'Cam ↖'], ['pip_tr', 'Cam ↗'], ['pip_bl', 'Cam ↙'], ['pip_br', 'Cam ↘'], ['circle', 'Circle'], ['side', 'Side by side']];
   const HEADINGS = [['impact', 'Impact'], ['neon', 'Neon'], ['banner', 'Banner bar'], ['box', 'Box']];
   const POS = [['Top', 520], ['Middle', 950], ['Bottom', 1450]];
   const QUAL = [['720p', '720'], ['1080p', '1080'], ['4K', '2160']];

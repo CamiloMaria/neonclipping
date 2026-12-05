@@ -23,5 +23,20 @@ class FrontendJsTests(unittest.TestCase):
         self.assertNotIn('#Gaming', source)
 
 
+    def test_caption_style_default_is_karaoke_and_the_gaming_names_are_gone(self):
+        read = lambda name: (ROOT / name).read_text(encoding='utf-8')
+        # a settings object without a style, the composer summary and the phone page all start on Karaoke
+        self.assertIn("s.caption_style||'karaoke'", read('app.js'))
+        self.assertIn("|| 'Karaoke') + ' captions'", read('composer.js'))
+        self.assertIn('<select id="style"><option value="karaoke">', read('mobile.html'))
+        # ids and saved values stay; only what a person reads changes
+        self.assertIn("data-style=\"gta\"", read('index.html'))
+        self.assertIn("gaming: { label: 'Live neon', caption_style: 'gta'", read('editor.js'))
+        for name in ('index.html', 'mobile.html', 'editor.js', 'right-bar.js', 'composer.js'):
+            source = read(name)
+            for old in ('GTA Neon', 'Gaming neon', 'Face + gameplay', 'Gameplay + face', 'Gameplay only', 'Gameplay area'):
+                self.assertNotIn(old, source, name + ': ' + old)
+
+
 if __name__ == '__main__':
     unittest.main()

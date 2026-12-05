@@ -15,17 +15,17 @@ ASPECTS = {'vertical': '9:16 Shorts and Reels', 'square': '1:1 square', 'portrai
 HEADINGS = {'impact': 'Impact', 'neon': 'Neon glow', 'banner': 'Banner bar', 'box': 'Classic box'}
 LAYOUT_IDS = [c[0] for c in layouts.CATALOG]
 LAYOUT_LABELS = {c[0]: c[1] for c in layouts.CATALOG}
-STYLE_LABELS = {'gta': 'GTA Neon', 'bold': 'Impact', 'clean': 'Clean', 'hormozi': 'Hormozi', 'mrbeast': 'MrBeast', 'karaoke': 'Karaoke', 'tiktok': 'TikTok',
+STYLE_LABELS = {'gta': 'Neon', 'bold': 'Impact', 'clean': 'Clean', 'hormozi': 'Hormozi', 'mrbeast': 'MrBeast', 'karaoke': 'Karaoke', 'tiktok': 'TikTok',
                 'pill': 'Pill', 'oneword': 'One word', 'cine': 'Cinematic', 'boxed': 'Boxed', 'outlined': 'Outlined', 'comic': 'Comic'}
 CLIP_EDIT_KEYS = ('caption_style', 'layout', 'captions', 'aspect')
 
 # what a person can say -> style id
 STYLE_WORDS = [(r'one[\s-]?word', 'oneword'), (r'karaoke', 'karaoke'), (r'tik[\s-]?tok', 'tiktok'), (r'\bpill\b', 'pill'), (r'cinematic|\bcine\b', 'cine'),
-               (r'\bboxed\b', 'boxed'), (r'outlined?', 'outlined'), (r'comic', 'comic'), (r'gta', 'gta'), (r'hormozi', 'hormozi'), (r'mr\s?beast', 'mrbeast'),
+               (r'\bboxed\b', 'boxed'), (r'outlined?', 'outlined'), (r'comic', 'comic'), (r'gta|\bneon\b', 'gta'), (r'hormozi', 'hormozi'), (r'mr\s?beast', 'mrbeast'),
                (r'\bbold\b', 'bold'), (r'\bclean\b|minimal', 'clean')]
-LAYOUT_WORDS = [(r'gameplay\s*\+\s*face|camera\s+(below|at the bottom)|facecam\s+(below|bottom)|face\s+(below|at the bottom)', 'bottom'),
-                (r'face\s*\+\s*gameplay|camera\s+(above|on top)|facecam\s+(above|on top)|\bstack(ed)?\b', 'stack'),
-                (r'gameplay only|only gameplay|without (the )?(face|camera|facecam)', 'game'), (r'\bblur(red)?\b', 'blur'),
+LAYOUT_WORDS = [(r'(gameplay|set)\s*\+\s*(face|host)|camera\s+(below|at the bottom)|facecam\s+(below|bottom)|face\s+(below|at the bottom)', 'bottom'),
+                (r'(face|host)\s*\+\s*(gameplay|set)|camera\s+(above|on top)|facecam\s+(above|on top)|\bstack(ed)?\b', 'stack'),
+                (r'gameplay only|only gameplay|\bset only\b|\bonly (the )?set\b|without (the )?(face|camera|facecam)', 'game'), (r'\bblur(red)?\b', 'blur'),
                 (r'full[\s-]?screen|\bfill\b', 'fill'), (r'top[\s-]?left', 'pip_tl'), (r'top[\s-]?right', 'pip_tr'), (r'bottom[\s-]?left', 'pip_bl'),
                 (r'bottom[\s-]?right', 'pip_br'), (r'\bcircle\b|\bround\b', 'circle'), (r'side[\s-]?by[\s-]?side', 'side')]
 URL = re.compile(r'https?://\S+', re.I)
@@ -198,7 +198,7 @@ def parse_rules(message, context=None):
 
 
 HELP = ('I can change settings and start clips from a sentence. Try: "use pill captions", "3 clips of 30-45 seconds in 4K", '
-        '"face + gameplay layout, no opening hook", "make clips from <link>", or select a clip and say "this clip: tiktok captions".')
+        '"host + set layout, no opening hook", "make clips from <link>", or select a clip and say "this clip: tiktok captions".')
 
 
 def _model_prompt(message, context):

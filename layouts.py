@@ -2,17 +2,17 @@
 import math
 
 CATALOG = [
-    ('stack', 'Face + gameplay', 'Camera above the action'),
-    ('bottom', 'Gameplay + face', 'Camera below the action'),
+    ('stack', 'Host + set', 'Camera above the set'),
+    ('bottom', 'Set + host', 'Camera below the set'),
     ('blur', 'Blurred fill', 'Keep the complete source'),
     ('fill', 'Fill screen', 'Full-frame centre crop'),
-    ('game', 'Gameplay only', 'Use your selected game area'),
-    ('pip_tl', 'Camera top-left', 'Floating selected facecam'),
-    ('pip_tr', 'Camera top-right', 'Floating selected facecam'),
-    ('pip_bl', 'Camera bottom-left', 'Floating selected facecam'),
-    ('pip_br', 'Camera bottom-right', 'Floating selected facecam'),
-    ('circle', 'Circle camera', 'Round facecam above gameplay'),
-    ('side', 'Side by side', 'Camera and gameplay columns'),
+    ('game', 'Set only', 'Use your selected set area'),
+    ('pip_tl', 'Camera top-left', 'Floating selected camera'),
+    ('pip_tr', 'Camera top-right', 'Floating selected camera'),
+    ('pip_bl', 'Camera bottom-left', 'Floating selected camera'),
+    ('pip_br', 'Camera bottom-right', 'Floating selected camera'),
+    ('circle', 'Circle camera', 'Round camera above the set'),
+    ('side', 'Side by side', 'Camera and set columns'),
 ]
 
 ASPECTS={'vertical':(1080,1920),'square':(1080,1080),'portrait':(1080,1350),'landscape':(1920,1080),'threefour':(1080,1440)}

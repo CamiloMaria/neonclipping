@@ -3,6 +3,7 @@ import sys, unittest
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import assistant
+import layouts
 
 CLIP = 'a' * 32
 
@@ -23,6 +24,22 @@ class RuleTests(unittest.TestCase):
         o = opts(self.plan('use pill captions with face + gameplay layout')['actions'])
         self.assertEqual(o['caption_style'], 'pill')
         self.assertEqual(o['layout'], 'stack')
+
+    def test_layout_phrases_old_and_new_pick_the_same_layout(self):
+        for phrase, layout in (('face + gameplay', 'stack'), ('host + set', 'stack'), ('gameplay + face', 'bottom'), ('set + host', 'bottom'),
+                               ('gameplay only', 'game'), ('set only', 'game'), ('only the set', 'game'), ('without the camera', 'game')):
+            self.assertEqual(opts(self.plan(f'use the {phrase} layout')['actions'])['layout'], layout, phrase)
+
+    def test_neon_style_is_found_by_its_new_and_old_names(self):
+        for phrase in ('gta captions', 'neon captions'):
+            self.assertEqual(opts(self.plan(f'use {phrase}')['actions'])['caption_style'], 'gta', phrase)
+        self.assertNotIn('caption_style', opts(self.plan('neon hook')['actions']))
+
+    def test_visible_names_say_nothing_about_gaming(self):
+        shown = [text for row in layouts.CATALOG for text in row[1:]] + list(assistant.STYLE_LABELS.values())
+        for text in shown:
+            self.assertNotRegex(text, r'(?i)gam(e|ing|eplay)|gta', text)
+        self.assertEqual(layouts.CATALOG[0][:2], ('stack', 'Host + set'))
 
     def test_captions_off(self):
         self.assertFalse(opts(self.plan('turn off the captions')['actions'])['captions'])

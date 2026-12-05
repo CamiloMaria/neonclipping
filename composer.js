@@ -123,7 +123,7 @@
       const num = id => ($(id) && $(id).value) || '';
       const select = id => ($(id) && $(id).selectedOptions && $(id).selectedOptions[0] ? (window.I18n ? I18n.original($(id).selectedOptions[0]) : $(id).selectedOptions[0].textContent).split('(')[0].trim() : '');
       const live = typeof inputMode !== 'undefined' && inputMode === 'live'; // the live source has its own length, cadence and captions switch
-      const caption = $('captions') && !$('captions').checked ? 'no captions' : (pick('.caption-choice.active b') || 'GTA Neon') + ' captions';
+      const caption = $('captions') && !$('captions').checked ? 'no captions' : (pick('.caption-choice.active b') || 'Karaoke') + ' captions';
       const parts = live ? [
         num('lv-len') === '0' ? 'auto-length clips' : num('lv-len') + ' s clips',
         select('lv-every').toLowerCase(),
