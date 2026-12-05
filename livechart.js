@@ -1,10 +1,9 @@
 // The live state card: which phase a session is in, and the barcode of chat speed under it.
 // bucketize, cutBuckets and liveView are pure (node tests cover them); drawBarcode only writes the DOM.
 // The server counts chat in wall-clock ten-second buckets. The card reads its completed buckets (state.chat_bucket,
-// state.chat_last) and its own "armed" flag, so what the card shows is what the spike detector sees.
+// state.chat_last). Where the clips come from is read from state.moments, which the clip finder publishes.
 
 const LIVE_BUCKET = 10;       // seconds of chat per bar: the server's bucket length
-const LIVE_WARMUP = 6;        // non-empty buckets the server needs before its spike detector is armed
 const LIVE_STARTING_MAX = 90; // seconds in "starting" before the card says the stream did not open
 const LIVE_BARS = 60;         // bars on screen: the last ten minutes
 const LIVE_NORMAL_MAX = 80;   // a normal bar never reaches the height of a cut bar, so a cut is not told by colour alone
@@ -44,10 +43,25 @@ function liveView(state) {
     return { phase: 'chat-connecting', primary: 'live-now',
       message: !state.chat || state.chat === 'connecting' ? 'Recording. Connecting to the chat…' : 'Chat: ' + state.chat };
   }
-  if (!state.chat_armed) {
-    return { phase: 'warmup', primary: 'live-now', message: 'Learning the usual chat speed (' + Math.min(state.chat_ready || 0, LIVE_WARMUP) + '/' + LIVE_WARMUP + ')' };
-  }
-  return { phase: 'recording', primary: 'live-now', message: 'Watching the chat for spikes.' };
+  // The chat baseline (state.chat_armed) only feeds the hype meter now, so the warm-up phase keeps its id but not its own message.
+  return { phase: state.chat_armed ? 'recording' : 'warmup', primary: 'live-now', message: clipSource(state.moments) };
+}
+
+// Backup-mode reasons the finder publishes (Spanish server text) -> the English clause the card shows.
+const LIVE_FALLBACK_WHY = {
+  'sin proveedor': 'no AI provider is set up, so clips are cut on a timer.',
+  'sin transcripción': 'there is no transcript to read, so clips are cut on a timer.',
+  'fallos': 'the AI failed twice in a row, so clips are cut on a timer until it works again.',
+};
+
+// Where this session's clips come from, from state.moments (producer, fallback_reason, next_pass against alive_at, both unix seconds).
+function clipSource(m) {
+  if (!m || !m.producer) return 'The clip finder has not reported yet. Clip now still works.';
+  if (m.producer === 'fallback') return 'Backup mode: ' + (LIVE_FALLBACK_WHY[m.fallback_reason] || 'the AI is not available, so clips are cut on a timer.');
+  if (m.producer === 'timer') return 'Clips are cut on the timer you chose.';
+  if (m.producer === 'off') return 'The AI pass is off for this session. Clips come from keywords or Clip now.';
+  const left = m.next_pass != null && m.alive_at != null ? m.next_pass - m.alive_at : null;
+  return 'The AI reads the transcript to find clips.' + (left == null ? '' : left < 60 ? ' Next pass in under a minute.' : ' Next pass in about ' + Math.ceil(left / 60) + ' min.');
 }
 
 // One thin bar per ten seconds, at most the last LIVE_BARS. series is bucketize's answer, cuts are bucket indexes. A bar where a

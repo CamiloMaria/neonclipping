@@ -132,6 +132,8 @@ test('the real dictionary: every pattern is the first one that matches its own s
 const PRODUCED = [
   ['Paste a Twitch or YouTube Live link first.', 'Pega primero un enlace de Twitch o de YouTube en vivo.'],
   ['Starting the recorder…', 'Iniciando la grabadora…'],
+  ['The AI reads the transcript to find clips. Next pass in about 4 min.', 'La IA lee la transcripción para encontrar clips. Próxima lectura en unos 4 min.'],
+  ['Backup mode: the AI failed twice in a row, so clips are cut on a timer until it works again.', 'Modo respaldo: la IA falló dos veces seguidas, así que los clips se cortan con un temporizador hasta que vuelva a funcionar.'],
   ['Starting', 'Iniciando'],
   ['Starting...', 'Iniciando...'],
   ['Banner bar', 'Barra de banner'],

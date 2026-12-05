@@ -49,12 +49,54 @@ test('a chat that cannot start is not warm-up', () => {
   assert.equal(v.phase, 'chat-connecting');
   assert.match(v.message, /pytchat is not installed/);
 });
-test('warm-up lasts until the server says its spike detector is armed, and counts its buckets', () => {
-  const chat = { status: 'recording', chat: 'connected (read-only)' };
-  assert.equal(view({ ...chat, chat_armed: false, chat_ready: 0 }).phase, 'warmup');
-  assert.equal(view({ ...chat, chat_armed: false, chat_ready: 3 }).message, 'Learning the usual chat speed (3/6)');
-  assert.equal(view({ ...chat, chat_armed: false }).message, 'Learning the usual chat speed (0/6)');
+// What state.moments says (live_moments publishes it): the card tells where clips really come from.
+const moments = (producer, extra) => ({ producer, next_pass: null, fallback: producer === 'fallback', fallback_reason: '', failed_streak: 0, alive_at: 1000, ...extra });
+const recording = m => ({ status: 'recording', ...armed, moments: m });
+const noSpikes = v => assert.doesNotMatch(v.message, /spike|pico/i);
+
+test('the AI producer says the AI reads the transcript and when the next pass is', () => {
+  const v = view(recording(moments('whole', { next_pass: 1000 + 250 })));
+  assert.equal(v.phase, 'recording');
+  assert.equal(v.primary, 'live-now');
+  assert.equal(v.message, 'The AI reads the transcript to find clips. Next pass in about 5 min.');
+  noSpikes(v);
+  assert.equal(view(recording(moments('whole', { next_pass: 1000 + 59 }))).message, 'The AI reads the transcript to find clips. Next pass in under a minute.');
+  assert.equal(view(recording(moments('whole', { next_pass: 1000 - 5 }))).message, 'The AI reads the transcript to find clips. Next pass in under a minute.');
+  assert.equal(view(recording(moments('whole'))).message, 'The AI reads the transcript to find clips.');
+});
+test('the backup mode says why the AI is not picking the clips', () => {
+  const why = r => view(recording(moments('fallback', { fallback_reason: r }))).message;
+  assert.equal(why('sin proveedor'), 'Backup mode: no AI provider is set up, so clips are cut on a timer.');
+  assert.equal(why('sin transcripción'), 'Backup mode: there is no transcript to read, so clips are cut on a timer.');
+  assert.equal(why('fallos'), 'Backup mode: the AI failed twice in a row, so clips are cut on a timer until it works again.');
+  assert.equal(why(''), 'Backup mode: the AI is not available, so clips are cut on a timer.');
+  assert.equal(why('algo nuevo'), 'Backup mode: the AI is not available, so clips are cut on a timer.');
+  noSpikes(view(recording(moments('fallback', { fallback_reason: 'fallos' }))));
+});
+test('the timer producer says clips are cut on a timer', () => {
+  const v = view(recording(moments('timer')));
+  assert.equal(v.message, 'Clips are cut on the timer you chose.');
+  noSpikes(v);
+});
+test('with no producer only keywords and Clip now cut clips', () => {
+  const v = view(recording(moments('off')));
+  assert.equal(v.message, 'The AI pass is off for this session. Clips come from keywords or Clip now.');
+  noSpikes(v);
+});
+test('a session with no clip finder state does not pretend: it says the finder has not reported', () => {
+  const v = view({ status: 'recording', ...armed });
+  assert.equal(v.phase, 'recording');
+  assert.equal(v.message, 'The clip finder has not reported yet. Clip now still works.');
+  noSpikes(v);
+});
+test('the chat baseline warm-up no longer gates clips: the message is the same, the phase stays for the hype meter', () => {
+  const chat = { status: 'recording', chat: 'connected (read-only)', moments: moments('whole') };
+  const warm = view({ ...chat, chat_armed: false, chat_ready: 3 });
+  assert.equal(warm.phase, 'warmup');
+  assert.equal(warm.primary, 'live-now');
+  assert.equal(warm.message, view({ ...chat, chat_armed: true, chat_ready: 6 }).message);
   assert.equal(view({ ...chat, chat_armed: true, chat_ready: 6 }).phase, 'recording');
+  noSpikes(warm);
 });
 test('recording with chat: Clip now is the primary', () => {
   assert.equal(view({ status: 'recording', ...armed }).primary, 'live-now');

@@ -248,6 +248,7 @@ module.exports = {
   '^(\\d+) this session$': '5 this session',
   '^Cutting the last (\\d+) s…$': 'Cutting the last 5 s…',
   '^Cutting (\\d+)…$': 'Cutting 5…',
+  '^The AI reads the transcript to find clips\\. Next pass in about (\\d+) min\\.$': 'The AI reads the transcript to find clips. Next pass in about 5 min.',
   '^Learning the usual chat speed \\((\\d+)\\/(\\d+)\\)$': 'Learning the usual chat speed (' + 2 + '/' + 6 + ')',
   '^Chat: (.+)$': 'Chat: ' + 'reconnecting (TimeoutError: ' + 'x' + ')',
   '^Energy (\\d+|–)$': 'Energy ' + '–',

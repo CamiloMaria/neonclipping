@@ -676,7 +676,8 @@ LIVE_BASE = {"id": "lw", "status": "recording", "stage": "Recording and watching
              "clips": [], "chat_now": 4, "chat_unique": 3, "hist_n": 8, "msgs30": 12, "hype": 35, "hype_label": "building momentum",
              "title": "La Casa de Alofoke: noche de pleitos", "baseline": 3.0, "spikes": 1, "elapsed": 75, "chat": "connected (read-only)",
              "pending": 0, "error": None, "reconnecting": False, "reconnects": 0,
-             "chat_bucket": 100, "chat_last": 4, "chat_ready": 6, "chat_armed": True, "started": 1000.0}
+             "chat_bucket": 100, "chat_last": 4, "chat_ready": 6, "chat_armed": True, "started": 1000.0,
+             "moments": {"producer": "whole", "next_pass": 1240.0, "fallback": False, "fallback_reason": "", "failed_streak": 0, "alive_at": 1000.0}}
 LIVE_CLIP = {"file": "x.mp4", "title": "Pleito en vivo", "hook": "esto se puso pegao", "why": "Chat spike: 14 msgs/10s vs 3 normal", "viral": 71,
              "axes": {"chat": 80, "energy": 60, "words": 50, "ai": 70}, "at": 400, "start": 380, "end": 418}
 LIVE_FAILED = {"error": "Could not cut the clip from the recording: Invalid data found when processing input", "title": "Clip failed", "why": "You pressed Clip now"}
@@ -690,6 +691,9 @@ LIVE_CARD_STATES = {
     "recording": ("recording", dict(LIVE_BASE, elapsed=0, clips=[dict(LIVE_CLIP, start=30, end=50)]), 8),
     "long-title": ("recording", dict(LIVE_BASE, elapsed=0, clips=[dict(LIVE_CLIP, start=30, end=50)],
                                      title="La Casa de Alofoke: noche de pleitos, invitados, guardaespaldas y el gran final de la temporada completa"), 8),
+    "backup-mode": ("recording", dict(LIVE_BASE, elapsed=0, clips=[dict(LIVE_CLIP, start=30, end=50)],
+                                      moments=dict(LIVE_BASE["moments"], producer="fallback", next_pass=None, fallback=True, fallback_reason="sin proveedor")), 2),
+    "no-finder": ("recording", {k: v for k, v in LIVE_BASE.items() if k != "moments"}, 2),
     "reconnecting": ("reconnecting", dict(LIVE_BASE, reconnecting=True, stage="Connection to the stream dropped. Reconnecting (2/5)", elapsed=0), 7),
     "failed-clip": ("recording", dict(LIVE_BASE, elapsed=0, clips=[dict(LIVE_CLIP, start=30, end=50), LIVE_FAILED]), 8),
     "stopped": ("stopped", dict(LIVE_BASE, status="stopped", stage="Stopped. Clips already made stay in My clips.", clips=[LIVE_CLIP]), 0),
@@ -1729,7 +1733,7 @@ def check_errors(args):
 
 JS_LIVE_CARD = """() => { const q = id => document.getElementById(id), card = q('live-card'), o = el => window.I18n ? I18n.original(el) : el.textContent;
   return { phase: card.dataset.phase, shown: __e2e.shown(card), chip: o(q('live-phase')).trim(), chipShown: q('live-phase').textContent.trim(),
-    line: o(q('live-stats')).trim(), lineShown: q('live-stats').textContent.trim(), bars: q('live-barcode').children.length,
+    hasSpikes: !!q('lv-spikes'), text: card.innerText, line: o(q('live-stats')).trim(), lineShown: q('live-stats').textContent.trim(), bars: q('live-barcode').children.length,
     cuts: q('live-barcode').querySelectorAll('i.cut').length, nowOff: q('live-now').disabled, stopOff: q('live-stop').disabled,
     cutH: Math.max(0, ...[...q('live-barcode').querySelectorAll('i.cut')].map(b => parseFloat(b.style.height))),
     normalMax: Math.max(0, ...[...q('live-barcode').querySelectorAll('i:not(.cut)')].map(b => parseFloat(b.style.height))),
@@ -1741,15 +1745,18 @@ JS_LIVE_CARD = """() => { const q = id => document.getElementById(id), card = q(
 NOT_STARTED = dict(nowOff=True, stopOff=False, startOff=True, primary=[])
 CAN_CUT = dict(nowOff=False, stopOff=False, startOff=True, primary=["live-now"])
 OVER = dict(nowOff=True, stopOff=True, startOff=False, primary=["live-start"])
+AI_LINE = "The AI reads the transcript to find clips. Next pass in about 4 min."
 LIVE_CARD_WANT = {
     "starting": dict(chip="Starting", line="Starting the recorder…", bars=0, **NOT_STARTED),
     "starting-stuck": dict(chip="Starting", **NOT_STARTED),
     "chat-connecting": dict(chip="Recording", line="Recording. Connecting to the chat…", **CAN_CUT),
     "cuts-without-samples": dict(chip="Recording", bars=0, cuts=0, clips=1, **CAN_CUT),
-    "warmup": dict(chip="Recording", **CAN_CUT),
-    "recording": dict(chip="Recording", line="Watching the chat for spikes.", cuts=1, clips=1, errors=0, **CAN_CUT),
+    "warmup": dict(chip="Recording", line=AI_LINE, **CAN_CUT),
+    "recording": dict(chip="Recording", line=AI_LINE, cuts=1, clips=1, errors=0, **CAN_CUT),
+    "backup-mode": dict(chip="Recording", line="Backup mode: no AI provider is set up, so clips are cut on a timer.", clips=1, errors=0, **CAN_CUT),
+    "no-finder": dict(chip="Recording", line="The clip finder has not reported yet. Clip now still works.", clips=0, errors=0, **CAN_CUT),
     "reconnecting": dict(chip="Reconnecting", line="Connection to the stream dropped. Reconnecting (2/5)", **CAN_CUT),
-    "failed-clip": dict(chip="Recording", line="Watching the chat for spikes.", cuts=1, clips=2, failedClips=1, errors=0, **CAN_CUT),
+    "failed-clip": dict(chip="Recording", line=AI_LINE, cuts=1, clips=2, failedClips=1, errors=0, **CAN_CUT),
     "stopped": dict(chip="Stopped", clips=1, **OVER),
     "ended-with-pending": dict(chip="Ended", line="The stream ended.", cutting="Cutting 2…", **dict(OVER, stopOff=True)),
     "error": dict(chip="Error", line="", errors=1, clips=1, **OVER),
@@ -1794,8 +1801,8 @@ def check_live_card(args):
                 diff(name, got, dict(phase=LIVE_CARD_STATES[name][0], shown=True, **want))
                 if name == "starting-stuck" and not got["line"].startswith("Could not connect to the stream"):
                     failures.append({"step": name, "problem": "no 'could not connect' message after 90 s", "line": got["line"]})
-                if name == "warmup" and not re.fullmatch(r"Learning the usual chat speed \([3-4]/6\)", got["line"]):
-                    failures.append({"step": name, "problem": "unexpected warm-up message", "line": got["line"]})
+                if got["hasSpikes"] or re.search(r"spike|pico", got["text"], re.I):
+                    failures.append({"step": name, "problem": "the card still talks about chat spikes", "hasSpikes": got["hasSpikes"], "text": got["text"]})
                 if name == "warmup" and not 3 <= got["bars"] <= 4:
                     failures.append({"step": name, "problem": "barcode bars", "bars": got["bars"]})
                 if name == "recording" and not (got["cutH"] == 100 and 0 < got["normalMax"] <= 80):
@@ -1955,7 +1962,7 @@ def check_live_card(args):
                 failures.append({"step": "retry pauses", "expected": "growing (about 2 s then 4 s)", "gaps": gaps})
             diff("while the app is out of reach", snap(page), dict(phase="recording", startOff=True))
             LIVE_MOCK.net = "ok"
-            if not wait_until(page, "I18n.original(document.getElementById('live-stats')).trim() === 'Watching the chat for spikes.'", timeout=12000):
+            if not wait_until(page, "I18n.original(document.getElementById('live-stats')).trim() === 'The AI reads the transcript to find clips. Next pass in about 4 min.'", timeout=12000):
                 failures.append({"step": "retry", "problem": "the card did not recover when the app came back"})
             calls = LIVE_MOCK.calls
             page.wait_for_timeout(4500)

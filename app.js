@@ -439,7 +439,7 @@ $('apply-video').onclick=()=>applySavedEdit('video').catch(fail);
 
 $('edit-top').addEventListener('input',()=>{$('top').value=$('edit-top').value;loadNativeLayouts().catch(fail);});
 
-// ---- Live clipping (record + chat spikes + backdated clips)
+// ---- Live clipping (record + clips found while it runs + backdated clips)
 let liveId=null,liveTimer=null,liveFails=0;const liveShown=new Set();
 function liveStars(d,file){const stars=document.createElement('div');stars.className='stars';const fb=document.createElement('small');fb.className='fb';fb.textContent='Rate this clip ↑';
  for(let n=1;n<=5;n++){const sb=document.createElement('button');sb.textContent='★';sb.setAttribute('aria-label','Rate '+n+' star'+(n===1?'':'s'));sb.onclick=async()=>{try{const r=await request('/feedback',{file,rating:n});[...stars.children].forEach((x,i)=>x.classList.toggle('on',i<n));fb.textContent=ratingMessage(r);}catch(e){showError(fb,e);}};stars.append(sb);}
@@ -484,7 +484,6 @@ function renderLive(s){
  $('lv-hype-bar').style.width=h+'%';
  setText($('lv-hype-label'),s?h+'% · '+(s.hype_label||''):'waiting…');
  setText($('lv-hype-info'),s&&s.baseline!=null?(s.msgs30||0)+' comments in the last 30 s (usual '+s.baseline+' per 10 s)':'');
- setText($('lv-spikes'),String(s?s.spikes||0:0));
  setText($('lv-clips'),String(clips.filter(c=>!c.error).length));
  $('lv-cutting').hidden=!(s&&s.pending);
  setText($('lv-cutting'),s&&s.pending?'Cutting '+s.pending+'…':'');
