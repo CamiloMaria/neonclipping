@@ -151,3 +151,6 @@ html body .result-source-map .result-marker.ready{background:var(--hue-4)!import
   .arow .aerr,.arow .abar,.arow .make-steps{grid-column:1/-1;min-width:0}
   .arow>.mini-btn{grid-column:1/-1;justify-self:start;min-height:44px}
 }
+
+/* My clips with no clips: nothing to select, edit or publish yet, so only the empty state shows (the delete message stays) */
+#library-view.no-clips :is(#lib-select,#lib-selecting,#timeline-studio,#social-panel){display:none}

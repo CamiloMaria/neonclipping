@@ -203,6 +203,7 @@ async function refreshLibrary() {
   const lerr = $('library-error');
   if (lerr) lerr.replaceChildren();
   $('library-count').textContent = clips.length;
+  $('library-view').classList.toggle('no-clips', !clips.length); // the tools below the grid need a clip to work on
   host.replaceChildren();
   if (!clips.length) {
     const empty = document.createElement('div');

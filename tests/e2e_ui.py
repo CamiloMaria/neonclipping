@@ -3139,12 +3139,38 @@ def check_activity_layout(args):
     return not failures, {"failures": failures}
 
 
+# --- My clips: the clips first, the tools after them, and no tools while there is nothing to use them on ----------------------------------------------
+def check_library_order(args):
+    failures = []
+    probe = """() => { const top = s => { const n = document.querySelector(s); return n && n.getClientRects().length ? n.getBoundingClientRect().top : null; };
+      return { grid: top('#library'), studio: top('#timeline-studio'), publish: top('#social-panel'), select: top('#lib-select') }; }"""
+    with sync_playwright() as p:
+        browser = p.chromium.launch(executable_path=args.chromium or chromium_path(), headless=True)
+        for theme in args.themes or ALL_THEMES:
+            for width in (1440, 390):
+                ctx, page = editor_page(browser, args, width=width, theme=theme)
+                at = f"{theme} {width}"
+                for clips, name in (([], "empty"), (walker_clips(), "seeded")):
+                    page.route(re.compile(r"/library$"), (lambda body: lambda r: r.fulfill(json=body))(clips))
+                    side_click(page, '[data-view="library"]')
+                    page.evaluate("document.getElementById('refresh-library').click()")
+                    located(page, "wait_for_selector", "#library .empty-state" if not clips else "#library .clip-card", state="visible")
+                    got = page.evaluate(probe)
+                    if not clips and (got["studio"] is not None or got["publish"] is not None or got["select"] is not None):
+                        failures.append({"at": at, "step": "no tools while the library is empty", "got": got})
+                    if clips and (got["studio"] is None or got["publish"] is None or got["select"] is None or not got["grid"] < got["studio"] < got["publish"]):
+                        failures.append({"at": at, "step": "the clip grid comes before the tool panels, and the tools are there", "got": got})
+                ctx.close()
+        browser.close()
+    return not failures, {"failures": failures}
+
+
 CHECKS = {"views": check_views, "overflow": check_overflow, "contrast": check_contrast,
           "inventory": check_inventory, "crawl": check_crawl, "primaries": check_primaries, "primaries-by-state": check_primaries_by_state,
           "live-panel": check_live_panel, "live-card": check_live_card, "sys-pill": check_sys_pill, "i18n": check_i18n,
           "appearance": check_appearance, "errors": check_errors, "library": check_library,
           "keyboard": check_keyboard, "touch-targets": check_touch_targets, "labels-wrap": check_labels_wrap, "create-order": check_create_order,
-          "activity-stable": check_activity_stable, "load": check_load, "rail": check_rail, "live-form": check_live_form, "link-field": check_link_field, "clip-editor": check_clip_editor, "activity-layout": check_activity_layout}
+          "activity-stable": check_activity_stable, "load": check_load, "rail": check_rail, "live-form": check_live_form, "link-field": check_link_field, "clip-editor": check_clip_editor, "activity-layout": check_activity_layout, "library-order": check_library_order}
 
 
 def main():
