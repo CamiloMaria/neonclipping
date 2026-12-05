@@ -215,7 +215,7 @@ body.lv-phonebody{margin:0;background:var(--shell,#141210)}
 .lv-root.lv-phone .lv-back{padding:0 12px!important}
 .lv-root.lv-phone .lv-pos-btn{padding:0 14px!important;font-variant-numeric:tabular-nums}
 .lv-root .lv-phone-tabs{display:flex;width:100%;margin-top:8px;box-sizing:border-box}
-.lv-root .lv-phone-tabs button{flex:1 1 0;min-width:0;padding:0 6px!important}
+.lv-root .lv-phone-tabs button{flex:1 1 auto;min-width:0;padding:0 4px!important;white-space:nowrap}
 .lv-phone-chips{display:flex;gap:6px;margin-top:8px;padding-bottom:4px;overflow-x:auto;-webkit-overflow-scrolling:touch}
 .lv-phone-chips .lv-chip{flex:none}
 .lv-phone-main{flex:1;min-height:0;overflow-y:auto;padding:8px max(12px,env(safe-area-inset-right)) 8px max(12px,env(safe-area-inset-left))}
