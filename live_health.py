@@ -28,7 +28,7 @@ _TEXT = {'none': 'Sin teléfono conectado', 'sending': 'Enviando prueba…', 'se
 
 
 def _post(url, body, timeout):
-    req = urllib.request.Request(url, data=body, headers={'Content-Type': 'application/json', 'User-Agent': 'NeonClipping'})
+    req = urllib.request.Request(url, data=body, headers={'Content-Type': 'application/json', 'User-Agent': 'Pegao'})
     try:
         with urllib.request.urlopen(req, timeout=timeout) as r:
             return r.status
