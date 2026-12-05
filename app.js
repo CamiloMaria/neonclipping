@@ -483,7 +483,7 @@ function renderLive(s){
  const h=s?s.hype||0:0;
  $('lv-hype-bar').style.width=h+'%';
  setText($('lv-hype-label'),s?h+'% · '+(s.hype_label||''):'waiting…');
- setText($('lv-hype-info'),s&&s.baseline!=null?(s.msgs30||0)+' comments in the last 30 s (usual '+s.baseline+' per 10 s)':'');
+ setText($('lv-hype-info'),s&&s.baseline!=null?(s.msgs30||0)+' comments in the last 30 s (usual '+s.baseline+' per 10 s)'+(s.chat&&s.chat!=='connected (read-only)'?' · chat: '+s.chat:''):'');
  setText($('lv-clips'),String(clips.filter(c=>!c.error).length));
  $('lv-cutting').hidden=!(s&&s.pending);
  setText($('lv-cutting'),s&&s.pending?'Cutting '+s.pending+'…':'');

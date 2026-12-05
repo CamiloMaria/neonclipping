@@ -50,19 +50,29 @@ test('a chat that cannot start is not warm-up', () => {
   assert.match(v.message, /pytchat is not installed/);
 });
 // What state.moments says (live_moments publishes it): the card tells where clips really come from.
-const moments = (producer, extra) => ({ producer, next_pass: null, fallback: producer === 'fallback', fallback_reason: '', failed_streak: 0, alive_at: 1000, ...extra });
+const moments = (producer, extra) => ({ producer, next_pass: null, fallback: producer === 'fallback', fallback_reason: '', failed_streak: 0, alive_at: 1000, clip_every: 0, keywords: false, ...extra });
 const recording = m => ({ status: 'recording', ...armed, moments: m });
-const noSpikes = v => assert.doesNotMatch(v.message, /spike|pico/i);
+const noSpikes = v => assert.doesNotMatch(v.message, /spike|pico|peak/i);
+const AI = 'The AI reads the transcript to find clips.';
 
 test('the AI producer says the AI reads the transcript and when the next pass is', () => {
   const v = view(recording(moments('whole', { next_pass: 1000 + 250 })));
   assert.equal(v.phase, 'recording');
   assert.equal(v.primary, 'live-now');
-  assert.equal(v.message, 'The AI reads the transcript to find clips. Next pass in about 5 min.');
+  assert.equal(v.message, AI + ' Next pass in about 5 min.');
   noSpikes(v);
-  assert.equal(view(recording(moments('whole', { next_pass: 1000 + 59 }))).message, 'The AI reads the transcript to find clips. Next pass in under a minute.');
-  assert.equal(view(recording(moments('whole', { next_pass: 1000 - 5 }))).message, 'The AI reads the transcript to find clips. Next pass in under a minute.');
-  assert.equal(view(recording(moments('whole'))).message, 'The AI reads the transcript to find clips.');
+  assert.equal(view(recording(moments('whole', { next_pass: 1000 + 59 }))).message, AI + ' Next pass in under a minute.');
+  assert.equal(view(recording(moments('whole'))).message, AI);
+});
+test('a pass that is late does not claim a time: the next pass is due now', () => {
+  assert.equal(view(recording(moments('whole', { next_pass: 1000 - 5 }))).message, AI + ' Next pass due now.');
+  assert.equal(view(recording(moments('whole', { next_pass: 1000 }))).message, AI + ' Next pass due now.');
+});
+test('keywords and the timer that run beside the AI are named when they are on', () => {
+  assert.equal(view(recording(moments('whole', { keywords: true }))).message, AI + ' Keywords also cut clips.');
+  assert.equal(view(recording(moments('whole', { clip_every: 5 }))).message, AI + ' A clip is also cut every 5 min.');
+  assert.equal(view(recording(moments('whole', { next_pass: 1000 + 250, keywords: true, clip_every: 10 }))).message,
+    AI + ' Next pass in about 5 min. Keywords also cut clips. A clip is also cut every 10 min.');
 });
 test('the backup mode says why the AI is not picking the clips', () => {
   const why = r => view(recording(moments('fallback', { fallback_reason: r }))).message;
@@ -72,15 +82,35 @@ test('the backup mode says why the AI is not picking the clips', () => {
   assert.equal(why(''), 'Backup mode: the AI is not available, so clips are cut on a timer.');
   assert.equal(why('algo nuevo'), 'Backup mode: the AI is not available, so clips are cut on a timer.');
   noSpikes(view(recording(moments('fallback', { fallback_reason: 'fallos' }))));
+  assert.equal(view(recording(moments('fallback', { fallback_reason: 'sin proveedor', keywords: true, clip_every: 2 }))).message,
+    'Backup mode: no AI provider is set up, so clips are cut on a timer. Keywords also cut clips. A clip is also cut every 2 min.');
 });
-test('the timer producer says clips are cut on a timer', () => {
+test('the backup mode shows while the chat is not connected', () => {
+  const v = view({ status: 'recording', chat: 'pytchat is not installed (pip install pytchat)', moments: moments('fallback', { fallback_reason: 'sin proveedor' }) });
+  assert.equal(v.phase, 'chat-connecting');
+  assert.equal(v.primary, 'live-now');
+  assert.equal(v.message, 'Backup mode: no AI provider is set up, so clips are cut on a timer.');
+});
+test('the AI sentence shows while the chat connects, and without a finder the chat sentence stays', () => {
+  assert.equal(view({ status: 'recording', chat: 'connecting', moments: moments('whole') }).message, AI);
+  assert.equal(view({ status: 'recording', chat: 'connecting' }).message, 'Recording. Connecting to the chat…');
+});
+test('the timer producer says how often a clip is cut', () => {
+  assert.equal(view(recording(moments('timer', { clip_every: 5 }))).message, 'A clip is cut every 5 min.');
+  assert.equal(view(recording(moments('timer', { clip_every: 5, keywords: true }))).message, 'A clip is cut every 5 min. Keywords also cut clips.');
   const v = view(recording(moments('timer')));
   assert.equal(v.message, 'Clips are cut on the timer you chose.');
   noSpikes(v);
 });
 test('with no producer only keywords and Clip now cut clips', () => {
-  const v = view(recording(moments('off')));
+  const v = view(recording(moments('off', { keywords: true })));
   assert.equal(v.message, 'The AI pass is off for this session. Clips come from keywords or Clip now.');
+  noSpikes(v);
+  assert.equal(view(recording(moments('off'))).message, 'The AI pass is off for this session. Clips come only from Clip now.');
+});
+test('a producer this page does not know is not read as the AI', () => {
+  const v = view(recording(moments('telepathy', { next_pass: 1000 + 250 })));
+  assert.equal(v.message, 'The clip finder is running, but this page does not know where its clips come from.');
   noSpikes(v);
 });
 test('a session with no clip finder state does not pretend: it says the finder has not reported', () => {

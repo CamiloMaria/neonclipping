@@ -40,8 +40,9 @@ function liveView(state) {
   }
   if (state.reconnecting) return { phase: 'reconnecting', primary: 'live-now', message: state.stage };
   if (state.chat !== 'connected (read-only)') {
-    return { phase: 'chat-connecting', primary: 'live-now',
-      message: !state.chat || state.chat === 'connecting' ? 'Recording. Connecting to the chat…' : 'Chat: ' + state.chat };
+    // The finder cuts clips whether or not the chat is up, so its sentence leads; the chat status goes to the hype line (app.js).
+    return { phase: 'chat-connecting', primary: 'live-now', message: state.moments ? clipSource(state.moments)
+      : !state.chat || state.chat === 'connecting' ? 'Recording. Connecting to the chat…' : 'Chat: ' + state.chat };
   }
   // The chat baseline (state.chat_armed) only feeds the hype meter now, so the warm-up phase keeps its id but not its own message.
   return { phase: state.chat_armed ? 'recording' : 'warmup', primary: 'live-now', message: clipSource(state.moments) };
@@ -54,14 +55,19 @@ const LIVE_FALLBACK_WHY = {
   'fallos': 'the AI failed twice in a row, so clips are cut on a timer until it works again.',
 };
 
-// Where this session's clips come from, from state.moments (producer, fallback_reason, next_pass against alive_at, both unix seconds).
+// Where this session's clips come from, from state.moments: the producer, then the sources that run beside it (the keyword
+// detector, and the timer the creator chose). next_pass and alive_at are both server unix seconds.
 function clipSource(m) {
   if (!m || !m.producer) return 'The clip finder has not reported yet. Clip now still works.';
-  if (m.producer === 'fallback') return 'Backup mode: ' + (LIVE_FALLBACK_WHY[m.fallback_reason] || 'the AI is not available, so clips are cut on a timer.');
-  if (m.producer === 'timer') return 'Clips are cut on the timer you chose.';
-  if (m.producer === 'off') return 'The AI pass is off for this session. Clips come from keywords or Clip now.';
+  const timer = m.clip_every > 0 ? m.clip_every : 0, keywords = m.keywords ? ' Keywords also cut clips.' : '';
+  const also = timer ? ' A clip is also cut every ' + timer + ' min.' : '';
+  if (m.producer === 'fallback') return 'Backup mode: ' + (LIVE_FALLBACK_WHY[m.fallback_reason] || 'the AI is not available, so clips are cut on a timer.') + keywords + also;
+  if (m.producer === 'timer') return (timer ? 'A clip is cut every ' + timer + ' min.' : 'Clips are cut on the timer you chose.') + keywords;
+  if (m.producer === 'off') return 'The AI pass is off for this session. Clips come ' + (m.keywords === false ? 'only from' : 'from keywords or') + ' Clip now.';
+  if (m.producer !== 'whole') return 'The clip finder is running, but this page does not know where its clips come from.';
   const left = m.next_pass != null && m.alive_at != null ? m.next_pass - m.alive_at : null;
-  return 'The AI reads the transcript to find clips.' + (left == null ? '' : left < 60 ? ' Next pass in under a minute.' : ' Next pass in about ' + Math.ceil(left / 60) + ' min.');
+  const pass = left == null ? '' : left <= 0 ? ' Next pass due now.' : left < 60 ? ' Next pass in under a minute.' : ' Next pass in about ' + Math.ceil(left / 60) + ' min.';
+  return 'The AI reads the transcript to find clips.' + pass + keywords + also;
 }
 
 // One thin bar per ten seconds, at most the last LIVE_BARS. series is bucketize's answer, cuts are bucket indexes. A bar where a
