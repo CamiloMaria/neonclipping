@@ -471,7 +471,7 @@ class MomentsTests(unittest.TestCase):
         self.assertEqual(r.state['dropped']['detector_off'], 1)
 
     def test_state_tells_the_timer_and_the_keywords_that_run_beside_the_producer(self):
-        r = self.rig(wholepass=True)
+        r = self.rig(words=speech(0, 60), covered=60, wholepass=True)
         r.m._tick()
         self.assertEqual((r.state['clip_every'], r.state['keywords']), (0, True))
         r.settings['clip_every'] = 5
@@ -482,6 +482,20 @@ class MomentsTests(unittest.TestCase):
         r.settings['detectors']['keywords'] = True
         r.m._tick()
         self.assertEqual(r.state['keywords'], False)
+
+    def test_keywords_are_only_claimed_while_a_transcriber_is_reading(self):
+        none = self.rig(wholepass=True)
+        none.m._tick()
+        self.assertEqual(none.state['keywords'], False)       # keywords are on in the settings, but nothing reads the stream
+        reading = self.rig(words=speech(0, 60), covered=60, wholepass=True)
+        reading.m._tick()
+        self.assertEqual(reading.state['keywords'], True)
+        reading.tr.paused = True                              # behind the lag limit or crashed: the transcriber stops for good
+        reading.m._tick()
+        self.assertEqual(reading.state['keywords'], False)
+        reading.tr.paused = False
+        reading.m._tick()
+        self.assertEqual(reading.state['keywords'], True)
 
     def test_drain_reads_the_last_stretch(self):
         r = self.rig(words=speech(0, 600, {380.0: 'gala'}), covered=100, wholepass=True, model=lambda: 'cloud:x', auto=True,

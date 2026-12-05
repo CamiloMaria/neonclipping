@@ -476,6 +476,7 @@ class Moments:
                 queued += 1
             else:
                 running += 1
+        reads = self._usable() is not None      # before the lock: the transcriber answers under its own lock
         with self._lock:
             self._open.difference_update(gone)
             held = len(self._pending) + len(self._open) + (1 if self._pass_lock.locked() else 0)
@@ -488,7 +489,7 @@ class Moments:
             moments = {'producer': producer, 'next_pass': (self.sess.t0 or 0.0) + self._last_pass + self.every if on and not self._draining else None,
                        'fallback': self._fallback, 'fallback_reason': self._reason, 'failed_streak': self._streak,
                        'clip_every': int(self.settings.get('clip_every') or 0),      # the timer and the keywords run beside the producer: the card says so
-                       'keywords': bool(self._detectors().get('keywords') and self.settings.get('keywords')),
+                       'keywords': bool(reads and self._detectors().get('keywords') and self.settings.get('keywords')),      # the scanner stops without a transcript
                        'windows': dict(self._windows), 'dropped': dict(self._dropped), 'unsnapped': self._n['unsnapped'],
                        'errors': self._n['errors'], 'queued': queued, 'running': running, 'superseded': self._n['superseded'],
                        'log_failed': self._n['log_failed'], 'last_window': dict(self._last_window) if self._last_window else None,
