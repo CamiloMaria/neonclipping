@@ -126,7 +126,9 @@ def text_file(id:str,kind:str):
 def library():
  records=[]
  groups=app.reedit_groups()
- hidden={r['id'] for r in live_call('clips') or [] if r['review']!='kept'}      # a live clip nobody kept belongs to the inbox, not to the library
+ live_rows=live_call('clips') or []
+ hidden={r['id'] for r in live_rows if r['review']!='kept'}      # a live clip nobody kept belongs to the inbox, not to the library
+ live_ids={r['id'] for r in live_rows}      # the page skips star ratings on these: they feed live learning only through keep and discard
  for f in DATA.glob('*.json'):
   if f.name.endswith(('.state.json','.request.json','.words.json')):continue
   try:
@@ -138,7 +140,7 @@ def library():
       import learn;wt_=st_.get('weights_used') if isinstance(st_.get('weights_used'),dict) else learn.DEFAULT
       sc_=min(99,round(100*learn.score(st_['features'],{k:float(wt_.get(k,learn.DEFAULT[k])) for k in learn.FEATURES})))
      except Exception:sc_=None
-    records.append({'score':sc_,'score_parts':st_.get('viral_parts') or {},'id':f.stem,'title':j.get('settings',{}).get('title') or 'NeonClipping clip','created':f.stat().st_mtime,'meta':result.get('meta',{}),'settings':j.get('settings',{}),'srt':bool(result.get('srt')) and (DATA/(f.stem+'.srt')).exists(),**app.reedit_metadata(f.stem,j,groups)})
+    records.append({'score':sc_,'score_parts':st_.get('viral_parts') or {},'id':f.stem,'title':j.get('settings',{}).get('title') or 'NeonClipping clip','created':f.stat().st_mtime,'meta':result.get('meta',{}),'settings':j.get('settings',{}),'live':f.stem in live_ids,'srt':bool(result.get('srt')) and (DATA/(f.stem+'.srt')).exists(),**app.reedit_metadata(f.stem,j,groups)})
   except (ValueError,OSError):pass
  return sorted(records,key=lambda j:j['created'],reverse=True)
 

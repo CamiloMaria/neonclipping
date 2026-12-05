@@ -159,38 +159,63 @@
     'phone.hold_copy': { es: 'Mantén pulsado para copiar', en: 'Press and hold to copy' },
     // live panel and creators
     'live.open_inbox': { es: 'Abrir Bandeja ({n} nuevos)', en: 'Open Inbox ({n} new)' },
+    'live.open_inbox_one': { es: 'Abrir Bandeja ({n} nuevo)', en: 'Open Inbox ({n} new)' },
+    'live.recent': { es: 'Últimos clips de esta sesión', en: 'Latest clips of this session' },
     'creator.language': { es: 'Idioma', en: 'Language' },
     'creator.language_pc': { es: 'Como la PC', en: 'Same as this PC' },
     'creator.language_auto': { es: 'Automático', en: 'Automatic' },
     // settings tab
     'settings.tab': { es: '📡 En vivo', en: '📡 Live' },
+    'settings.loading': { es: 'Cargando ajustes', en: 'Loading settings' },
+    'settings.load_failed': { es: 'No se pudieron cargar los ajustes.', en: 'The settings could not be loaded.' },
     'settings.clips': { es: 'Clips', en: 'Clips' },
     'settings.default_language': { es: 'Idioma por defecto', en: 'Default language' },
+    'settings.language_auto': { es: 'Automático', en: 'Automatic' },
     'settings.ai_pass': { es: 'Repaso con IA', en: 'AI review' },
     'settings.keywords_section': { es: 'Qué buscar', en: 'What to look for' },
     'settings.keywords': { es: 'Palabras que disparan un clip', en: 'Words that trigger a clip' },
+    'settings.keywords_hint': { es: 'Escribe una palabra y pulsa Enter o coma.', en: 'Type a word and press Enter or comma.' },
+    'settings.keyword_remove': { es: 'Quitar {palabra}', en: 'Remove {palabra}' },
     'settings.post_section': { es: 'Texto de las publicaciones', en: 'Post text' },
     'settings.mimic_style': { es: 'Imitar mi estilo', en: 'Imitate my style' },
     'settings.instruction': { es: 'Instrucción', en: 'Instruction' },
+    'settings.instruction_hint': { es: 'Cómo quieres que suenen tus textos.', en: 'How you want your texts to sound.' },
     'settings.examples': { es: 'Ejemplos (hasta 3)', en: 'Examples (up to 3)' },
+    'settings.example_n': { es: 'Ejemplo {n}', en: 'Example {n}' },
     'settings.alerts_section': { es: 'Avisos', en: 'Alerts' },
     'settings.alerts_step1': { es: '1. Instala ntfy', en: '1. Install ntfy' },
     'settings.alerts_step2': { es: '2. Escanea este código', en: '2. Scan this code' },
     'settings.alerts_step3': { es: '3. Enviar aviso de prueba', en: '3. Send a test alert' },
+    'settings.alerts_send': { es: 'Enviar aviso de prueba', en: 'Send a test alert' },
     'settings.show_code': { es: 'Mostrar código', en: 'Show code' },
+    'settings.hide_code': { es: 'Ocultar código', en: 'Hide code' },
+    'settings.code_image': { es: 'Código QR para ntfy', en: 'QR code for ntfy' },
+    'settings.code_topic': { es: 'Si no puedes escanear, en ntfy suscríbete al tema:', en: 'If you cannot scan, subscribe to this topic in ntfy:' },
+    'settings.code_note': { es: 'En iPhone escribe el tema a mano; en Android el código abre la aplicación.', en: 'On iPhone type the topic by hand; on Android the code opens the app.' },
+    'settings.code_failed': { es: 'No se pudo mostrar el código', en: 'Could not show the code' },
     'settings.alerts_received': { es: 'Me llegó', en: 'It arrived' },
+    'settings.alerts_failed': { es: 'No se pudo completar la acción', en: 'The action could not be completed' },
+    'settings.alerts_unread': { es: 'No se pudo leer el estado', en: 'Could not read the state' },
     'settings.alerts_pc_off': { es: 'Si la PC se apaga, no llegan avisos', en: 'If the PC turns off, no alerts arrive' },
     'settings.pc_section': { es: 'Esta PC', en: 'This PC' },
     'settings.speech_model': { es: 'Modelo de voz', en: 'Speech model' },
+    'settings.model_default': { es: 'Predeterminado', en: 'Default' },
     'settings.rolling': { es: 'Transcripción continua', en: 'Continuous transcription' },
     'settings.speed_test': { es: 'Medir velocidad', en: 'Measure speed' },
+    'settings.measuring': { es: 'Midiendo… puede tardar un par de minutos.', en: 'Measuring… this can take a couple of minutes.' },
+    'settings.measure_failed': { es: 'No se pudo medir: {motivo}', en: 'Could not measure: {motivo}' },
+    'settings.speed_ok': { es: 'aguanta la transcripción continua', en: 'keeps up with continuous transcription' },
+    'settings.speed_slow': { es: 'no alcanza para la transcripción continua', en: 'is too slow for continuous transcription' },
+    'settings.speed_void': { es: 'medición no válida: la PC estaba ocupada', en: 'invalid measurement: the PC was busy' },
     'settings.not_measured': { es: 'sin medir', en: 'not measured' },
     'settings.tested_model': { es: 'Medido con {modelo}', en: 'Measured with {modelo}' },
     'settings.ai_cap': { es: 'Límite diario de IA', en: 'Daily AI limit' },
-    'settings.on': { es: 'Activado', en: 'On' },
-    'settings.off': { es: 'Desactivado', en: 'Off' },
+    'settings.ai_cap_hint': { es: 'Textos y repasos por día. 0 lo apaga.', en: 'Texts and reviews per day. 0 turns it off.' },
     'settings.save': { es: 'Guardar cambios', en: 'Save changes' },
+    'settings.saving': { es: 'Guardando…', en: 'Saving…' },
     'settings.saved': { es: 'Cambios guardados', en: 'Changes saved' },
+    'settings.no_changes': { es: 'No hay cambios por guardar', en: 'No changes to save' },
+    'settings.save_failed': { es: 'No se guardó: {motivo}', en: 'Not saved: {motivo}' },
   };
 
   function t(key, lang, vars) {
@@ -226,6 +251,27 @@
     return ok ? t('batch.partial', lang, { ok, fail }) : t('batch.failed', lang, { n: fail });
   }
 
+  // ---- settings: keyword tags and the refusals of the settings route
+  const TAG_MAX = 40;
+  // split on comma or newline, trim, drop empties, cut at the cap, dedupe ignoring case and keep the first spelling; the count is the server's to refuse
+  function parseTags(text) {
+    const seen = new Set(), out = [];
+    for (const part of String(text == null ? '' : text).split(/[,\n]/)) {
+      const word = part.trim().slice(0, TAG_MAX).trim();
+      const key = word.toLowerCase();
+      if (word && !seen.has(key)) { seen.add(key); out.push(word); }
+    }
+    return out;
+  }
+  // the server starts each refusal with the name of the field it refused
+  const REFUSAL_FIELDS = [['Idioma', 'language'], ['Pasada completa', 'wholepass'], ['Transcripción continua', 'transcript'], ['Palabras clave', 'keywords'],
+    ['Tope diario de IA', 'ai_daily_cap'], ['Modelo', 'model'], ['Estilo del post', 'style_on'], ['Instrucción del estilo', 'instruction'], ['Ejemplos del estilo', 'examples']];
+  function settingsErrorField(message) {
+    const text = String(message == null ? '' : message);
+    const hit = REFUSAL_FIELDS.find(([name]) => text.startsWith(name + ':'));
+    return hit ? hit[1] : null;
+  }
+
   // ---- row and player text
   const pad2 = n => String(n).padStart(2, '0');
   function clock(epoch) {
@@ -253,5 +299,5 @@
   // post text split by line; a line made only of hashtags is marked so the page can colour it
   const postLines = text => String(text || '').split('\n').map(line => ({ text: line, tags: /^\s*#\S+(\s+#\S+)*\s*$/.test(line) }));
 
-  return { clock, clockWithDay, durationText, clipMeta, postLines, createQueue, nextAfter, markDecided, arrivals, mergeArrivals, markUndecided, position, shortcut, expiryText, batchOutcome, batchText, batchChunks: ids => chunk(ids, BATCH_MAX), mergeOutcomes, categoryLabel, t, currentLang, strings };
+  return { clock, clockWithDay, durationText, clipMeta, postLines, createQueue, nextAfter, markDecided, arrivals, mergeArrivals, markUndecided, position, shortcut, expiryText, parseTags, settingsErrorField, batchOutcome, batchText, batchChunks: ids => chunk(ids, BATCH_MAX), mergeOutcomes, categoryLabel, t, currentLang, strings };
 });

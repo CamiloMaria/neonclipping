@@ -244,3 +244,46 @@ test('a count of exactly one picks the singular copy, in both languages', () => 
   assert.equal(core.t('inbox.counts', 'es', { n: 1, m: 1 }), '1 nuevos · 1 revisados hoy');      // no singular variant: unchanged
   for (const key of Object.keys(core.strings).filter(k => k.endsWith('_one'))) assert.ok(core.strings[key.slice(0, -4)], key + ' has a base key');
 });
+
+test('keyword tags split on comma or newline, trim, drop empties and dedupe keeping the first spelling', () => {
+  assert.deepEqual(core.parseTags('  morbo , Gracioso\n\n,, en vivo  ,\n'), ['morbo', 'Gracioso', 'en vivo']);
+  assert.deepEqual(core.parseTags('Morbo, morbo, MORBO, otro, OTRO'), ['Morbo', 'otro']);
+  assert.deepEqual(core.parseTags(''), []);
+  assert.deepEqual(core.parseTags(null), []);
+  assert.deepEqual(core.parseTags(' ,\n , '), []);
+});
+
+test('a keyword is cut at 40 characters and the cut word still dedupes', () => {
+  const long = 'a'.repeat(45);
+  assert.deepEqual(core.parseTags(long), ['a'.repeat(40)]);
+  assert.deepEqual(core.parseTags(long + ',' + 'A'.repeat(41)), ['a'.repeat(40)]);
+  assert.equal(core.parseTags('b'.repeat(39) + ' ' + 'c')[0], 'b'.repeat(39));      // a cut that ends on a space leaves no trailing space
+  assert.equal(core.parseTags('x'.repeat(40))[0].length, 40);
+  assert.equal(core.parseTags(Array.from({ length: 60 }, (_, i) => 'w' + i).join(',')).length, 60);      // the count is the server's to refuse
+});
+
+test('a settings refusal is matched to the field it names', () => {
+  const cases = [
+    ['Idioma: elige Automático o un idioma de la lista.', 'language'],
+    ['Pasada completa: debe ser sí o no.', 'wholepass'],
+    ['Transcripción continua: debe ser sí o no.', 'transcript'],
+    ['Palabras clave: máximo 50, de 1 a 40 caracteres cada una.', 'keywords'],
+    ['Tope diario de IA: un número entero de 0 a 100000 (0 lo apaga).', 'ai_daily_cap'],
+    ['Modelo: elige uno de la lista.', 'model'],
+    ['Estilo del post: activado debe ser sí o no.', 'style_on'],
+    ['Instrucción del estilo: texto de hasta 500 caracteres.', 'instruction'],
+    ['Ejemplos del estilo: hasta 3, de 600 caracteres cada uno.', 'examples'],
+  ];
+  for (const [message, field] of cases) assert.equal(core.settingsErrorField(message), field, message);
+  assert.equal(core.settingsErrorField('HTTP 500'), null);
+  assert.equal(core.settingsErrorField(undefined), null);
+});
+
+test('every new settings and panel string has both languages and the count ones a singular', () => {
+  for (const key of Object.keys(core.strings).filter(k => /^(settings|live|creator)\./.test(k))) {
+    assert.ok(core.strings[key].es && core.strings[key].en, key);
+  }
+  assert.equal(core.t('live.open_inbox', 'es', { n: 1 }), 'Abrir Bandeja (1 nuevo)');
+  assert.equal(core.t('live.open_inbox', 'es', { n: 3 }), 'Abrir Bandeja (3 nuevos)');
+  assert.equal(core.t('live.open_inbox', 'es', { n: 0 }), 'Abrir Bandeja (0 nuevos)');
+});

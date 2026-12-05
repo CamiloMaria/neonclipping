@@ -73,7 +73,7 @@ function campaignButton(game, tags = []) {
   button.textContent = 'Submit to a campaign';
   return button;
 }
-async function refreshLibrary(){const clips=await request('/library');$('library-count').textContent=clips.length;const host=$('library');host.replaceChildren();if(!clips.length){const empty=document.createElement('div');empty.className='empty-library';empty.textContent='Your first clip belongs here. Export a moment to start your library.';host.append(empty);}for(const clip of clips){const card=document.createElement('article');card.className='clip-card';const video=document.createElement('video');video.src='/media/'+clip.id;video.controls=true;lazyVideo(video);const title=document.createElement('h3');title.textContent=clip.title;const meta=document.createElement('p');meta.textContent=(clip.meta.duration||0).toFixed(1)+' seconds · '+(clip.settings.layout||'stack')+' · '+new Date(clip.created*1000).toLocaleDateString();const links=document.createElement('div');links.className='card-links';const download=document.createElement('a');download.href='/media/'+clip.id;download.download='neonclipping-'+clip.id+'.mp4';download.textContent='↓ MP4';links.append(download);if(clip.srt){const sub=document.createElement('a');sub.href='/text/'+clip.id+'/srt';sub.textContent='↓ SRT';links.append(sub);}const edit=document.createElement('button');edit.textContent='Edit clip';edit.onclick=()=>openSavedClip(clip.id).catch(e=>status(e.message));links.append(edit,campaignButton(clip.settings.game_name,clip.settings.hashtags));const sc=document.createElement('div');sc.className='viral lib';if(clip.score!=null){const pt=clip.score_parts||{},bar=(k,n)=>pt[k]==null?'':'<span class="vp"><i>'+n+'</i><em style="width:'+Math.round(Math.max(0,Math.min(25,pt[k]))*4)+'%"></em><small>'+pt[k]+'</small></span>';sc.innerHTML='<b>🔥 Viral '+clip.score+'</b><span class="vr '+(clip.score>=70?'ok':'rv')+'">'+(clip.score>=70?'Ready to post':'Review first')+'</span>'+(Object.keys(pt).length?'<div class="vparts">'+bar('hook','Hook')+bar('engagement','Engagement')+bar('value','Value')+bar('shareability','Share')+'</div>':'');}card.append(video,title,sc,meta,links);appendVisualReview(card,clip.settings.visual_review);if(clip.settings.features)liveStars(card,clip.id);host.append(card);}}
+async function refreshLibrary(){const clips=await request('/library');$('library-count').textContent=clips.length;const host=$('library');host.replaceChildren();if(!clips.length){const empty=document.createElement('div');empty.className='empty-library';empty.textContent='Your first clip belongs here. Export a moment to start your library.';host.append(empty);}for(const clip of clips){const card=document.createElement('article');card.className='clip-card';const video=document.createElement('video');video.src='/media/'+clip.id;video.controls=true;lazyVideo(video);const title=document.createElement('h3');title.textContent=clip.title;const meta=document.createElement('p');meta.textContent=(clip.meta.duration||0).toFixed(1)+' seconds · '+(clip.settings.layout||'stack')+' · '+new Date(clip.created*1000).toLocaleDateString();const links=document.createElement('div');links.className='card-links';const download=document.createElement('a');download.href='/media/'+clip.id;download.download='neonclipping-'+clip.id+'.mp4';download.textContent='↓ MP4';links.append(download);if(clip.srt){const sub=document.createElement('a');sub.href='/text/'+clip.id+'/srt';sub.textContent='↓ SRT';links.append(sub);}const edit=document.createElement('button');edit.textContent='Edit clip';edit.onclick=()=>openSavedClip(clip.id).catch(e=>status(e.message));links.append(edit,campaignButton(clip.settings.game_name,clip.settings.hashtags));const sc=document.createElement('div');sc.className='viral lib';if(clip.score!=null){const pt=clip.score_parts||{},bar=(k,n)=>pt[k]==null?'':'<span class="vp"><i>'+n+'</i><em style="width:'+Math.round(Math.max(0,Math.min(25,pt[k]))*4)+'%"></em><small>'+pt[k]+'</small></span>';sc.innerHTML='<b>🔥 Viral '+clip.score+'</b><span class="vr '+(clip.score>=70?'ok':'rv')+'">'+(clip.score>=70?'Ready to post':'Review first')+'</span>'+(Object.keys(pt).length?'<div class="vparts">'+bar('hook','Hook')+bar('engagement','Engagement')+bar('value','Value')+bar('shareability','Share')+'</div>':'');}card.append(video,title,sc,meta,links);appendVisualReview(card,clip.settings.visual_review);if(clip.settings.features&&!clip.live)liveStars(card,clip.id);host.append(card);}}
 document.querySelectorAll('[data-view]').forEach(button => {
   button.onclick = () => {
     const view = button.dataset.view;
@@ -291,31 +291,22 @@ $('edit-top').addEventListener('input',()=>{$('top').value=$('edit-top').value;l
  $('donate').hidden=false;$('support-bar').hidden=false;$('donate').onclick=$('donate-bar').onclick=()=>$('donate-dialog').showModal();$('don-close').onclick=()=>$('donate-dialog').close();}catch(e){}})();
 
 // ---- Live clipping (record + chat spikes + backdated clips)
-let liveId=null,liveTimer=null,liveFails=0;const liveShown=new Set();
+let liveId=null,liveTimer=null,liveFails=0;
 function liveStars(d,file){const stars=document.createElement('div');stars.className='stars';const fb=document.createElement('small');fb.className='fb';fb.textContent='Rate this clip ↑';
  for(let n=1;n<=5;n++){const sb=document.createElement('button');sb.textContent='★';sb.setAttribute('aria-label','Rate '+n+' star'+(n===1?'':'s'));sb.onclick=async()=>{try{const r=await request('/feedback',{file,rating:n});[...stars.children].forEach((x,i)=>x.classList.toggle('on',i<n));fb.textContent=ratingMessage(r);}catch(e){fb.textContent=e.message;}};stars.append(sb);}
  d.append(stars,fb);}
-function liveCard(c){const d=document.createElement('div');d.className='mk';d.dataset.file=c.file;
- if(c.error){d.textContent='Clip failed: '+c.error;return d;}
- const vid=document.createElement('video');vid.src='/media/'+c.file;vid.controls=true;vid.preload='metadata';
- const t=document.createElement('b');t.textContent=c.title;
- const ax=c.axes||{},f=v=>v==null?'–':v;const vb=document.createElement('div');vb.className='viral';vb.innerHTML='<b>🔥 Viral '+(c.viral??'–')+'</b><span>Chat '+f(ax.chat)+'</span><span>Energy '+f(ax.energy)+'</span><span>Words '+f(ax.words)+'</span><span>AI '+f(ax.ai)+'</span>';
- const m=document.createElement('small');m.textContent=(c.why||'')+(c.hook?' · "'+c.hook+'"':'');
- const a=document.createElement('a');a.href='/media/'+c.file;a.download='neonclipping-live-'+c.file+'.mp4';a.textContent='Download MP4';
- const edit=document.createElement('button');edit.textContent='Edit clip';edit.onclick=()=>openSavedClip(d.dataset.file).catch(e=>status(e.message));
- d.append(vid,t,vb,m,a,edit);liveStars(d,c.file);return d;}
 function liveStatus(s){const mm=String(Math.floor((s.elapsed||0)/60)).padStart(2,'0')+':'+String((s.elapsed||0)%60).padStart(2,'0');
  if(s.status==='error')return '⚠ '+(s.error||'Could not start')+(s.pending?' · cutting '+s.pending+'…':'');
  if(s.status==='starting')return s.stage;
  if(s.status==='recording')return (s.reconnecting?'⟳ '+s.stage+' · ':'')+'● Recording '+mm+' · chat '+s.chat_now+' msgs/10 s (normal '+s.baseline+')'+(s.chat_unique?' · '+s.chat_unique+' chatters/30 s':'')+' · chat '+s.chat+' · spikes '+s.spikes+' · clips '+s.clips.length+(s.pending?' · cutting '+s.pending+'…':'');
  return s.stage+' · clips '+s.clips.length+(s.pending?' · cutting '+s.pending+'…':'');}
 async function livePoll(){if(!liveId)return;try{const s=await request('/live/'+liveId);liveFails=0;$('live-stats').textContent=liveStatus(s);
- s.clips.forEach((c,i)=>{if(liveShown.has(i))return;liveShown.add(i);$('live-grid').prepend(liveCard(c));});
+ if(window.LiveSettings)LiveSettings.recent(s.clips);
  if(['stopped','ended','error'].includes(s.status)){$('live-start').disabled=false;if(!s.pending)liveFollow();}}catch(e){$('live-stats').textContent=e.message;if(++liveFails>=3||/Live session not found/.test(e.message)){$('live-start').disabled=false;liveFollow();}}}
 // After the session ends or the poll gives up, wait for the next session (the app restarted, or a creator went live) and attach to it.
 function liveFollow(){clearInterval(liveTimer);liveTimer=setInterval(async()=>{try{const r=await request('/live-active');if(r.live&&r.live!==liveId)attachLive(r.live);else if(r.live){liveFails=0;$('live-start').disabled=true;clearInterval(liveTimer);liveTimer=setInterval(livePoll,2000);livePoll();}}catch(e){}},10000);}
 $('live-start').onclick=async()=>{const url=$('live-url').value.trim();if(!url){$('live-stats').textContent='Paste a Twitch or YouTube Live link first.';$('live-box').hidden=false;return;}
- $('live-start').disabled=true;$('live-box').hidden=false;$('live-grid').replaceChildren();liveShown.clear();$('live-stats').textContent='Starting the recorder…';
+ $('live-start').disabled=true;$('live-box').hidden=false;$('live-grid').replaceChildren();$('live-stats').textContent='Starting the recorder…';
  try{const r=await request('/live/start',{url,layout:makeLayout(),aspect:$('aspect').value,resolution:Number($('resolution').value),fps:Number($('fps').value),cam:rect.cam,game:rect.game,top:Number($('top').value)/100,caption_style:style});liveId=r.live;clearInterval(liveTimer);liveTimer=setInterval(livePoll,2000);livePoll();}
  catch(e){$('live-stats').textContent='⚠ '+e.message;$('live-start').disabled=false;if(/already running/.test(e.message)){try{const r=await request('/live-active');if(r.live){liveId=r.live;$('live-start').disabled=true;clearInterval(liveTimer);liveTimer=setInterval(livePoll,2000);livePoll();}}catch(_){}}}};
 $('live-now').onclick=async()=>{if(!liveId)return;const secs=window.__liveOpts?(Number($('lv-len').value)||38):30;try{await request('/live/'+liveId+'/clip-now',{seconds:secs});$('live-stats').textContent='Cutting the last '+secs+' s…';}catch(e){$('live-stats').textContent='⚠ '+e.message;}};
@@ -327,7 +318,13 @@ $('live-stop').onclick=async()=>{if(!liveId)return;try{await request('/live/'+li
 // ---- Creators: a list of streamers that NeonClipping watches and clips automatically when they go live.
 const creatorOpts=()=>({cam_auto:$('cam-auto')?.checked??!rectEdited,layout:makeLayout(),aspect:$('aspect').value,resolution:Number($('resolution').value),fps:Number($('fps').value),cam:rect.cam,game:rect.game,top:Number($('top').value)/100,caption_style:style,...(({before,after,captions,hook_mode,hook_text})=>({before,after,captions,hook_mode,hook_text}))(window.__liveOpts?.()||{})});
 let creatorSig='';const creatorFeedOpen=new Set();
-function attachLive(id){if(liveId===id)return;liveId=id;liveFails=0;liveShown.clear();$('live-grid').replaceChildren();$('live-box').hidden=false;$('live-start').disabled=true;clearInterval(liveTimer);liveTimer=setInterval(livePoll,2000);livePoll();}
+// copy for the language select comes from the inbox string table; it loads after this file, so the first draw may come without it
+const lvLang=()=>{try{return BandejaCore.currentLang(localStorage.getItem('pegao-lang'),document.documentElement.lang,false);}catch(e){return 'es';}};
+const lvT=key=>window.BandejaCore?BandejaCore.t(key,lvLang()):'';
+function creatorLanguageChoices(saved){const out=[['',lvT('creator.language_pc')],['auto',lvT('creator.language_auto')]];
+ for(const o of $('language').options)if(o.value&&o.value!=='auto')out.push([o.value,o.textContent]);
+ if(saved&&!out.some(([v])=>v===saved))out.push([saved,saved]);return out;}
+function attachLive(id){if(liveId===id)return;liveId=id;liveFails=0;$('live-grid').replaceChildren();$('live-box').hidden=false;$('live-start').disabled=true;clearInterval(liveTimer);liveTimer=setInterval(livePoll,2000);livePoll();}
 function agoText(t){if(!t)return 'never';const m=Math.round((Date.now()/1000-t)/60);return m<1?'just now':m<60?m+' min ago':Math.round(m/60)+' h ago';}
 function miniCard(clip){const d=document.createElement('div');d.className='mk';d.dataset.file=clip.id;
  const v=document.createElement('video');v.src='/media/'+clip.id;v.controls=true;lazyVideo(v);
@@ -348,7 +345,7 @@ function chipFor(c){const s=document.createElement('span');s.className='chip';
  return s;}
 async function loadCreators(force){
  const r=await request('/creators');
- const sig=JSON.stringify(r.creators.map(c=>[c.id,c.status,c.auto,c.clips,c.waiting,c.session,!!c.paused_until,Math.floor((c.checked||0)/30)]));
+ const sig=JSON.stringify([lvT('creator.language'),r.creators.map(c=>[c.id,c.status,c.auto,c.clips,c.waiting,c.session,!!c.paused_until,Math.floor((c.checked||0)/30),c.opts?.live_language||''])]);
  const act=await request('/live-active').catch(()=>({}));if(act.live&&!liveId)attachLive(act.live);
  if(!force&&sig===creatorSig)return;creatorSig=sig;
  const host=$('creator-list');host.replaceChildren();
@@ -377,6 +374,18 @@ async function loadCreators(force){
     catch(error){cadence.value=savedCadence;$('creator-note').textContent=error.message;}
   };
   acts.append(cadence);
+  if(window.BandejaCore){
+    const speech=document.createElement('label');speech.className='creator-lang';speech.append(document.createTextNode(lvT('creator.language')+' '));
+    const pick=document.createElement('select');pick.setAttribute('aria-label',lvT('creator.language')+' · '+c.name);
+    const savedLang=c.opts?.live_language||'';
+    creatorLanguageChoices(savedLang).forEach(([value,text])=>{const option=document.createElement('option');option.value=value;option.textContent=text;pick.append(option);});
+    pick.value=savedLang;
+    pick.onchange=async()=>{
+      try {await request('/creators/'+c.id+'/language',{live_language:pick.value});$('creator-note').textContent=lvT('creator.language')+': '+pick.selectedOptions[0].textContent+' · '+c.name;await loadCreators(true);}
+      catch(error){pick.value=savedLang;$('creator-note').textContent='⚠ '+error.message;}
+    };
+    speech.append(pick);acts.append(speech);
+  }
   if(c.session)mk('Open live view',async()=>{showLiveControls();attachLive(c.session);$('live-box').scrollIntoView({behavior:'smooth'});});
   mk('Remove',async()=>{if(!confirm('Remove '+c.name+' from your list? Their clips stay in My clips.'))return;await request('/creators/'+c.id+'/remove',{});document.dispatchEvent(new Event('creator-watchlist-change'));await loadCreators(true);});
   const det=document.createElement('details');det.className='creator-feed';const sm=document.createElement('summary');sm.textContent='Clips from '+c.name+' ('+c.clips+')';const grid=document.createElement('div');grid.className='make-grid';

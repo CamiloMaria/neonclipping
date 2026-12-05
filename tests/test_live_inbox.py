@@ -316,6 +316,16 @@ class Inbox(unittest.TestCase):
         self.assertNotIn(gone, ids)
         self.assertEqual(ids, {kept, vod})
 
+    def test_library_marks_live_clips_so_the_page_skips_their_stars(self):
+        kept = self.clip(2, review='kept')
+        vod = hexid(3)
+        (self.data / (vod + '.json')).write_text(json.dumps({'settings': {'title': 'vod', 'features': {'words': .5}}, 'result': {'status': 'done', 'meta': {}}}), encoding='utf-8')
+        (self.data / (vod + '.mp4')).write_bytes(b'0' * 20000)
+        flags = {r['id']: r['live'] for r in self.client.get('/library').json()}
+        self.assertEqual(flags, {kept: True, vod: False})
+        with patch.object(self.A, 'STORE', None), patch.object(self.A, 'STORE_TRIED', True):      # no store: nothing is a live clip, and nothing breaks
+            self.assertEqual({r['id']: r['live'] for r in self.client.get('/library').json()}, {kept: False, vod: False})
+
     def test_inbox_without_store_is_503(self):
         with patch.object(self.A, 'STORE', None), patch.object(self.A, 'STORE_TRIED', True):
             for r in (self.client.get('/live/inbox'), self.client.get('/live/inbox/items', params={'ids': hexid(1)}), self.review(hexid(1), 'kept'),

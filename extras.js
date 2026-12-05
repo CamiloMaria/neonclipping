@@ -232,6 +232,8 @@
     const autoOpt = $('live-language').querySelector('option[value=""]');
     autoOpt.value = 'auto'; autoOpt.textContent = 'Auto-detect';
     $('live-language').value = 'es';
+    // the PC default chosen in the settings; Spanish until it answers
+    request('/live/settings').then(s => { if ([...$('live-language').options].some(o => o.value === s.language)) $('live-language').value = s.language; }).catch(() => { /* Spanish stays */ });
     $('lv-hook').addEventListener('change', () => { $('lv-hook-wrap').hidden = $('lv-hook').value !== 'custom'; });
     const hype = document.createElement('div');
     hype.className = 'hype';
