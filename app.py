@@ -168,6 +168,15 @@ def caption_job(b:dict):
 def export(b:dict):
  return start_export(b)
 
+def normalize_text(text,language,fixes=None):
+ """A title or post text as the export saves it: your words list, Roman letters unless the language is Hindi, then the list again."""
+ fixes=glossary.entries() if fixes is None else fixes
+ text=glossary.fix_text(str(text or ''),fixes)
+ if language!='hi':
+  from translit import roman_text
+  text=roman_text(text)
+ return glossary.fix_text(text,fixes)
+
 def start_export(b,job=None):
  id,src,m,start,end=source_range(b)
  layout=b.get('layout','stack')
@@ -224,7 +233,7 @@ def start_export(b,job=None):
     from translit import roman_text
     words=[dict(w,text=roman_text(w['text'])) for w in words];words=[w for w in words if w['text'].strip()];hook_text=roman_text(hook_text)
     words=glossary.fix_words(words,fixes);hook_text=glossary.fix_text(hook_text,fixes)
-   saved_text={k:glossary.fix_text(roman_text(glossary.fix_text(str(b.get(k) or ''),fixes)) if b.get('language')!='hi' else glossary.fix_text(str(b.get(k) or ''),fixes),fixes) for k in ('hook','title','post_caption') if b.get(k)}
+   saved_text={k:normalize_text(b[k],b.get('language'),fixes) for k in ('hook','title','post_caption') if b.get(k)}
    masked,spans=clip_effects.masked_words(words,censor_terms,dur) if censor_mode!='off' else (words,[])
    visual=clip_effects.video_filter(censor_mode,spans,camera_layer)
    if visual:g2=g2.replace('[base]','[effect_input]')+';'+visual
@@ -1049,7 +1058,7 @@ def live_health_status():return HEALTH.status() if HEALTH else live_health.idle_
 def alerts_page():return HTMLResponse((ROOT/'alerts.html').read_text(encoding='utf-8'))
 
 import types,live_routes
-live_routes.register(app,types.SimpleNamespace(data=DATA,root=ROOT,store=live_store_handle,call=live_call,sessions=lambda:list(LIVE.values()),post_text=post_text,
+live_routes.register(app,types.SimpleNamespace(data=DATA,root=ROOT,store=live_store_handle,call=live_call,sessions=lambda:list(LIVE.values()),post_text=post_text,normalize_text=normalize_text,
  judge=live_judge,ai_allowed=ai_allowed,speed_models=SPEED_MODELS,speed_state=lambda:dict(SPEED)))
 
 @app.get('/live/{lid}')

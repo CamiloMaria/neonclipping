@@ -25,6 +25,7 @@ MAX_ITEMS, MAX_BATCH = 50, 500
 CAPPED = 'Llegaste al tope diario de IA; el texto anterior se queda.'
 NOT_REGENERATED = 'No se pudo regenerar: '
 REASONS = {'cap': 'llegaste al tope diario de IA', 'no model': 'no hay un modelo de IA configurado', 'short': 'el clip casi no tiene texto'}
+UNKNOWN_REASON = 'el modelo de IA no respondió bien'
 MAX_KEYWORDS, MAX_KEYWORD, MAX_CAP, MAX_INSTRUCTION, MAX_EXAMPLES, MAX_EXAMPLE = 50, 40, 100000, 500, 3, 600
 LIVE_WEIGHTS = 'live_'     # the learning files of live clips, apart from the ones of VOD clips
 
@@ -110,7 +111,7 @@ def valid_settings(b, current_style, models):
                 raise invalid('Estilo del post', 'activado debe ser sí o no.')
             style['on'] = given['on']
         if 'instruction' in given:
-            if not isinstance(given['instruction'], str) or len(given['instruction']) > MAX_INSTRUCTION:
+            if not isinstance(given['instruction'], str) or len(given['instruction'].strip()) > MAX_INSTRUCTION:
                 raise invalid('Instrucción del estilo', f'texto de hasta {MAX_INSTRUCTION} caracteres.')
             style['instruction'] = given['instruction'].strip()
         if 'examples' in given:
@@ -328,9 +329,14 @@ def register(app, ctx):
             text = ' '.join(str(w.get('text', '')) for w in settings.get('words') or [] if isinstance(w, dict))
             judged = ctx.judge(text, settings.get('language'), row['key_line'] or '', allowed=allowed, style=saved_style(store.get_setting('post_style')))
             if judged['provisional']:
-                raise HTTPException(502, NOT_REGENERATED + REASONS.get(judged['error'], judged['error'] or 'el modelo no respondió'))
-            fresh = {'title': judged['title'], 'description': judged['description'], 'hashtags': judged['hashtags']}
-            record['settings'] = {**settings, **fresh, 'post_caption': ctx.post_text(fresh)}
+                raise HTTPException(502, NOT_REGENERATED + REASONS.get(judged['error'], UNKNOWN_REASON))
+            row, record = store.clip(id), record_of(id)      # the model took seconds: the clip may have been deleted meanwhile
+            if not listed(row, record):
+                raise HTTPException(404, GONE)
+            language = settings.get('language')
+            fresh = {'title': ctx.normalize_text(judged['title'], language), 'description': ctx.normalize_text(judged['description'], language),
+                     'hashtags': [ctx.normalize_text(t, language) for t in judged['hashtags']]}
+            record['settings'] = {**record['settings'], **fresh, 'post_caption': ctx.post_text(fresh)}
             path = ctx.data / (id + '.json')
             tmp = path.with_name(path.name + '.tmp')
             try:

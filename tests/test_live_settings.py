@@ -4,6 +4,7 @@ import json
 import os
 import sys
 import tempfile
+import threading
 import time
 import unittest
 from pathlib import Path
@@ -12,6 +13,7 @@ from unittest.mock import Mock, patch
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
+import glossary
 import live_moments
 import live_session
 import live_store
@@ -20,6 +22,7 @@ from fastapi.testclient import TestClient
 PC = 'http://127.0.0.1:8770'
 TARGET = 'https://www.youtube.com/watch?v=abcdefghijk'
 GONE = 'Este clip ya no existe.'
+WAIT = 10.0
 
 
 def hexid(n):
@@ -129,6 +132,11 @@ class Settings(Wired):
                 self.assertEqual(self.post(keywords=bad).status_code, 400)
         self.assertEqual(len(self.get()['keywords']), 50)
         self.assertEqual(self.post(keywords=[]).json()['keywords'], [])
+
+    def test_style_length_counts_after_strip(self):
+        j = self.post(post_style={'instruction': '  ' + 'x' * 500 + '   ', 'examples': ['  ' + 'y' * 600 + '  ']}).json()
+        self.assertEqual((len(j['post_style']['instruction']), len(j['post_style']['examples'][0])), (500, 600))
+        self.assertEqual(self.post(post_style={'instruction': 'x' * 501}).status_code, 400)
 
     def test_post_style_blank_examples_are_dropped(self):
         j = self.post(post_style={'on': True, 'instruction': 'x' * 500, 'examples': ['a', '  ', '', 'b']}).json()
@@ -256,7 +264,7 @@ class Regenerate(Wired):
         self.complete.side_effect = RuntimeError('boom')
         r = self.regenerate(cid)
         self.assertEqual(r.status_code, 502)
-        self.assertTrue(r.json()['detail'].startswith('No se pudo regenerar: '), r.json())
+        self.assertEqual(r.json()['detail'], 'No se pudo regenerar: el modelo de IA no respondió bien')      # never an English class name
         self.assertEqual(self.bytes_of(cid), before)
         row = self.store.clip(cid)
         self.assertEqual((row['provisional'], row['category'], row['judge_error']), (1, None, 'cap'))
@@ -292,6 +300,65 @@ class Regenerate(Wired):
                 r = self.regenerate(cid)
                 self.assertEqual((r.status_code, r.json()['detail']), (404, GONE))
         self.complete.assert_not_called()
+
+    def test_regenerated_text_goes_through_the_glossary(self):
+        old = glossary._PATH
+        glossary.setup(self.data)
+        self.addCleanup(lambda: (glossary.setup(old.parent.parent) if old else setattr(glossary, '_PATH', None), glossary._CACHE.update(mtime=None),
+                                 (self.data / 'preferences' / 'glossary.json').unlink(missing_ok=True)))
+        glossary.add('Andi', 'Andy')
+        cid = self.clip(1)
+        self.complete.return_value = answer(title='Andi gana', description='Andi se pelea.', hashtags=['andi', 'casa'])
+        j = self.regenerate(cid).json()
+        self.assertEqual((j['title'], j['description'], j['hashtags']), ('Andy gana', 'Andy se pelea.', ['Andy', 'casa']))
+        self.assertEqual(j['post_text'], 'Andy gana\n\nAndy se pelea.\n\n#Andy #casa')
+        settings = json.loads(self.bytes_of(cid))['settings']
+        self.assertEqual((settings['title'], settings['post_caption']), ('Andy gana', 'Andy gana\n\nAndy se pelea.\n\n#Andy #casa'))
+
+    def test_two_regenerations_never_overlap(self):
+        first, second = self.clip(1), self.clip(2)
+        entered, release, calls = threading.Event(), threading.Event(), []
+
+        def slow(*a, **kw):
+            calls.append(1)
+            entered.set()
+            release.wait(WAIT)
+            return answer()
+        self.complete.side_effect = slow
+        replies = {}
+        workers = [threading.Thread(target=lambda c=c: replies.update({c: self.regenerate(c).status_code})) for c in (first, second)]
+        workers[0].start()
+        self.assertTrue(entered.wait(WAIT))
+        workers[1].start()
+        workers[1].join(0.5)      # a second request that is not held would have called the model by now
+        self.assertEqual(len(calls), 1)
+        release.set()
+        for w in workers:
+            w.join(WAIT)
+        self.assertEqual((len(calls), replies), (2, {first: 200, second: 200}))
+
+    def test_record_is_replaced_through_a_temp_file_in_the_same_folder(self):
+        cid = self.clip(1)
+        with patch('live_routes.os.replace', wraps=os.replace) as replace:
+            self.assertEqual(self.regenerate(cid).status_code, 200)
+        (src, dst), = [c.args for c in replace.call_args_list]
+        self.assertEqual((Path(dst), Path(src).parent), (self.data / (cid + '.json'), self.data))
+        self.assertNotEqual(Path(src), Path(dst))
+        self.assertFalse(Path(src).exists())
+
+    def test_clip_deleted_during_the_model_call_is_not_written(self):
+        cid = self.clip(1)
+        before = self.bytes_of(cid)
+
+        def delete_then_answer(*a, **kw):
+            (self.data / (cid + '.mp4')).unlink()      # the janitor removes the clip while the model thinks
+            return answer()
+        self.complete.side_effect = delete_then_answer
+        r = self.regenerate(cid)
+        self.assertEqual((r.status_code, r.json()['detail']), (404, GONE))
+        self.assertEqual(self.bytes_of(cid), before)
+        self.assertEqual(self.store.clip(cid)['provisional'], 1)
+        self.assertEqual([f.name for f in self.data.iterdir() if f.suffix == '.tmp'], [])
 
     def test_regenerate_without_the_clip_database_is_503(self):
         with patch.object(self.A, 'STORE', None), patch.object(self.A, 'STORE_TRIED', True):
