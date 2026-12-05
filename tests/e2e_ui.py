@@ -2743,7 +2743,8 @@ def check_activity_stable(args):
                 step["n"] += 1  # the server rewrites `updated` of a running job on every poll
                 route.fulfill(json={"paused": False, "jobs": [
                     job("q2", "error", "https://www.youtube.com/watch?v=BBBBBBBBBBB", stage="Rendering clips", error="ERROR: [youtube] BBBBBBBBBBB: Video unavailable"),
-                    job("q3", "running", "https://www.youtube.com/watch?v=CCCCCCCCCCC", stage="Rendering clips", child="c" * 32)]})
+                    job("q3", "running", "https://www.youtube.com/watch?v=CCCCCCCCCCC", stage="Rendering clips", child="c" * 32),
+                    job("q4", "queued", "https://www.youtube.com/watch?v=DDDDDDDDDDD", stage=f"Position {step['n']}")]})  # its own text changes on every poll
 
             progress = {"n": 0}
 
@@ -2771,6 +2772,20 @@ def check_activity_stable(args):
             after = page.evaluate("""() => ({ y: scrollY, activity: [...document.querySelectorAll('#activity-list .error-box details')].map(d => d.open),
               queue: [...document.querySelectorAll('#queue-list .error-box details')].map(d => d.open), max: document.documentElement.scrollHeight - innerHeight })""")
             info[theme] = {"scroll_before": before, "scroll_after": after["y"], "page_scrolls": after["max"] > 200, "percentages_seen": len(seen), "queue_polls": step["n"]}
+            # keyboard focus survives the polls: on a row that did not change, and on one whose own text changes every poll
+            def held(selector):
+                page.focus(selector)
+                p0, q0 = progress["n"], step["n"]
+                deadline = time.time() + 15
+                while (progress["n"] < p0 + 1 or step["n"] < q0 + 2) and time.time() < deadline:
+                    page.wait_for_timeout(200)
+                page.wait_for_timeout(400)  # let the poll's update land
+                return page.evaluate("(sel) => document.activeElement.matches(sel)", selector)
+            for name, selector in (("Retry in Activity", '#activity-list .arow.bad button[data-act="retry"]'), ("Details in Activity", "#activity-list .error-box summary"),
+                                   ("Details in the queue", "#queue-list .queue-item .error-box summary"), ("Copy text in the queue", "#queue-list .queue-item .error-box .error-copy"),
+                                   ("Cancel on a queue row whose text changes", "#queue-list .queue-item:last-child > button")):
+                if not held(selector):
+                    failures.append({"theme": theme, "step": "keyboard focus stays put across refreshes", "on": name})
             if after["max"] <= 200:
                 failures.append({"theme": theme, "step": "the page is tall enough to scroll", "max_scroll": after["max"]})
             if len(seen) < 4:

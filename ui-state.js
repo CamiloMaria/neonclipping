@@ -95,19 +95,27 @@ function jobStatus(status) { return JOB_STATUS[status] || status; }
 function jobKind(kind) { return kind === 'make' ? 'Make clips' : kind; }
 
 // Puts a list's rows into its host while a job keeps changing some of them. A row whose signature did not change keeps its
-// node, so an error box the person opened stays open; a new or changed row is built detached (showError scrolls its host
-// into view, and only an attached node moves the page). `cache` is the caller's Map, one per list.
+// node, and stays where it is: only the rows that went away are removed and only new or changed ones are inserted, so keyboard
+// focus and an opened error box inside an untouched row survive every poll. A changed row is built detached (showError scrolls
+// its host into view, and only an attached node moves the page); when the focus was inside the row it replaces, it moves to the
+// same control of the new one. `cache` is the caller's Map, one per list.
 function mountRows(host, cache, rows) {
+  const active = typeof document !== 'undefined' ? document.activeElement : null;
+  let refocus = null;
   const nodes = rows.map(row => {
     const hit = cache.get(row.key);
     if (hit && hit.sig === row.sig) return hit.node;
     const node = row.build();
+    if (hit && active && hit.node.contains && hit.node.contains(active)) refocus = { node, at: [...hit.node.querySelectorAll(FOCUSABLE)].indexOf(active) };
     cache.set(row.key, { sig: row.sig, node });
     return node;
   });
-  const keep = new Set(rows.map(row => row.key));
+  const keep = new Set(rows.map(row => row.key)), mine = new Set(nodes);
   for (const key of [...cache.keys()]) if (!keep.has(key)) cache.delete(key);
-  host.replaceChildren(...nodes);
+  for (const old of [...host.childNodes]) if (!mine.has(old)) host.removeChild(old);
+  nodes.forEach((node, i) => { if (host.childNodes[i] !== node) host.insertBefore(node, host.childNodes[i] || null); });
+  const target = refocus && refocus.at >= 0 && refocus.node.querySelectorAll(FOCUSABLE)[refocus.at];
+  if (target) target.focus();
 }
 
 if (typeof module !== 'undefined') module.exports = { primaryFor, captionText, jobStatus, jobKind, mountRows, looksLikeLink };

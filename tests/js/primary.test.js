@@ -51,7 +51,11 @@ test('a job of the queue shows words the dictionary has, not the ones the server
 });
 
 const { mountRows } = require('../../ui-state.js');
-const fakeHost = () => ({ kids: [], replaceChildren(...n) { this.kids = n; } });
+// the part of a DOM node list that mountRows uses; `moves` counts the nodes it had to insert, so a poll that changes nothing is seen
+const fakeHost = () => ({ kids: [], moves: 0,
+  get childNodes() { return this.kids; },
+  removeChild(n) { this.kids.splice(this.kids.indexOf(n), 1); },
+  insertBefore(n, ref) { const at = this.kids.indexOf(n); if (at >= 0) this.kids.splice(at, 1); this.kids.splice(ref ? this.kids.indexOf(ref) : this.kids.length, 0, n); this.moves++; } });
 test('mountRows keeps the node of a row whose signature did not change', () => {
   const host = fakeHost(), cache = new Map();
   let built = 0;
@@ -72,6 +76,20 @@ test('mountRows forgets a row that left the list and keeps the order of the new 
   assert.deepEqual(host.kids.map(n => n.key), ['b']);
   mountRows(host, cache, [row('b', 1), row('a', 1)]);
   assert.deepEqual(host.kids.map(n => n.key), ['b', 'a']);
+});
+
+test('mountRows touches no node when nothing changed, and only the changed row when one did', () => {
+  const host = fakeHost(), cache = new Map();
+  const row = (key, sig) => ({ key, sig, build: () => ({ key, sig }) });
+  mountRows(host, cache, [row('a', 1), row('b', 1), row('c', 1)]);
+  host.moves = 0;
+  mountRows(host, cache, [row('a', 1), row('b', 1), row('c', 1)]);
+  assert.equal(host.moves, 0, 'an unchanged list is left alone');
+  const [a, , c] = host.kids;
+  mountRows(host, cache, [row('a', 1), row('b', 2), row('c', 1)]);
+  assert.equal(host.moves, 1, 'one changed row, one insert');
+  assert.deepEqual([host.kids[0] === a, host.kids[2] === c], [true, true]);
+  assert.deepEqual(host.kids.map(n => n.key), ['a', 'b', 'c']);
 });
 
 const { looksLikeLink } = require('../../ui-state.js');
