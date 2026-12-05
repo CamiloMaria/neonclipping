@@ -224,6 +224,20 @@ spike detector uses, so what the card shows is what the detector sees.
 - **Navigation.** 36px items with a hue-coloured icon and a mono group label; the active item lifts onto `panel` with a hairline. While Create clips shows the live source, En vivo is the active item; with a video, Crear clips is.
 - **Menu and toast.** `panel` with a hairline and the stronger shadow.
 - **Errors.** An icon, the text and, when there is detail, a disclosure; never colour alone.
+- **Field message.** A problem with one input (an empty or invalid link) is a line of `text` with a `danger` icon directly under that input, tied to it with
+  `aria-invalid` and `aria-describedby`, and it clears as soon as the value is valid. Text that is not a full link does not light the
+  filled primary.
+- **Right bar.** It exists on Create clips only (hidden on every other view). Its empty text names the current source (video or live),
+  and during a live session it lists that session as a row. The one Make clips button is the composer's; the bar has none.
+- **Rows that update while a job runs** (Activity, the queue) keep each row's node while its content is unchanged, so an opened error
+  detail and the scroll position stay put; changed rows are built detached.
+- **Warning note.** A condition that blocks editing (the clip's source video is gone) is a box in the `warning` tint (icon, cause and what the
+  person can do), and the edit tools stay disabled; a library with no clips shows an empty state with Create clips instead of the editor.
+- **Phone access** is a status row (off or on, the addresses, the PIN with its New PIN button), not a paragraph; the long explanation is
+  behind a "How it works" disclosure.
+- **My clips.** The clip grid comes first; the timeline studio and publish panels sit below it, and with no clips only the empty state shows.
+- **First paint.** `index.html` carries the static shells and an inline gate that keeps the body hidden until the language and the
+  ordered inits are done (2.5s fallback), so the page never shows English or moves after the first visible frame.
 
 ## Content
 
