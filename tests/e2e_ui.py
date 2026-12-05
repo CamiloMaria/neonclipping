@@ -115,9 +115,15 @@ JS_CONTRAST = r"""
   const DEPICTIONS = [
     '.ed-style .demo',  // editor caption-style samples: inline colours per style, on the dark --media tile
   ];
-  const fail = [], skipped = [], seen = new Set(); let total = 0, depictions = 0;
+  // Inactive components are exempt from the contrast rule (WCAG 1.4.3): these panels are dimmed and inert on purpose.
+  // Explicit selectors only, each with its reason.
+  const INACTIVE = [
+    '#clip-editor-view.ed-dead [inert]',  // the clip editor's tools while the clip's source video is gone: dimmed, not focusable, the warning above them says why
+  ];
+  const fail = [], skipped = [], seen = new Set(); let total = 0, depictions = 0, inactive = 0;
   for (const { el, s } of texts()) {
     if (DEPICTIONS.some(sel => el.closest(sel))) { depictions++; continue; }
+    if (INACTIVE.some(sel => el.closest(sel))) { inactive++; continue; }
     total++;
     let opacity = 1;
     for (let e = el; e; e = e.parentElement) opacity *= parseFloat(getComputedStyle(e).opacity);
@@ -134,7 +140,7 @@ JS_CONTRAST = r"""
       fail.push({ el: hint(el), text: s.slice(0, 60), ratio: +worst.r.toFixed(2), fg: worst.fg.slice(0, 3).map(Math.round), bg: worst.bg.slice(0, 3).map(Math.round) });
     }
   }
-  return { total, depictions, unresolved: skipped.length, unresolved_elements: skipped, failures: fail };
+  return { total, depictions, inactive, unresolved: skipped.length, unresolved_elements: skipped, failures: fail };
 }
 """
 
@@ -1447,6 +1453,7 @@ def check_live_panel(args):
         expect(page, "Create clips keeps the last mode", visible=False, urlVisible=True, pressed=["video"])
         side_click(page, "#side-live")
         expect(page, "sidebar Live", visible=True, pane=False, urlVisible=False, pressed=["live"], stored="live", nav=["side-live"])
+        page.click('#input-seg [data-mode="video"]')
         side_click(page, '[data-view="editor"]')
         expect(page, "Create clips lights its own item", nav=["editor"])
         side_click(page, "#side-live")
