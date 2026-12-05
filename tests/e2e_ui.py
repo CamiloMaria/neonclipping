@@ -1736,7 +1736,7 @@ def check_errors(args):
 
 JS_LIVE_CARD = """() => { const q = id => document.getElementById(id), card = q('live-card'), o = el => window.I18n ? I18n.original(el) : el.textContent;
   return { phase: card.dataset.phase, shown: __e2e.shown(card), chip: o(q('live-phase')).trim(), chipShown: q('live-phase').textContent.trim(),
-    hasSpikes: !!q('lv-spikes'), text: q('live-panel').textContent, hypeInfo: o(q('lv-hype-info')).trim(), line: o(q('live-stats')).trim(), lineShown: q('live-stats').textContent.trim(), bars: q('live-barcode').children.length,
+    hasSpikes: !!q('lv-spikes'), text: (() => { const c = q('live-panel').cloneNode(true); const g = c.querySelector('#live-grid'); if (g) g.remove(); c.querySelectorAll('*').forEach(e => e.append(' ')); return c.textContent; })(), hypeInfo: o(q('lv-hype-info')).trim(), line: o(q('live-stats')).trim(), lineShown: q('live-stats').textContent.trim(), bars: q('live-barcode').children.length,
     cuts: q('live-barcode').querySelectorAll('i.cut').length, nowOff: q('live-now').disabled, stopOff: q('live-stop').disabled,
     cutH: Math.max(0, ...[...q('live-barcode').querySelectorAll('i.cut')].map(b => parseFloat(b.style.height))),
     normalMax: Math.max(0, ...[...q('live-barcode').querySelectorAll('i:not(.cut)')].map(b => parseFloat(b.style.height))),
