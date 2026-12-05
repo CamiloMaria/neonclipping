@@ -337,6 +337,7 @@
     ui.undo.replaceChildren(make('span', '', T('inbox.discarded')), button('btn-text', T('action.undo'), () => undo(S.undo.id)),
       button('btn-text', T('tab.discarded_short'), () => { S.tab = 'discarded'; load(); }));
   }
+  let shownErr = null;
   function render() {
     renderChrome();
     const showClip = S.state === 'ready' && S.tab === 'new' && !S.listOpen && S.queue.selected && S.items[S.queue.selected] && !isGone(S.queue.selected) && !S.queue.decided.includes(S.queue.selected);
@@ -369,15 +370,19 @@
     }
     ui.error.hidden = !S.err;
     const errSig = S.err ? [lang, S.err.text, S.err.detail || '', !!S.err.retry].join('#') : '';
-    if (ui.error.dataset.sig !== errSig) {
+    // every new failure is its own event: an identical second one is announced again, while a poll that failed nothing leaves the box alone
+    if (ui.error.dataset.sig !== errSig || shownErr !== S.err) {
       ui.error.dataset.sig = errSig;
+      shownErr = S.err;
       ui.error.replaceChildren();
-      if (S.err) {
-        ui.error.append(make('p', '', S.err.text));
-        if (S.err.detail) { const d = make('details'); d.append(make('summary', '', T('action.details')), make('pre', '', S.err.detail)); ui.error.append(d); }
-        if (S.err.retry) { const wrap = make('div', 'error-actions'); wrap.append(button('secondary', T('action.retry'), () => { const retry = S.err.retry; S.err = null; retry(); })); ui.error.append(wrap); }
-      }
+      const shown = S.err;
+      if (shown) setTimeout(() => { if (shownErr === shown) fillError(shown); }, 50);
     }
+  }
+  function fillError(err) {
+    ui.error.append(make('p', '', err.text));
+    if (err.detail) { const d = make('details'); d.append(make('summary', '', T('action.details')), make('pre', '', err.detail)); ui.error.append(d); }
+    if (err.retry) { const wrap = make('div', 'error-actions'); wrap.append(button('secondary', T('action.retry'), () => { S.err = null; err.retry(); })); ui.error.append(wrap); }
   }
 
   function mount() {
