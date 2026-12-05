@@ -2,7 +2,17 @@ body:has(#clip-editor-view:not([hidden])){padding-right:0}
 body:has(#clip-editor-view:not([hidden])) :is(main > header,main > footer,#readiness,#update-bar,.right-bar){display:none}
 #clip-editor-view{display:grid;grid-template-columns:minmax(120px,160px) minmax(0,1fr) minmax(240px,320px);grid-template-areas:"title title title" "list timeline preview" "list tools preview" "list words preview";gap:14px;align-items:start}
 .ed-grid{display:contents}
-#clip-editor-view>.library-heading{grid-area:title;margin:0 0 6px}
+#clip-editor-view>.ed-top{grid-area:title;display:flex;flex-direction:column;gap:12px}
+.ed-top>.library-heading{margin:0 0 6px}
+.ed-warn{display:grid;grid-template-columns:20px minmax(0,1fr);gap:4px 10px;align-items:start;padding:12px 14px;border:1px solid var(--warn-line);border-radius:var(--r-md);background:var(--warn-bg);color:var(--text)}
+.ed-warn[hidden]{display:none}
+.ed-warn::before{content:"!";grid-row:1;grid-column:1;display:grid;place-items:center;width:20px;height:20px;margin-top:1px;border:2px solid var(--warn-fg);border-radius:50%;box-sizing:border-box;color:var(--warn-fg);font:700 12px/1 var(--font-sans)}
+.ed-warn p{grid-column:2;margin:0;font-size:13px;line-height:1.5}
+.ed-warn .mini-btn{grid-column:2;justify-self:start;min-height:36px}
+#clip-editor-view.ed-dead :is(.ed-center,.ed-side,.ed-tl,.ed-words){opacity:.45}
+#clip-editor-view.ed-none{display:block}
+#clip-editor-view.ed-none :is(.ed-list,.ed-center,.ed-side,.ed-tl,.ed-words){display:none}
+#ed-empty[hidden]{display:none}
 #clip-editor-view .panel{margin:0;min-width:0}
 .ed-list{grid-area:list}
 .ed-center{grid-area:preview;position:sticky;top:14px}
@@ -32,8 +42,8 @@ body:has(#clip-editor-view:not([hidden])) :is(main > header,main > footer,#readi
 .ed-row{display:flex;flex-wrap:wrap;gap:6px}
 .ed-chip{border:1px solid var(--hairline);background:var(--sunken);color:inherit;border-radius:10px;padding:6px 11px;cursor:pointer;font-size:13px}
 .ed-chip.on{border-color:var(--brand);background:var(--brand-soft)}
-.ed-styles{display:grid;grid-template-columns:repeat(auto-fill,minmax(112px,1fr));gap:8px}
-.ed-style{border:1px solid var(--hairline);background:var(--media);border-radius:12px;padding:8px 4px 6px;cursor:pointer;color:inherit;display:flex;flex-direction:column;gap:4px;align-items:center}
+.ed-styles{display:grid;grid-template-columns:repeat(auto-fill,minmax(136px,1fr));gap:8px}
+.ed-style{overflow:hidden;min-width:0;border:1px solid var(--hairline);background:var(--media);border-radius:12px;padding:8px 4px 6px;cursor:pointer;color:inherit;display:flex;flex-direction:column;gap:4px;align-items:center}
 .ed-style.on{border-color:var(--brand);box-shadow:0 0 0 1px var(--brand)}
 .ed-style .demo{font-size:13px;white-space:nowrap}
 .ed-style small{color:var(--text-on-media);font-size:13px}
@@ -71,7 +81,7 @@ body:has(#clip-editor-view:not([hidden])) :is(main > header,main > footer,#readi
 .ed-wordlist .w{display:inline-flex;align-items:center;gap:2px;background:var(--sunken);border:1px solid var(--hairline);border-radius:8px;padding:2px 4px}
 .ed-wordlist input{background:transparent;border:0;color:inherit;min-width:24px}
 .ed-wordlist button{background:transparent;border:0;color:var(--text-muted);cursor:pointer}
-.ed-note{color:var(--brand-text)}
+.ed-note{color:var(--text-2)}
 .ed-fixask{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:0 0 10px;padding:8px 12px;border-radius:12px;background:var(--brand-soft);border:1px solid var(--brand)}
 .ed-fixask s,.ed-gloss s{color:var(--text-muted)}.ed-fixask b{color:var(--brand-text)}.ed-fixask small{color:var(--text-muted)}
 html body .ed-fixask .mini-btn.hot,html body .ed-gloss-add .mini-btn{border-color:var(--brand)!important;font-weight:600}  /* outlined: Export changes is the view's one filled button */

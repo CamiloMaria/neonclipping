@@ -558,6 +558,28 @@ def update_states(page):
     page.evaluate(JS_LIB)
 
 
+SOURCE_GONE = "The original video is no longer on this computer, so this clip cannot be edited."
+
+
+def clip_editor_states(page):
+    """The clip editor whose source video is gone (its tools inert, a warning with what to do) and with no clips at all (an empty state with an action)."""
+    page.route(re.compile(r"/clips/[0-9a-f]{32}/edit$"), lambda r: r.fulfill(status=409, json={"detail": SOURCE_GONE}))
+    page.locator(".ed-clip").nth(1).click()
+    located(page, "wait_for_selector", "#ed-missing:not([hidden])", state="visible")
+    page.wait_for_timeout(200)
+    yield "view:clip-editor/source-missing"
+    page.unroute_all()
+    page.route(re.compile(r"/library$"), lambda r: r.fulfill(json=[]))
+    page.locator("#ed-sort").click()
+    located(page, "wait_for_selector", "#ed-empty:not([hidden])", state="visible")
+    page.wait_for_timeout(200)
+    yield "view:clip-editor/empty"
+    page.unroute_all()
+    page.reload()
+    settle(page)
+    page.evaluate(JS_LIB)
+
+
 def states(page):
     """Visit every sidebar view with its Advanced tabs, then every sidebar dialog with its tabs."""
     views = page.eval_on_selector_all("[data-view]", "els => els.map(e => e.dataset.view)")
@@ -608,6 +630,7 @@ def states(page):
     page.wait_for_timeout(300)
     yield "view:clip-editor"
     yield from click_tabs(page, ".ed-tabs button", "view:clip-editor")
+    yield from clip_editor_states(page)
     if views:
         side_click(page, f'[data-view="{views[0]}"]')
     for opener in DIALOG_OPENERS:
@@ -1638,7 +1661,7 @@ def check_errors(args):
             if not wait_until(page, "!document.querySelector('#library-error .error-box')"):
                 failures.append({"step": "library", "problem": "the error stays after a successful refresh"})
             # a clip that cannot be opened for editing reports where the person is: My clips, and a creator's clips
-            cannot_edit = "Original source is unavailable. Restore it to edit this clip without downloading again."
+            cannot_edit = "The original video is no longer on this computer, so this clip cannot be edited."
             page.route(re.compile(r"/library$"), lambda r: r.fulfill(json=[dict(c, settings=dict(c["settings"], creator="c1")) for c in walker_clips()]))
             page.route(re.compile(r"/creators$"), lambda r: r.fulfill(json=walker_creators()) if r.request.method == "GET" else r.fallback())
             page.route(re.compile(r"/clips/[^/]+/edit$"), lambda r: r.fulfill(status=409, json={"detail": cannot_edit}))
@@ -3016,12 +3039,79 @@ def check_link_field(args):
     return not failures, {"failures": failures}
 
 
+# --- the clip editor: no source, no clips, and caption samples that fit their tiles --------------------------------------------------------------------
+def check_clip_editor(args):
+    failures = []
+    with sync_playwright() as p:
+        browser = p.chromium.launch(executable_path=args.chromium or chromium_path(), headless=True)
+        for theme in args.themes or ALL_THEMES:
+            for width in (1440, 390):
+                at = f"{theme} {width}"
+                ctx = browser.new_context(viewport={"width": width, "height": 900 if width > 600 else 844})
+                ctx.add_init_script("localStorage.setItem('nc_auto_update','0');")
+                walker_data(ctx)
+                page = ctx.new_page()
+                watch(page)
+                page.set_default_timeout(8000)
+                page.goto(f"{args.base}/?theme={theme}")
+                settle(page)
+                page.evaluate(JS_LIB)
+                side_click(page, CLIP_EDITOR_NAV)
+                located(page, "wait_for_selector", ".ed-clip", state="visible")
+                page.locator(".ed-clip").first.click()
+                located(page, "wait_for_function", "document.querySelectorAll('.ed-swatch').length > 0")
+                # the caption samples fit inside their tiles (a sample is a picture of burned-in text, so it is measured against its tile, not read)
+                page.locator('.ed-tabs [data-tab="captions"]').click()
+                page.wait_for_timeout(300)
+                over = page.evaluate("""() => [...document.querySelectorAll('.ed-style')].map(t => { const a = t.getBoundingClientRect(), d = t.querySelector('.demo').getBoundingClientRect();
+                  return { style: t.dataset.style, tile: Math.round(a.width), demo: Math.round(d.width), outside: Math.round(Math.max(a.left - d.left, d.right - a.right, 0)) }; }).filter(x => x.outside > 0 || x.demo > x.tile)""")
+                one = page.evaluate("document.querySelector('.ed-style[data-style=oneword] .demo').textContent.trim()")
+                if over or one != "HISTORIA":
+                    failures.append({"at": at, "step": "caption samples fit their tiles and one word shows one word", "overflowing": over, "oneword": one})
+                # the source video is gone
+                page.route(re.compile(r"/clips/[0-9a-f]{32}/edit$"), lambda r: r.fulfill(status=409, json={"detail": SOURCE_GONE}))
+                page.locator(".ed-clip").nth(1).click()
+                located(page, "wait_for_selector", "#ed-missing:not([hidden])", state="visible")
+                got = page.evaluate("""() => ({ text: __e2e.collapse(document.getElementById('ed-missing').innerText),
+                  inert: ['#ed-split', '#ed-play', '#ed-in', '#ed-out', '[data-pa=drop]', '[data-pa=dup]', '#ed-export'].map(s => [s, !!document.querySelector(s).closest('[inert]')]).filter(x => !x[1]).map(x => x[0]),
+                  go: __e2e.collapse(document.getElementById('ed-missing-go').textContent), restore: /Restaur/.test(document.getElementById('clip-editor-view').innerText) })""")
+                if "ya no está en esta computadora" not in got["text"] or "Mis clips" not in got["text"] or got["restore"] or got["go"] != "Abrir Mis clips":
+                    failures.append({"at": at, "step": "the note says what the person can do and offers no restore", "got": got})
+                if got["inert"]:
+                    failures.append({"at": at, "step": "the edit tools are inert while there is no source video", "live": got["inert"]})
+                page.click("#ed-missing-go")
+                if not page.evaluate("document.getElementById('library-view').checkVisibility()"):
+                    failures.append({"at": at, "step": "the note's action opens My clips"})
+                page.unroute_all()
+                # a clip that has its source again unlocks the tools
+                side_click(page, CLIP_EDITOR_NAV)
+                located(page, "wait_for_selector", ".ed-clip", state="visible")
+                page.locator(".ed-clip").first.click()
+                located(page, "wait_for_function", "document.getElementById('ed-missing').hidden && !document.querySelector('#ed-split').closest('[inert]') && document.querySelectorAll('.ed-swatch').length > 0")
+                page.wait_for_timeout(600)  # the list the open clip refreshes must be answered before the library is emptied
+                # no clips at all: an empty state with Create clips, not the editor
+                page.route(re.compile(r"/library$"), lambda r: r.fulfill(json=[]))
+                page.locator("#ed-sort").click()
+                located(page, "wait_for_selector", "#ed-empty:not([hidden])", state="visible")
+                got = page.evaluate("""() => ({ shown: ['.ed-tl', '.ed-center', '.ed-side', '.ed-words', '.ed-list'].filter(s => __e2e.shown(document.querySelector(s))),
+                  action: __e2e.collapse(document.querySelector('#ed-empty button').textContent), primary: document.querySelector('#ed-empty button').classList.contains('btn-primary'),
+                  text: __e2e.collapse(document.getElementById('ed-empty').querySelector('p').textContent), warning: __e2e.shown(document.getElementById('ed-missing')) })""")
+                if got["shown"] or got["warning"] or got["action"] != "Crear clips" or not got["primary"] or "Todavía no hay nada que editar" not in got["text"]:
+                    failures.append({"at": at, "step": "no clips: an empty state with a Create clips action", "got": got})
+                page.click("#ed-empty-go")
+                if not page.evaluate("document.getElementById('editor-view').checkVisibility()"):
+                    failures.append({"at": at, "step": "the empty state's action opens Create clips"})
+                ctx.close()
+        browser.close()
+    return not failures, {"failures": failures}
+
+
 CHECKS = {"views": check_views, "overflow": check_overflow, "contrast": check_contrast,
           "inventory": check_inventory, "crawl": check_crawl, "primaries": check_primaries, "primaries-by-state": check_primaries_by_state,
           "live-panel": check_live_panel, "live-card": check_live_card, "sys-pill": check_sys_pill, "i18n": check_i18n,
           "appearance": check_appearance, "errors": check_errors, "library": check_library,
           "keyboard": check_keyboard, "touch-targets": check_touch_targets, "labels-wrap": check_labels_wrap, "create-order": check_create_order,
-          "activity-stable": check_activity_stable, "load": check_load, "rail": check_rail, "live-form": check_live_form, "link-field": check_link_field}
+          "activity-stable": check_activity_stable, "load": check_load, "rail": check_rail, "live-form": check_live_form, "link-field": check_link_field, "clip-editor": check_clip_editor}
 
 
 def main():

@@ -8,7 +8,7 @@
   async function req(path, body) {
     const r = await fetch(path, body === undefined ? {} : { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
     const j = await r.json().catch(() => ({}));
-    if (!r.ok) throw new Error(typeof j.detail === 'string' ? j.detail : 'Request failed');
+    if (!r.ok) throw Object.assign(new Error(typeof j.detail === 'string' ? j.detail : 'Request failed'), { status: r.status });
     return j;
   }
 
@@ -86,7 +86,9 @@
   function build() {
     const sec = document.createElement('section');
     sec.id = 'clip-editor-view'; sec.hidden = true;
-    sec.innerHTML = '<section class="library-heading"><h2>Clip editor</h2><span class="ed-note" id="ed-note" role="status"></span></section>' +
+    sec.innerHTML = '<div class="ed-top"><section class="library-heading"><h2>Clip editor</h2><span class="ed-note" id="ed-note" role="status"></span></section>' +
+      '<div class="ed-warn" id="ed-missing" role="status" hidden><p id="ed-missing-why"></p><p>The finished clip is still in My clips. To change it, make it again from its video link.</p><button type="button" class="mini-btn" id="ed-missing-go">Open My clips</button></div>' +
+      '<div class="empty-state panel" id="ed-empty" hidden><p>There is nothing to edit yet. Make a clip first and it appears here.</p><button type="button" class="btn-primary" id="ed-empty-go">Create clips</button></div></div>' +
       '<div class="ed-grid"><aside class="ed-list panel"><button type="button" class="mini-btn" id="ed-sort">Sort: newest</button><div id="ed-list"></div></aside>' +
       '<div class="ed-center panel"><div class="ed-stage" id="ed-stage"><canvas id="ed-canvas" width="540" height="960"></canvas><div class="ed-safe" id="ed-safe" hidden></div><div class="ed-cap" id="ed-cap" title="Drag up or down to move the captions"></div></div>' +
       '<div class="ed-bar"><button class="mini-btn" id="ed-play" aria-label="Play or pause">▶</button><span id="ed-clock" class="muted">0:00.0 / 0:00.0</span><button class="mini-btn" id="ed-undo" disabled>↶</button><button class="mini-btn" id="ed-redo" disabled>↷</button>' +
@@ -104,6 +106,8 @@
     $('library-view').after(sec);
     $('ed-tabs').innerHTML = [['captions', 'Captions'], ['framing', 'Framing'], ['audio', 'Audio'], ['effects', 'Effects']].map(([k, n]) => '<button type="button" data-tab="' + k + '">' + n + '</button>').join('');
     $('ed-tabs').onclick = e => { const b = e.target.closest('[data-tab]'); if (b) { tab = b.dataset.tab; drawPane(); paint(); } };
+    $('ed-missing-go').onclick = () => document.querySelector('[data-view="library"]').click();
+    $('ed-empty-go').onclick = () => document.querySelector('[data-view="editor"]').click();
     $('ed-sort').onclick = () => { sortBest = !sortBest; $('ed-sort').textContent = 'Sort: ' + (sortBest ? 'best first' : 'newest'); loadList(); };
     $('ed-undo').onclick = () => jump(undo, redo); $('ed-redo').onclick = () => jump(redo, undo);
     $('ed-reset').onclick = () => commit(() => { st = JSON.parse(original); });
@@ -145,18 +149,28 @@
     wireStage(); wireLane();
   }
 
+  const sec = () => $('clip-editor-view');
+  // The tools work on the source video: with it gone they are inert and the note says what the person can do (the app has no way to bring a deleted source back).
+  function sourceGone(message) {
+    $('ed-missing-why').textContent = message || '';
+    $('ed-missing').hidden = !message;
+    sec().classList.toggle('ed-dead', !!message);
+    for (const panel of sec().querySelectorAll('.ed-center,.ed-side,.ed-tl,.ed-words')) panel.inert = !!message;
+  }
   async function loadList() {
     try {
       const lib = await req('/library');
       clips = (Array.isArray(lib) ? lib : lib.clips || lib.items || []).slice().sort((a, b) => sortBest ? ((b.meta && b.meta.score) || 0) - ((a.meta && a.meta.score) || 0) : (b.created || 0) - (a.created || 0));
     } catch (e) { clips = []; }
-    $('ed-list').innerHTML = clips.length ? clips.map(c => '<button type="button" class="ed-clip' + (c.id === file ? ' on' : '') + '" data-clip="' + c.id + '"><img loading="lazy" src="/cover/' + c.id + '" alt=""><span data-i18n="off">' + esc(String(c.title).slice(0, 44)) + '</span></button>').join('') : '<p class="muted">No clips yet. Make some first.</p>';
+    sec().classList.toggle('ed-none', !clips.length); $('ed-empty').hidden = !!clips.length; // no clips: the empty state, not the editor
+    if (!clips.length) sourceGone(''); // there is no clip left whose source could be missing
+    $('ed-list').innerHTML = clips.length ? clips.map(c => '<button type="button" class="ed-clip' + (c.id === file ? ' on' : '') + '" data-clip="' + c.id + '"><img loading="lazy" src="/cover/' + c.id + '" alt=""><span data-i18n="off">' + esc(String(c.title).slice(0, 44)) + '</span></button>').join('') : '';
   }
 
   async function openClip(id) {
     if (dirty() && !confirm('Leave this clip? Your unsaved changes stay as a draft and come back when you reopen it.')) return;
-    note('Loading…');
-    try { info = await req('/clips/' + id + '/edit'); } catch (e) { note(e.message); return; }
+    note('Loading…'); sourceGone('');
+    try { info = await req('/clips/' + id + '/edit'); } catch (e) { if (e.status === 409) { note(''); sourceGone(e.message); } else note(e.message); return; }
     file = info.file;
     const s = info.settings || {};
     const base = info.origin || info.source;
@@ -379,7 +393,7 @@
     const pane = $('ed-pane'); if (!st) { pane.innerHTML = '<p class="muted">Pick a clip on the left.</p>'; return; }
     if (tab === 'captions') {
       pane.innerHTML = '<label class="ed-chk"><input type="checkbox" data-key="captions"' + (st.captions ? ' checked' : '') + '> Captions on</label>' +
-        '<div class="ed-styles">' + Object.entries(STYLES).map(([k, [n, base, hi]]) => '<button type="button" class="ed-style' + (st.caption_style === k ? ' on' : '') + '" data-style="' + k + '"><span class="demo" data-i18n="off"><span style="' + base + '">TU </span><span style="' + base + ';' + hi + '">HISTORIA</span></span><small>' + n + '</small></button>').join('') + '</div>' +
+        '<div class="ed-styles">' + Object.entries(STYLES).map(([k, [n, base, hi]]) => '<button type="button" class="ed-style' + (st.caption_style === k ? ' on' : '') + '" data-style="' + k + '"><span class="demo" data-i18n="off">' + (k === 'oneword' ? '' : '<span style="' + base + '">TU </span>') + '<span style="' + base + ';' + hi + '">HISTORIA</span></span><small>' + n + '</small></button>').join('') + '</div>' +
         '<h4>Size</h4><div class="ed-row">' + SIZES.map(([n, v]) => chip('data-size="' + v + '"', n, Number(st.caption_size) === v)).join('') + chip('data-size=""', 'Auto', !st.caption_size) + '</div>' +
         '<h4>Words per line</h4><div class="ed-row">' + [1, 2, 3, 4, 5, 6].map(n => chip('data-words="' + n + '"', n, Number(st.caption_max_words) === n)).join('') + '</div>' +
         '<h4>Font</h4><div class="ed-row">' + chip('data-font=""', 'Auto', !st.caption_font) + FONTS.map(f => '<button type="button" class="ed-chip' + (st.caption_font === f ? ' on' : '') + '" data-font="' + f + '" style="font-family:\'' + f + '\'">Aa</button>').join('') + '</div>' +

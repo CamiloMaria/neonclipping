@@ -128,7 +128,7 @@ def attach(app,data,state,probe,export,save):
     def editor(file:str):
         file=latest_file(data,file);record=read_record(data,file);settings=record['settings'];source=record['source']
         if not source.isalnum() or not (data/(source+'.mp4')).exists():
-            raise HTTPException(409,'Original source is unavailable. Restore it to edit this clip without downloading again.')
+            raise HTTPException(409,'The original video is no longer on this computer, so this clip cannot be edited.')
         return {'file':file,'settings':{**settings,'words':saved_words(data,file,record)},
                 'source':{'id':source,**probe(data/(source+'.mp4'))},'origin':(lambda o:{'id':o,**probe(data/(o+'.mp4'))} if o and o.isalnum() and (data/(o+'.mp4')).exists() else None)(settings.get('origin_id')),'video_clips':len(video_files(file,record)),**metadata(file,record)}
 
