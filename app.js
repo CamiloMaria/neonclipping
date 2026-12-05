@@ -387,7 +387,7 @@ async function loadCreators(force){
     speech.append(pick);acts.append(speech);
   }
   if(c.session)mk('Open live view',async()=>{showLiveControls();attachLive(c.session);$('live-box').scrollIntoView({behavior:'smooth'});});
-  mk('Remove',async()=>{if(!confirm('Remove '+c.name+' from your list? Their clips stay in My clips.'))return;await request('/creators/'+c.id+'/remove',{});document.dispatchEvent(new Event('creator-watchlist-change'));await loadCreators(true);});
+  mk('Remove',async()=>{if(!confirm('Remove '+c.name+' from your list? Their saved clips stay in My clips; unreviewed live clips stay in the Bandeja.'))return;await request('/creators/'+c.id+'/remove',{});document.dispatchEvent(new Event('creator-watchlist-change'));await loadCreators(true);});
   const det=document.createElement('details');det.className='creator-feed';const sm=document.createElement('summary');sm.textContent='Clips from '+c.name+' ('+c.clips+')';const grid=document.createElement('div');grid.className='make-grid';
   det.append(sm,grid);det.open=creatorFeedOpen.has(c.id);if(det.open)fillCreatorFeed(c.id,grid).catch(()=>{});
   det.ontoggle=()=>{if(det.open){creatorFeedOpen.add(c.id);fillCreatorFeed(c.id,grid).catch(()=>{});}else creatorFeedOpen.delete(c.id);};
