@@ -17,7 +17,8 @@ WIFI = 'http://192.168.1.10:8770'
 PHONE_ROUTES = ('/live-active', '/media/abc')
 PHONE_REACH = {('GET', '/m'), ('POST', '/m/login'), ('GET', '/manifest.webmanifest'), ('GET', '/phone-icon.svg'),
                ('POST', '/live/start'), ('GET', '/live-active'), ('GET', '/live/{lid}'), ('POST', '/live/{lid}/clip-now'),
-               ('POST', '/live/{lid}/stop'), ('GET', '/media/{id}')}
+               ('POST', '/live/{lid}/stop'), ('GET', '/media/{id}'),
+               ('GET', '/m/bandeja'), ('GET', '/live/inbox'), ('GET', '/live/inbox/items'), ('POST', '/live/inbox/{id}/review')}
 
 
 def concrete(path):
@@ -117,6 +118,19 @@ class PhoneGate(unittest.TestCase):
         c = self.logged_in_phone(71)
         for path in ('/live-active', '/media/' + 'a' * 32, '/live/' + 'a' * 32):
             self.assertNotIn(c.get(path).status_code, (401, 403), path)
+
+    def test_phone_reaches_inbox_routes(self):
+        c = self.logged_in_phone(73)
+        for method, path in (('GET', '/m/bandeja'), ('GET', '/live/inbox'), ('GET', '/live/inbox/items'),
+                             ('POST', '/live/inbox/' + 'a' * 32 + '/review')):
+            r = c.request(method, path, json={'review': 'kept'} if method == 'POST' else None)
+            self.assertNotIn(r.status_code, (401, 403), (method, path))
+        self.assertEqual(c.post('/live/inbox/discard', json={'ids': []}).status_code, 403)
+
+    def test_public_bandeja_assets(self):
+        for path in ('/m/bandeja', '/assets/bandeja-core.js', '/assets/bandeja-phone.js', '/assets/live.css'):
+            self.assertNotIn(self.phone.get(path).status_code, (401, 403), path)
+        self.assertEqual(self.phone.get('/assets/app.js').status_code, 403)
 
     def test_public_pages_need_no_pin(self):
         for path in ('/m', '/manifest.webmanifest', '/phone-icon.svg'):

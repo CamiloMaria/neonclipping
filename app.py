@@ -125,11 +125,12 @@ def text_file(id:str,kind:str):
 def library():
  records=[]
  groups=app.reedit_groups()
+ hidden={r['id'] for r in live_call('clips') or [] if r['review']!='kept'}      # a live clip nobody kept belongs to the inbox, not to the library
  for f in DATA.glob('*.json'):
   if f.name.endswith(('.state.json','.request.json','.words.json')):continue
   try:
    j=json.loads(f.read_text());result=j.get('result',{})
-   if result.get('status')=='done' and not j.get('superseded_by') and (DATA/(f.stem+'.mp4')).exists():
+   if result.get('status')=='done' and not j.get('superseded_by') and f.stem not in hidden and (DATA/(f.stem+'.mp4')).exists():
     st_=j.get('settings',{});sc_=st_.get('viral_score')
     if sc_ is None and isinstance(st_.get('features'),dict):      # older clips: rebuild the score from the saved features
      try:
@@ -1041,6 +1042,9 @@ def live_alerts_received(b:dict):
 def live_health_status():return HEALTH.status() if HEALTH else live_health.idle_status()
 @app.get('/alerts')
 def alerts_page():return HTMLResponse((ROOT/'alerts.html').read_text(encoding='utf-8'))
+
+import types,live_routes
+live_routes.register(app,types.SimpleNamespace(data=DATA,root=ROOT,store=live_store_handle,call=live_call,sessions=lambda:list(LIVE.values()),post_text=post_text))
 
 @app.get('/live/{lid}')
 def live_state(lid:str):
