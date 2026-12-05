@@ -16,6 +16,7 @@
   color-scheme:dark;
   --shell:#141210;--panel-bg:#1C1916;--sunken:#110F0D;--raised:#25211C;--media:#0E0C0B;
   --hairline:#2E2923;--line-strong:#443D34;
+  --control-line:#7A7064;   /* border of inputs and selected tabs: 3.94:1 on --sunken, 3.61:1 on --panel-bg */
   --text:#F3EEE8;--text-2:#CFC7BD;--text-muted:#A39A8F;
   --brand-text:#FFB25C;--accent-text:#FFC857;
   --brand-soft:rgba(255,138,31,.14);
@@ -83,8 +84,8 @@ body:has(#bandeja-view:not([hidden])) :is(main > header, main > footer, #readine
 .lv-root .pill[data-tone=neutral],.lv-root .pill[data-tone=muted]{color:var(--neutral-fg);background:var(--neutral-bg);border-color:var(--neutral-line)}
 .lv-root .seg{display:inline-flex;flex-wrap:wrap;gap:2px;padding:3px;border-radius:10px;background:var(--sunken);border:1px solid var(--hairline)}
 .lv-root .seg button{min-height:44px;padding:0 14px!important;border:0!important;border-radius:7px;background:transparent!important;color:var(--text-muted)!important;font:500 13px/1.2 var(--font-sans)}
-.lv-root .seg button:hover{color:var(--text)!important}
-.lv-root .seg button[aria-pressed=true]{background:var(--panel-bg)!important;color:var(--text)!important;box-shadow:0 0 0 1px var(--line-strong)}
+.lv-root .seg button:hover{background:var(--raised)!important;color:var(--text-2)!important}
+.lv-root .seg button[aria-pressed=true]{background:var(--raised)!important;color:var(--text)!important;box-shadow:0 0 0 1px var(--control-line),inset 0 -3px 0 var(--brand)}
 .lv-root .skeleton{display:block;min-height:1em;border-radius:var(--r-sm);background:linear-gradient(90deg,var(--sunken) 0,var(--raised) 50%,var(--sunken) 100%);background-size:200% 100%;animation:lv-shimmer 1.4s linear infinite}
 @keyframes lv-shimmer{to{background-position:-200% 0}}
 .lv-root .error-box{display:grid;grid-template-columns:20px minmax(0,1fr) auto;gap:6px 10px;align-items:start;box-sizing:border-box;width:100%;margin:6px 0;padding:12px 14px;border:1px solid var(--bad-line);border-radius:var(--r-md);background:var(--bad-bg);color:var(--text);text-align:left}
@@ -205,6 +206,8 @@ body:has(#bandeja-view:not([hidden])) :is(main > header, main > footer, #readine
 .lv-root[data-narrow] .lv-extra[data-open]{display:flex}
 .lv-root[data-narrow] .lv-next{display:inline-flex}
 @media (prefers-reduced-motion:reduce){.lv-root .skeleton,.lv-busy::before{animation:none}}
+/* high-contrast mode drops shadows and backgrounds: the pressed state keeps an outline */
+@media (forced-colors:active){.lv-root .seg button[aria-pressed=true],.lv-root .lv-chip[aria-pressed=true]{outline:2px solid Highlight;outline-offset:-2px}}
 
 /* phone page: one clip at a time, buttons pinned under it, safe-area aware */
 body.lv-phonebody{margin:0;background:var(--shell,#141210)}
@@ -279,7 +282,7 @@ body.lv-phonebody{margin:0;background:var(--shell,#141210)}
 .lv-field{display:flex;flex-direction:column;gap:6px;margin-top:12px}
 .lv-root .lv-label{color:var(--text-2)!important;font:500 13px/1.3 var(--font-sans)}
 .lv-root .lv-hint{color:var(--text-muted);font-size:12px}
-.lv-root .lv-input{box-sizing:border-box;width:100%;min-height:44px;padding:8px 12px;border:1px solid var(--line-strong)!important;border-radius:10px;background:var(--sunken)!important;color:var(--text)!important;font:400 14px/1.4 var(--font-sans)}
+.lv-root .lv-input{box-sizing:border-box;width:100%;min-height:44px;padding:8px 12px;border:1px solid var(--control-line)!important;border-radius:10px;background:var(--sunken)!important;color:var(--text)!important;font:400 14px/1.4 var(--font-sans)}
 .lv-root textarea.lv-input{min-height:72px;resize:vertical}
 .lv-root .lv-input[aria-invalid=true]{border-color:var(--bad-fg)!important}
 .lv-root .lv-error{color:var(--bad-fg);font-size:13px}
