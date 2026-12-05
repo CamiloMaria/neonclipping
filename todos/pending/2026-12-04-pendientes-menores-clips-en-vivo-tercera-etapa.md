@@ -69,3 +69,9 @@ La rama `live-s4s5` (hasta de736b5) pasó la revisión final después de una ron
 
 **README**
 - La frase del gancho no aclara un caso: con modo "título del directo" o "texto propio" pero con título o texto vacío, el gancho queda vacío.
+
+**Prueba real (2026-12-04, unas 2 h sobre el directo, Whisper en CPU)**
+- El título provisional se corta a media frase y sin "…". Ejemplos: "Discusión tensa sobre quién merece reconocimiento y las", "El cubano que tú veas hablando esa estupidez en internet,". Los clips de respaldo duran 30 s fijos y empiezan y terminan a media frase, como se esperaba de un corte por tiempo.
+- Se comprobó que el aviso "Límite de IA alcanzado" llega al teléfono: con el tope diario en 1, el problema salió en unos 4 s y Camilo confirmó el aviso. La parte de quitar el tope y ver que el problema se limpia no se probó en vivo; solo la cubren las pruebas.
+- No se ha hecho ninguna prueba real en Windows con GPU, que es el uso real. Esta se hizo en WSL con Whisper en CPU.
+
