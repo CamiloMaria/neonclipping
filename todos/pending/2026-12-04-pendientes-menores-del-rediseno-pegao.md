@@ -132,6 +132,16 @@ Cambio de textos de videojuegos y "Game sounds" (1890190..677b72c), menores:
 - La línea de encuadres del README y `docs/index.html` ("Made for gamers and streamers") siguen hablando de videojuegos.
 - La preparación de Whisper para hindi (`DEVA_PROMPT`) se reescribió, pero no se ha probado con audio hindi real.
 
+Tarjeta del directo que dice de dónde salen los clips (593366f..a0c58f7), menores:
+
+- La página pública y la guía siguen prometiendo que la app corta un clip en cada pico del chat: `docs/index.html:108` ("cuts a clip around every spike") y `:112` ("clips the chat spikes by itself"), `docs/guide/build_guides.py:261`, y `README.md:227` (los largos del teléfono empiezan "a few seconds before the chat peak"). Desde que el buscador de momentos va en cada sesión, el detector de picos ya no corta nada. Lo mismo dicen el script viejo `live/live_clip.py` y la prueba antigua citada en `README.md:207`.
+- `i18n-es.js` conserva entradas que ya no tienen texto de origen ("Chat spikes", "Watching the chat for spikes.", "Chat spikes only", el patrón "Learning the usual chat speed" y los patrones de la línea de estado con "spikes", con sus ejemplos en `tests/js/pattern-samples.js`). No molestan, pero se pueden limpiar.
+- Nadie que hable español como lengua materna ha revisado los textos nuevos de la tarjeta (por ejemplo "Próxima lectura: ahora", "Modo respaldo: …").
+- La fase `warmup` conserva su id, pero ya se ve igual que `recording`, porque la velocidad normal del chat ya no decide cuándo se corta.
+- `moments.keywords` solo se probó con el transcriptor de prueba (ninguno, leyendo, en pausa). No se ha probado con un transcriptor real que se atrase o se caiga.
+- `test_live_chat_gate.test_armed_only_after_six_non_empty_buckets` falló una vez en una corrida completa (prueba de reloj real) y pasó sola tres veces y en la corrida siguiente.
+- Nada de esto se ha probado con un directo real, y `mobile.html` no se ha recorrido en un navegador.
+
 ## Solución
 
 Sin definir. Cada punto de diseño es un cambio pequeño de CSS. Las preguntas al dueño ya tienen respuesta; lo que queda es trabajo menor.
