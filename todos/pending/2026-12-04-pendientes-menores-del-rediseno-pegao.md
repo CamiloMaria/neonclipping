@@ -142,6 +142,19 @@ Tarjeta del directo que dice de dónde salen los clips (593366f..a0c58f7), menor
 - `test_live_chat_gate.test_armed_only_after_six_non_empty_buckets` falló una vez en una corrida completa (prueba de reloj real) y pasó sola tres veces y en la corrida siguiente.
 - Nada de esto se ha probado con un directo real, y `mobile.html` no se ha recorrido en un navegador.
 
+Mezcla de la Bandeja de main en el rediseño (70b16be..2bb3971), menores:
+
+- Las descargas de la Bandeja se guardan como `pegao-live-<id>.mp4` (`bandeja.js:329`, `:448`, `:537`; `bandeja-phone.js:287`, `:323`). El resto de Pegao nombra las descargas por el título del clip (`fileName()`, como en `mobile.html:113` y en Mis clips).
+- El contador de "Bandeja" en el menú lateral no queda pegado a la derecha: `#side-bandeja .lv-navcount{float:right}` (`live.css:40`) no tiene efecto dentro del `.nav` flex de `pegao.css:101`. El ítem usa además un símbolo de texto, sin el ícono `.ico` ni el `data-hue` de los demás.
+- Un corte fallido en el directo muestra el genérico "Algo falló." con el mensaje original en inglés en Detalles. No hay una entrada del diccionario para "Could not cut the clip from the recording: …".
+- Al editar o descargar un clip del directo ya no se puede desde el panel del directo, como en main. Descargar se hace desde la Bandeja; editar, solo después de Conservar, desde Mis clips. Las estrellas de calificación se quitaron en main a propósito.
+- La primera corrida sembrada de e2e se quedó unos 10 minutos en `primaries-by-state` después de una recarga por "network changed while the page loaded". No se repitió en tres corridas completas posteriores, y no se diagnosticó.
+- No se ha probado la Bandeja con clips de verdad, ni el teléfono por una red local real con PIN.
+- Ninguna prueba fija que el aviso de un corte fallido salga una sola vez por clip: si se quita la guarda `liveFailedSeen.has(i)` (`app.js:507`), el aviso se rehace y hace `scrollIntoView` en cada consulta de 2 s, y la prueba e2e sigue en verde. Hace falta cerrar el aviso, consultar otra vez y comprobar que sigue cerrado.
+- El diccionario tiene `'Could not cut the clip from the recording:'` (`i18n-es.js:1269`), pero el mensaje real lleva detrás el texto de ffmpeg y nunca coincide. Un patrón `/^Could not cut the clip from the recording: (.+)$/` junto a `i18n-es.js:1750` diría qué falló en vez de "Algo falló.".
+- Si un corte falla mientras la sesión está en error (`app.js:507` frente a `:471`), el aviso del clip y el error de la sesión se turnan cada 2 s. Es raro y sigue el patrón de `app.js:514` y `:522`.
+- El commit 99531dc deja en rojo el `crawl` de e2e hasta d340942. En HEAD está bien, pero un `git bisect` que caiga entre los dos vería un fallo falso.
+
 ## Solución
 
 Sin definir. Cada punto de diseño es un cambio pequeño de CSS. Las preguntas al dueño ya tienen respuesta; lo que queda es trabajo menor.
