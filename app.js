@@ -447,7 +447,7 @@ function liveStars(d,file){const stars=document.createElement('div');stars.class
 // ---- Live state card: renderLive turns a server state into the card; livechart.js decides which phase it is
 const PHASE_LABEL={starting:'Starting','chat-connecting':'Recording',warmup:'Recording',recording:'Recording',reconnecting:'Reconnecting',stopped:'Stopped',ended:'Ended',error:'Error'};
 const LIVE_OVER=['stopped','ended','error'],LIVE_CUTTABLE=['chat-connecting','warmup','recording','reconnecting'];
-let liveSamples=[],liveStartingSince=null,liveErrorKey='';
+let liveSamples=[],liveStartingSince=null,liveErrorKey='';const liveFailedSeen=new Set();
 const liveClock=sec=>{const h=Math.floor(sec/3600),m=String(Math.floor(sec%3600/60)).padStart(2,'0'),s=String(sec%60).padStart(2,'0');return h?h+':'+m+':'+s:m+':'+s;};
 // compares with the English the code wrote, not the Spanish on screen, so a poll does not rewrite (and re-announce) an unchanged line
 const setText=(el,text)=>{if((window.I18n?I18n.original(el):el.textContent)!==text)el.textContent=text;};
@@ -484,7 +484,7 @@ function renderLive(s){
 }
 // an error shows once per distinct message until a new session starts, so a poll does not re-open a box the person closed
 function liveFail(e){const key=String(e&&e.message||e);if(key===liveErrorKey)return;liveErrorKey=key;showError($('live-error'),e);}
-function liveReset(){liveSamples=[];liveStartingSince=null;liveErrorKey='';$('live-grid').replaceChildren();$('live-error').replaceChildren();renderLive(null);}
+function liveReset(){liveSamples=[];liveStartingSince=null;liveErrorKey='';liveFailedSeen.clear();$('live-grid').replaceChildren();$('live-error').replaceChildren();renderLive(null);}
 // the sidebar Live item carries a dot while a session is running
 function setLiveDot(on){const top=$('top-live');if(top)top.hidden=!on;const nav=$('side-live');if(!nav)return;let dot=nav.querySelector('.nav-live-dot');
  if(on&&!dot){dot=document.createElement('span');dot.className='nav-live-dot';dot.setAttribute('role','img');dot.setAttribute('aria-label','Live session in progress');nav.append(dot);}
@@ -503,7 +503,8 @@ async function livePoll(){const id=liveId;if(!id)return;
  try{const s=await request('/live/'+id);if(id!==liveId)return;
   if(liveFails){liveFails=0;if(!liveTimer)liveTimer=setInterval(livePoll,2000);}
   liveState=s.status;renderLive(s);
-  if(window.LiveSettings)LiveSettings.recent(s.clips);
+  if(window.LiveSettings)LiveSettings.recent(s.clips.filter(c=>!c.error));      // the list and the counter agree: a failed cut is not a clip
+  s.clips.forEach((c,i)=>{if(!c.error||liveFailedSeen.has(i))return;liveFailedSeen.add(i);liveFail(Object.assign(Error(c.error),{detail:''}));liveErrorKey='';});      // each failed cut is explained once, in the error box
   if(LIVE_OVER.includes(s.status)){$('live-start').disabled=false;if(!s.pending)liveFollow();}
   updatePrimary();}
  catch(e){if(id!==liveId)return;

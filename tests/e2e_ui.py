@@ -1744,7 +1744,8 @@ JS_LIVE_CARD = """() => { const q = id => document.getElementById(id), card = q(
     normalMax: Math.max(0, ...[...q('live-barcode').querySelectorAll('i:not(.cut)')].map(b => parseFloat(b.style.height))),
     startOff: q('live-start').disabled, primary: [...document.querySelectorAll('#live-start, #live-now')].filter(b => b.classList.contains('primary')).map(b => b.id),
     errors: q('live-error').querySelectorAll('.error-box').length, 
-    clips: q('live-grid').querySelectorAll('li').length, cutting: q('lv-cutting').hidden ? '' : o(q('lv-cutting')).trim(),
+    clips: q('live-grid').querySelectorAll('li').length, counter: q('lv-clips').textContent.trim(),
+    errorText: [...q('live-error').querySelectorAll('.error-text')].map(e => e.textContent.trim()), cutting: q('lv-cutting').hidden ? '' : o(q('lv-cutting')).trim(),
     dot: !!document.querySelector('#side-live .nav-live-dot'), boxShown: __e2e.shown(q('live-box')),
     mode: [...document.querySelectorAll('#input-seg button')].filter(b => b.getAttribute('aria-pressed') === 'true').map(b => b.dataset.mode) }; }"""
 NOT_STARTED = dict(nowOff=True, stopOff=False, startOff=True, primary=[])
@@ -1763,7 +1764,7 @@ LIVE_CARD_WANT = {
                              hypeInfo="12 comments in the last 30 s (usual 3 per 10 s) · chat: pytchat is not installed (pip install pytchat)", **CAN_CUT),
     "no-finder": dict(chip="Recording", line="The clip finder has not reported yet. Clip now still works.", clips=0, errors=0, **CAN_CUT),
     "reconnecting": dict(chip="Reconnecting", line="Connection to the stream dropped. Reconnecting (2/5)", **CAN_CUT),
-    "failed-clip": dict(chip="Recording", line=AI_LINE, cuts=1, clips=2, errors=0, **CAN_CUT),
+    "failed-clip": dict(chip="Recording", line=AI_LINE, cuts=1, clips=1, counter="1", errors=1, **CAN_CUT),
     "stopped": dict(chip="Stopped", clips=1, **OVER),
     "ended-with-pending": dict(chip="Ended", line="The stream ended.", cutting="Cutting 2…", **dict(OVER, stopOff=True)),
     "error": dict(chip="Error", line="", errors=1, clips=1, **OVER),
@@ -1810,6 +1811,8 @@ def check_live_card(args):
                     failures.append({"step": name, "problem": "no 'could not connect' message after 90 s", "line": got["line"]})
                 if got["hasSpikes"] or re.search(r"spike|\bpicos?\b|chat peak|explod", got["text"], re.I):
                     failures.append({"step": name, "problem": "the live panel still talks about chat spikes", "hasSpikes": got["hasSpikes"], "text": got["text"]})
+                if name == "failed-clip" and got["errorText"] != ["Algo falló."]:
+                    failures.append({"step": name, "problem": "a failed cut is not explained in Spanish in the live panel", "errorText": got["errorText"]})
                 if name == "warmup" and not 3 <= got["bars"] <= 4:
                     failures.append({"step": name, "problem": "barcode bars", "bars": got["bars"]})
                 if name == "recording" and not (got["cutH"] == 100 and 0 < got["normalMax"] <= 80):
