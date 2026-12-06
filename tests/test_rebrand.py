@@ -30,7 +30,7 @@ def old_brand(line):
 
 
 def served_names():
-    names = ('index.html', 'mobile.html', 'alerts.html', 'campaigns.json')
+    names = ('index.html', 'mobile.html', 'alerts.html', 'bandeja-phone.html', 'campaigns.json')
     src = (ROOT / 'app.py').read_text(encoding='utf-8')
     block = re.search(r"if name not in \(([^)]*)\)", src).group(1)
     return names + tuple(re.findall(r"'([^']+)'", block))
