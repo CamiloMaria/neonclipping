@@ -61,7 +61,7 @@
     let d = $('key-dialog');
     if (!d) { d = document.createElement('dialog'); d.id = 'key-dialog'; d.className = 'key-dialog'; document.body.append(d); }
     d.innerHTML = '<div class="kd-head"><b>⚙ Settings</b><button type="button" class="mt-link" data-kd="close">✕</button></div>' +
-      '<div class="st-tabs"><button type="button" data-st="key"' + (tab === 'key' || !tab ? ' class="on"' : '') + '>🔑 AI key (free)</button><button type="button" data-st="shortcut"' + (tab === 'shortcut' ? ' class="on"' : '') + '>📌 Shortcut</button><button type="button" data-st="auto"' + (tab === 'auto' ? ' class="on"' : '') + '>⚙ Automation</button><button type="button" data-st="look"' + (tab === 'look' ? ' class="on"' : '') + '>🎨 Appearance</button><button type="button" data-st="live"' + (tab === 'live' ? ' class="on"' : '') + '>' + liveTabLabel() + '</button></div><div id="st-body"></div>';
+      '<div class="st-tabs"><button type="button" data-st="key"' + (tab === 'key' || !tab ? ' class="on"' : '') + '>🔑 AI key (free)</button><button type="button" data-st="shortcut"' + (tab === 'shortcut' ? ' class="on"' : '') + '>📌 Shortcut</button><button type="button" data-st="auto"' + (tab === 'auto' ? ' class="on"' : '') + '>⚙ Automation</button><button type="button" data-st="look"' + (tab === 'look' ? ' class="on"' : '') + '>🎨 Appearance</button><button type="button" data-st="live" data-i18n="off"' + (tab === 'live' ? ' class="on"' : '') + '>' + liveTabLabel() + '</button></div><div id="st-body"></div>';
     if (!d.open) d.showModal();
     if (tab === 'shortcut') shortcutPane(); else if (tab === 'auto') autoPane(); else if (tab === 'look') lookPane(); else if (tab === 'live') window.LiveSettings && window.LiveSettings.render($('st-body')); else keyDialog();
   }

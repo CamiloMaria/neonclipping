@@ -981,6 +981,7 @@
     const name = make('span');
     bind(name, 'inbox.title');
     name.className = 'lv-navlabel';
+    name.dataset.i18n = 'off';
     nav.append('▤   ', name, ' ', make('span', 'lv-navcount num'));
     library.after(nav);
     creators.after(buildView());

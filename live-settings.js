@@ -103,7 +103,7 @@
     bar.append(open, health.node);
     box.before(bar);
     const grid = $('live-grid');
-    if (grid) { grid.className = 'lv-root lv-inline lv-recent'; grid.lang = lang; }
+    if (grid) { grid.className = 'lv-root lv-inline lv-recent'; grid.lang = lang; grid.dataset.i18n = 'off'; }
     panel = { bar, open, health, grid, titles: [], shown: null, lastHealth: 0 };
     paintPanel();
     setInterval(panelTick, COUNT_MS);

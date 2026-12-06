@@ -584,7 +584,7 @@ async function loadCreators(force){
   };
   acts.append(cadence);
   if(window.BandejaCore){
-    const speech=document.createElement('label');speech.className='creator-lang';speech.append(document.createTextNode(lvT('creator.language')+' '));
+    const speech=document.createElement('label');speech.className='creator-lang';speech.dataset.i18n='off';speech.append(document.createTextNode(lvT('creator.language')+' '));
     const pick=document.createElement('select');pick.setAttribute('aria-label',lvT('creator.language')+' · '+c.name);
     const savedLang=c.opts?.live_language||'';
     creatorLanguageChoices(savedLang).forEach(([value,text])=>{const option=document.createElement('option');option.value=value;option.textContent=text;pick.append(option);});
