@@ -205,6 +205,7 @@ JS_CRAWL = r"""
   for (const sel of root().querySelectorAll('select')) {
     if (!shown(sel) || sel.closest('[data-i18n="off"]')) continue;
     for (const opt of sel.options) {
+      if (opt.closest('[data-i18n="off"]')) continue;  // the translator skips an option marked off, so the check does too
       const s = collapse(opt.textContent);
       if (!letters(s)) continue;
       const o = orig(opt);
