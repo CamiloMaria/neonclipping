@@ -28,10 +28,12 @@ from fastapi.responses import HTMLResponse, JSONResponse, Response
 LOCAL = ('127.0.0.1', '::1', 'localhost')
 LIVE_ID = r'/live/[0-9a-f]{32}'
 PUBLIC = (('GET', r'/m'), ('POST', r'/m/login'), ('GET', r'/manifest\.webmanifest'), ('GET', r'/phone-icon\.svg'),
-          ('GET', r'/assets/i18n(-es)?\.js'), ('GET', r'/assets/brand\.js'),
-          ('GET', r'/fonts/[A-Za-z0-9-]+\.woff2'))          # the page, the PIN form, its translators, the mark and the fonts carry no data
+          ('GET', r'/assets/i18n(-es)?\.js'), ('GET', r'/assets/brand\.js'), ('GET', r'/m/bandeja'),
+          ('GET', r'/assets/(bandeja-core\.js|bandeja-phone\.js|live\.css)'),
+          ('GET', r'/fonts/[A-Za-z0-9-]+\.woff2'))          # the pages, the PIN form, their scripts, the mark and the fonts carry no data
 PHONE = (('POST', r'/live/start'), ('GET', r'/live-active'), ('GET', LIVE_ID), ('POST', LIVE_ID + r'/(clip-now|stop)'),
-         ('GET', r'/media/[A-Za-z0-9]{1,64}'))
+         ('GET', r'/media/[A-Za-z0-9]{1,64}'), ('GET', r'/live/inbox'), ('GET', r'/live/inbox/items'),
+         ('POST', r'/live/inbox/[0-9a-f]{32}/review'))
 MAX_TRIES, LOCK_SECONDS = 5, 600
 COOKIE = 'nc_phone'
 

@@ -55,13 +55,15 @@
   // ---------- Settings (left sidebar): AI key and Shortcut live here, not on the home screen
   let installPrompt = null;
   window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); installPrompt = e; });
+  // the tab label comes from the inbox string table, which loads after this file
+  const liveTabLabel = () => { try { return window.BandejaCore.t('settings.tab', window.BandejaCore.currentLang(localStorage.getItem('pegao-lang'), document.documentElement.lang, false)); } catch (e) { return '📡 En vivo'; } };
   function settingsDialog(tab) {
     let d = $('key-dialog');
     if (!d) { d = document.createElement('dialog'); d.id = 'key-dialog'; d.className = 'key-dialog'; document.body.append(d); }
     d.innerHTML = '<div class="kd-head"><b>⚙ Settings</b><button type="button" class="mt-link" data-kd="close">✕</button></div>' +
-      '<div class="st-tabs"><button type="button" data-st="key"' + (tab === 'key' || !tab ? ' class="on"' : '') + '>🔑 AI key (free)</button><button type="button" data-st="shortcut"' + (tab === 'shortcut' ? ' class="on"' : '') + '>📌 Shortcut</button><button type="button" data-st="auto"' + (tab === 'auto' ? ' class="on"' : '') + '>⚙ Automation</button><button type="button" data-st="look"' + (tab === 'look' ? ' class="on"' : '') + '>🎨 Appearance</button></div><div id="st-body"></div>';
+      '<div class="st-tabs"><button type="button" data-st="key"' + (tab === 'key' || !tab ? ' class="on"' : '') + '>🔑 AI key (free)</button><button type="button" data-st="shortcut"' + (tab === 'shortcut' ? ' class="on"' : '') + '>📌 Shortcut</button><button type="button" data-st="auto"' + (tab === 'auto' ? ' class="on"' : '') + '>⚙ Automation</button><button type="button" data-st="look"' + (tab === 'look' ? ' class="on"' : '') + '>🎨 Appearance</button><button type="button" data-st="live"' + (tab === 'live' ? ' class="on"' : '') + '>' + liveTabLabel() + '</button></div><div id="st-body"></div>';
     if (!d.open) d.showModal();
-    if (tab === 'shortcut') shortcutPane(); else if (tab === 'auto') autoPane(); else if (tab === 'look') lookPane(); else keyDialog();
+    if (tab === 'shortcut') shortcutPane(); else if (tab === 'auto') autoPane(); else if (tab === 'look') lookPane(); else if (tab === 'live') window.LiveSettings && window.LiveSettings.render($('st-body')); else keyDialog();
   }
   // ---------- Appearance: theme and language apply at once and are remembered by their own modules
   function lookPane() {
@@ -159,7 +161,7 @@
     if (e.target.closest('[data-au="save"]')) { autoSave(); return; }
     if (e.target.closest('[data-sc]')) { shortcutAction(e.target.closest('[data-sc]').dataset.sc); return; }
     const f = e.target.closest('[data-feat]'); if (f && cat) { const feat = cat.features.find(x => x.key === f.dataset.feat); const def = feat.modes.includes(mode()); const next = !isOn(feat); if (next === def) delete own[feat.key]; else own[feat.key] = next; saveOwn(); draw(); return; }
-    const stt = e.target.closest('[data-st]'); if (stt) { document.querySelectorAll('.st-tabs button').forEach(x => x.classList.toggle('on', x === stt)); if (stt.dataset.st === 'shortcut') shortcutPane(); else if (stt.dataset.st === 'auto') autoPane(); else if (stt.dataset.st === 'look') lookPane(); else keyDialog(); return; }
+    const stt = e.target.closest('[data-st]'); if (stt) { document.querySelectorAll('.st-tabs button').forEach(x => x.classList.toggle('on', x === stt)); if (stt.dataset.st === 'shortcut') shortcutPane(); else if (stt.dataset.st === 'auto') autoPane(); else if (stt.dataset.st === 'look') lookPane(); else if (stt.dataset.st === 'live') window.LiveSettings && window.LiveSettings.render($('st-body')); else keyDialog(); return; }
     const ap = e.target.closest('[data-theme-set],[data-lang-set]'); if (ap) { if (ap.dataset.themeSet) window.PegaoTheme.set(ap.dataset.themeSet); else window.I18n.setLang(ap.dataset.langSet); ap.parentElement.querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', x === ap)); return; }
     // only the provider buttons: the dialog itself carries data-prov once one is picked, so any click inside it would match
     const pv = e.target.closest('.kd-p[data-prov]'); if (pv) { document.querySelectorAll('.kd-p').forEach(x => x.classList.toggle('on', x === pv)); keySteps(pv.dataset.prov); return; }

@@ -18,12 +18,13 @@ MIN_RATINGS = 8
 LOCK=threading.RLock()
 
 
-def _paths(data):
-    return Path(data) / 'feedback.jsonl', Path(data) / 'weights.json'
+def _paths(data, prefix=''):
+    """The feedback and weights files; a prefix ('live_') gives a separate pair that never touches the VOD one."""
+    return Path(data) / (prefix + 'feedback.jsonl'), Path(data) / (prefix + 'weights.json')
 
 
-def load_weights(data):
-    _, wp = _paths(data)
+def load_weights(data, prefix=''):
+    _, wp = _paths(data, prefix)
     try:
         w = json.loads(wp.read_text(encoding='utf-8'))
         if not isinstance(w,dict):raise ValueError('Invalid learned weights')
@@ -45,8 +46,8 @@ def score(features, weights):
     return num / den if den else 0.0
 
 
-def ratings(data):
-    fp, _ = _paths(data)
+def ratings(data, prefix=''):
+    fp, _ = _paths(data, prefix)
     out = []
     if fp.exists():
         for line in fp.read_text(encoding='utf-8').splitlines():
@@ -56,13 +57,15 @@ def ratings(data):
                 pass
     latest={}
     for row in out:
-        if not isinstance(row,dict) or not row.get('file') or row.get('rating') not in (1,2,3,4,5) or not isinstance(row.get('features'),dict):continue
-        values=[row['features'].get(k) for k in FEATURES if row['features'].get(k) is not None]
-        if not values or any(not isinstance(v,(int,float)) or not math.isfinite(v) or not 0<=v<=1 for v in values):continue
+        if not isinstance(row,dict) or not row.get('file'):continue
+        if row.get('withdrawn') is not True:      # a withdrawal carries no rating; it only cancels the earlier ones
+            if row.get('rating') not in (1,2,3,4,5) or not isinstance(row.get('features'),dict):continue
+            values=[row['features'].get(k) for k in FEATURES if row['features'].get(k) is not None]
+            if not values or any(not isinstance(v,(int,float)) or not math.isfinite(v) or not 0<=v<=1 for v in values):continue
         key=row.get('moment_id') or row['file']
         if not isinstance(key,str):continue
         latest[key]=row
-    return list(latest.values())
+    return [r for r in latest.values() if r.get('withdrawn') is not True]
 
 def moment_id(data,file):
     """Revisions of one selected moment count as one training example."""
@@ -76,22 +79,32 @@ def moment_id(data,file):
     return file
 
 
-def record(data, file, rating, features, extra=None):
+def record(data, file, rating, features, extra=None, prefix=''):
     if not isinstance(file,str) or not file.isalnum() or rating not in (1,2,3,4,5):raise ValueError('Choose a saved moment and a rating from 1 to 5.')
     if not isinstance(features,dict):raise ValueError('No usable scoring features for this moment.')
     features={k:features.get(k) for k in FEATURES}
     values=[v for v in features.values() if v is not None]
     if not values or any(not isinstance(v,(int,float)) or not math.isfinite(v) or not 0<=v<=1 for v in values):raise ValueError('Invalid moment scoring features.')
-    fp, _ = _paths(data)
+    fp, _ = _paths(data, prefix)
     row = {'t': int(time.time()), 'file': file, 'rating': int(rating), 'features': features, **(extra or {}),'moment_id':moment_id(data,file)}
     with LOCK:
         with fp.open('a', encoding='utf-8') as f:f.write(json.dumps(row, ensure_ascii=False) + '\n')
-        return refit(data)
+        return refit(data, prefix)
 
 
-def _refit(data):
+def withdraw(data, file, prefix=''):
+    """Take a clip's rating back out of the fit (the latest row for it wins); returns the refit summary."""
+    if not isinstance(file,str) or not file.isalnum():raise ValueError('Choose a saved moment.')
+    fp, _ = _paths(data, prefix)
+    row = {'t': int(time.time()), 'file': file, 'withdrawn': True, 'moment_id': moment_id(data,file)}
+    with LOCK:
+        with fp.open('a', encoding='utf-8') as f:f.write(json.dumps(row, ensure_ascii=False) + '\n')
+        return refit(data, prefix)
+
+
+def _refit(data, prefix=''):
     """Ridge regression of rating on features, shrunk toward DEFAULT. Returns a summary dict (also saves weights.json)."""
-    rows = [r for r in ratings(data) if r.get('features')]
+    rows = [r for r in ratings(data, prefix) if r.get('features')]
     n = len(rows)
     summary = {'ratings': n, 'weights': dict(DEFAULT), 'fitted': False, 'insight': [],'message':f'Rate {max(0,MIN_RATINGS-n)} more different moments to start adapting.'}
     if n >= MIN_RATINGS:
@@ -102,7 +115,7 @@ def _refit(data):
         y = np.array([(r['rating'] - 3) / 2.0 for r in rows])      # -1..1
         if y.std()<1e-6 or not np.any(X.std(axis=0)>1e-6):
             summary['message']='Rate a mix of stronger and weaker moments; these ratings do not yet provide a useful comparison.'
-            _save_weights(data,summary['weights']);return summary
+            _save_weights(data,summary['weights'],prefix);return summary
         # correlation per feature (what the data says)
         corr = {}
         for j, k in enumerate(FEATURES):
@@ -124,11 +137,11 @@ def _refit(data):
         summary['message']='Preferences updated from different rated moments.'
         ranked = sorted(corr.items(), key=lambda kv: -abs(kv[1]))[:3]
         summary['insight'] = [f"{k}: {'higher' if c > 0 else 'lower'} = better rated ({c:+.2f})" for k, c in ranked]
-    _save_weights(data,summary['weights'])
+    _save_weights(data,summary['weights'],prefix)
     return summary
 
-def _save_weights(data,weights):
-    _,wp=_paths(data);temp=wp.with_suffix('.tmp');temp.write_text(json.dumps(weights),encoding='utf-8');temp.replace(wp)
+def _save_weights(data,weights,prefix=''):
+    _,wp=_paths(data,prefix);temp=wp.with_suffix('.tmp');temp.write_text(json.dumps(weights),encoding='utf-8');temp.replace(wp)
 
-def refit(data):
-    with LOCK:return _refit(data)
+def refit(data, prefix=''):
+    with LOCK:return _refit(data, prefix)

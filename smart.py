@@ -99,12 +99,25 @@ def _both(text):
     from translit import roman_text
     return text+' '+roman_text(text)
 
-def _judge(model,text,brief='',game=None,language=None,categories=None):
+STYLE_INSTRUCTION,STYLE_EXAMPLE,STYLE_EXAMPLES=500,600,3
+
+def _style_clause(style):
+    """The post-style instruction and sample posts the user saved, collapsed and capped; nothing when there are none."""
+    if not style:return ''
+    squash=lambda value,cap:' '.join(str(value or '').split())[:cap]
+    instruction=squash(style.get('instruction'),STYLE_INSTRUCTION)
+    examples=[e for e in (squash(e,STYLE_EXAMPLE) for e in (style.get('examples') or [])[:STYLE_EXAMPLES]) if e]
+    if not instruction and not examples:return ''
+    clause='\nPOST STYLE: write title, description and hashtags in this style. '+instruction
+    if examples:clause+='\nExamples of the style (copy the tone and form, never their content):\n'+'\n'.join(f'{n}) {e}' for n,e in enumerate(examples,1))
+    return clause
+
+def _judge(model,text,brief='',game=None,language=None,categories=None,style=None):
     focus=('\nTRANSCRIPT FOCUS: '+brief+'\nAlso return focus_match from 0 to 1 for relevance to this focus. Judge what is actually stated, not visual events you cannot see.') if brief else ''
     import games,languages
     lang=('\nLANGUAGE: write title, hook, description and hashtags in '+languages.english_name(language)+', whatever language the transcript seems to be in.') if language else ''
     cat=('\nCATEGORY: also return "category" as one of: '+'|'.join(categories)+'.') if categories else ''
-    payload=_payload(model,PROMPT.format(t=text[:3500])+games.rules(game)+focus+lang+cat,420)
+    payload=_payload(model,PROMPT.format(t=text[:3500])+games.rules(game)+focus+lang+cat+_style_clause(style),420)
     out=llm.parse_json(llm.complete(model,payload))
     score=float(out.get('score',5));score=max(1,min(10,score)) if np.isfinite(score) else 5
     hook=str(out.get('hook','')).strip()[:80];evidence=str(out.get('evidence','')).strip()

@@ -114,7 +114,8 @@ def cover_image(id:str):
  return FileResponse(path,media_type='image/jpeg')
 @app.get('/assets/{name}')
 def assets(name:str):
- if name not in ('app.js','style.css','extras.js','transcripts.js','vision.js','report.js','studio.js','composer.js','composer.css','sidebar.js','library.js','right-bar.js','right-bar.css','editor.js','editor.css','capdraw.js','modes.js','modes.css','campaigns.js','campaigns.css','youtube-feed.js','youtube-feed.css','pegao.css','theme.js','brand.js','ui-state.js','livechart.js','i18n.js','i18n-es.js'):raise HTTPException(404)
+ if name not in ('app.js','style.css','extras.js','transcripts.js','vision.js','report.js','studio.js','composer.js','composer.css','sidebar.js','library.js','right-bar.js','right-bar.css','editor.js','editor.css','capdraw.js','modes.js','modes.css','campaigns.js','campaigns.css','youtube-feed.js','youtube-feed.css','pegao.css','theme.js','brand.js','ui-state.js','livechart.js','i18n.js','i18n-es.js','bandeja-core.js','bandeja.js','bandeja-phone.js','live-settings.js','live.css'):raise HTTPException(404)
+ if not (ROOT/name).is_file():raise HTTPException(404)
  return FileResponse(ROOT/name)
 @app.get('/fonts/{name}')
 def font_file(name:str):
@@ -134,18 +135,21 @@ def text_file(id:str,kind:str):
 def library():
  records=[]
  groups=app.reedit_groups()
+ live_rows=live_call('clips') or []
+ hidden={r['id'] for r in live_rows if r['review']!='kept'}      # a live clip nobody kept belongs to the inbox, not to the library
+ live_ids={r['id'] for r in live_rows}      # the page skips star ratings on these: they feed live learning only through keep and discard
  for f in DATA.glob('*.json'):
   if f.name.endswith(('.state.json','.request.json','.words.json')):continue
   try:
    j=json.loads(f.read_text());result=j.get('result',{})
-   if result.get('status')=='done' and not j.get('superseded_by') and (DATA/(f.stem+'.mp4')).exists():
+   if result.get('status')=='done' and not j.get('superseded_by') and f.stem not in hidden and (DATA/(f.stem+'.mp4')).exists():
     st_=j.get('settings',{});sc_=st_.get('viral_score')
     if sc_ is None and isinstance(st_.get('features'),dict):      # older clips: rebuild the score from the saved features
      try:
       import learn;wt_=st_.get('weights_used') if isinstance(st_.get('weights_used'),dict) else learn.DEFAULT
       sc_=min(99,round(100*learn.score(st_['features'],{k:float(wt_.get(k,learn.DEFAULT[k])) for k in learn.FEATURES})))
      except Exception:sc_=None
-    records.append({'score':sc_,'score_parts':st_.get('viral_parts') or {},'id':f.stem,'title':j.get('settings',{}).get('title') or 'Pegao clip','created':f.stat().st_mtime,'meta':result.get('meta',{}),'settings':j.get('settings',{}),'srt':bool(result.get('srt')) and (DATA/(f.stem+'.srt')).exists(),**app.reedit_metadata(f.stem,j,groups)})
+    records.append({'score':sc_,'score_parts':st_.get('viral_parts') or {},'id':f.stem,'title':j.get('settings',{}).get('title') or 'Pegao clip','created':f.stat().st_mtime,'meta':result.get('meta',{}),'settings':j.get('settings',{}),'live':f.stem in live_ids,'srt':bool(result.get('srt')) and (DATA/(f.stem+'.srt')).exists(),**app.reedit_metadata(f.stem,j,groups)})
   except (ValueError,OSError):pass
  return sorted(records,key=lambda j:j['created'],reverse=True)
 
@@ -175,6 +179,15 @@ def caption_job(b:dict):
 @app.post('/export')
 def export(b:dict):
  return start_export(b)
+
+def normalize_text(text,language,fixes=None):
+ """A title or post text as the export saves it: your words list, Roman letters unless the language is Hindi, then the list again."""
+ fixes=glossary.entries() if fixes is None else fixes
+ text=glossary.fix_text(str(text or ''),fixes)
+ if language!='hi':
+  from translit import roman_text
+  text=roman_text(text)
+ return glossary.fix_text(text,fixes)
 
 def start_export(b,job=None):
  id,src,m,start,end=source_range(b)
@@ -232,7 +245,7 @@ def start_export(b,job=None):
     from translit import roman_text
     words=[dict(w,text=roman_text(w['text'])) for w in words];words=[w for w in words if w['text'].strip()];hook_text=roman_text(hook_text)
     words=glossary.fix_words(words,fixes);hook_text=glossary.fix_text(hook_text,fixes)
-   saved_text={k:glossary.fix_text(roman_text(glossary.fix_text(str(b.get(k) or ''),fixes)) if b.get('language')!='hi' else glossary.fix_text(str(b.get(k) or ''),fixes),fixes) for k in ('hook','title','post_caption') if b.get(k)}
+   saved_text={k:normalize_text(b[k],b.get('language'),fixes) for k in ('hook','title','post_caption') if b.get(k)}
    masked,spans=clip_effects.masked_words(words,censor_terms,dur) if censor_mode!='off' else (words,[])
    visual=clip_effects.video_filter(censor_mode,spans,camera_layer)
    if visual:g2=g2.replace('[base]','[effect_input]')+';'+visual
@@ -824,7 +837,7 @@ def ai_allowed():
  used=live_call('usage',time.strftime('%Y-%m-%d')) if cap>0 else None
  return not used or used['calls']<cap
 
-def live_judge(text,language,key,allowed=True):
+def live_judge(text,language,key,allowed=True,style=None):
  """One Spanish judge call for a live clip; when it cannot run the clip gets a provisional title cut from its key line."""
  import smart,live_store
  error=None;out={}
@@ -834,7 +847,7 @@ def live_judge(text,language,key,allowed=True):
    m=smart._model()
    if not m:error='no model'
    elif len(text.split())<4:error='short'
-   else:out=smart._judge(m,text,language=language,categories=live_store.CATEGORIES)
+   else:out=smart._judge(m,text,language=language,categories=live_store.CATEGORIES,**({'style':style} if style else {}))
   except Exception as e:error=type(e).__name__;report.log_error('live judge',error)
  title=' '.join(smart._LINKS.sub('',str(out.get('title') or '')).split())
  if not out or not title:title=cut_words(smart._LINKS.sub('',key),60) or 'Clip en vivo'
@@ -883,7 +896,7 @@ def live_clip(sess,start,dur,why,chat_feature,clip_id,name,meta=None):
  else:words=[]
  text=' '.join(w['text'] for w in words);lap('captions')
  meta=meta or {};key=key_line(words,meta.get('why',''),lang)
- judged=live_judge(text,lang,key,allowed=ai_allowed());title,hook,llm=judged['title'],judged['hook'],judged['llm']
+ judged=live_judge(text,lang,key,allowed=ai_allowed(),style=live_routes.saved_style(live_call('get_setting','post_style')));title,hook,llm=judged['title'],judged['hook'],judged['llm']
  category=meta.get('category') or judged['category']
  live_call('set_clip_text',clip_id,category,key,judged['provisional'],judged['error'] or None)
  loud=None
@@ -924,7 +937,12 @@ def start_live(target,opts,creator=None,before=24,after=14,rollover_of=None):
  with LIVE_LOCK:
   if any(s_.state['status'] in ('starting','recording') and s_.id!=rollover_of for s_ in LIVE.values()):raise RuntimeError('A live session is already running. Stop it first.')
   clip_every=live_session.clip_interval(opts.get('clip_every',0))
-  language=live_session.live_language(opts.get('live_language') if creator is not None else opts.get('language'))
+  chosen=opts.get('live_language') if creator is not None else opts.get('language')
+  if chosen in (None,''):      # nobody chose: the PC default, unless it is unreadable
+   chosen=live_call('get_setting','live_language_default')
+   try:live_session.live_language(chosen)
+   except ValueError:chosen=None
+  language=live_session.live_language(chosen)
   sess=live_session.LiveSession(target,DATA,live_render,before,after)
   sess.creator=creator;sess.auto=bool(creator);sess.max_seconds=LIVE_AUTO_HOURS*3600 if creator else None
   sess.clip_every=clip_every;sess.transcriber=None
@@ -1001,7 +1019,7 @@ def speed_run(src,model):
   void=busy()      # a session or an export that ran meanwhile shared the machine: the numbers are kept but prove nothing
   if void:res=dict(res,void=True)
   live_call('set_setting','speed_test:'+model,json.dumps(res))
-  if not res['ok'] and not void and (live_call('get_setting','live_model') or 'default')==model:live_call('set_setting','live_transcript','off')    # rolling transcription would fall behind on this PC
+  if not void and (live_call('get_setting','live_model') or 'default')==model:live_call('set_setting','live_transcript','on' if res['ok'] else 'off')    # off: rolling transcription would fall behind on this PC; on again once the model keeps up
   SPEED['last']=res
  except Exception as e:
   SPEED['error']=f'The speed test failed ({type(e).__name__}).';report.log_error('speed test',str(e))     # the type only: the message can carry paths
@@ -1050,6 +1068,10 @@ def live_alerts_received(b:dict):
 def live_health_status():return HEALTH.status() if HEALTH else live_health.idle_status()
 @app.get('/alerts')
 def alerts_page():return HTMLResponse((ROOT/'alerts.html').read_text(encoding='utf-8'))
+
+import types,live_routes
+live_routes.register(app,types.SimpleNamespace(data=DATA,root=ROOT,store=live_store_handle,call=live_call,sessions=lambda:list(LIVE.values()),post_text=post_text,normalize_text=normalize_text,
+ judge=live_judge,ai_allowed=ai_allowed,speed_models=SPEED_MODELS,speed_state=lambda:dict(SPEED)))
 
 @app.get('/live/{lid}')
 def live_state(lid:str):

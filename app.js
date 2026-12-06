@@ -191,7 +191,7 @@ function clipCard(clip) {
   actions.append(download, copy, overflowMenu('More actions', items));
   card.append(video, title, scores, meta, actions);
   appendVisualReview(card, settings.visual_review);
-  if (settings.features) liveStars(card, clip.id);
+  if (settings.features && !clip.live) liveStars(card, clip.id);
   return card;
 }
 async function refreshLibrary() {
@@ -440,19 +440,10 @@ $('apply-video').onclick=()=>applySavedEdit('video').catch(fail);
 $('edit-top').addEventListener('input',()=>{$('top').value=$('edit-top').value;loadNativeLayouts().catch(fail);});
 
 // ---- Live clipping (record + clips found while it runs + backdated clips)
-let liveId=null,liveTimer=null,liveFails=0;const liveShown=new Set();
+let liveId=null,liveTimer=null,liveFails=0;
 function liveStars(d,file){const stars=document.createElement('div');stars.className='stars';const fb=document.createElement('small');fb.className='fb';fb.textContent='Rate this clip ↑';
  for(let n=1;n<=5;n++){const sb=document.createElement('button');sb.textContent='★';sb.setAttribute('aria-label','Rate '+n+' star'+(n===1?'':'s'));sb.onclick=async()=>{try{const r=await request('/feedback',{file,rating:n});[...stars.children].forEach((x,i)=>x.classList.toggle('on',i<n));fb.textContent=ratingMessage(r);}catch(e){showError(fb,e);}};stars.append(sb);}
  d.append(stars,fb);}
-function liveCard(c){const d=document.createElement('div');d.className='mk';d.dataset.file=c.file;
- if(c.error){const t=document.createElement('b'),box=document.createElement('div');t.textContent=c.title||'Clip failed';showError(box,c.error);d.append(t,box);return d;}
- const vid=document.createElement('video');vid.src='/media/'+c.file;vid.controls=true;vid.preload='metadata';
- const t=document.createElement('b');t.textContent=c.title;t.dataset.i18n='off';
- const ax=c.axes||{},f=v=>v==null?'–':v;const vb=document.createElement('div');vb.className='viral';vb.innerHTML='<b>🔥 Viral '+(c.viral??'–')+'</b><span>Chat '+f(ax.chat)+'</span><span>Energy '+f(ax.energy)+'</span><span>Words '+f(ax.words)+'</span><span>AI '+f(ax.ai)+'</span>';
- const m=document.createElement('small');if(c.why)m.append(c.why);if(c.hook){const hk=document.createElement('span');hk.dataset.i18n='off';hk.textContent='"'+c.hook+'"';m.append(c.why?' · ':'',hk);}
- const a=document.createElement('a');a.href='/media/'+c.file;a.download=fileName(c.title,c.file,'mp4');a.textContent='Download MP4';
- const edit=document.createElement('button');edit.textContent='Edit clip';edit.onclick=()=>openSavedClip(d.dataset.file).catch(fail);
- d.append(vid,t,vb,m,a,edit);liveStars(d,c.file);return d;}
 // ---- Live state card: renderLive turns a server state into the card; livechart.js decides which phase it is
 const PHASE_LABEL={starting:'Starting','chat-connecting':'Recording',warmup:'Recording',recording:'Recording',reconnecting:'Reconnecting',stopped:'Stopped',ended:'Ended',error:'Error'};
 const LIVE_OVER=['stopped','ended','error'],LIVE_CUTTABLE=['chat-connecting','warmup','recording','reconnecting'];
@@ -493,7 +484,7 @@ function renderLive(s){
 }
 // an error shows once per distinct message until a new session starts, so a poll does not re-open a box the person closed
 function liveFail(e){const key=String(e&&e.message||e);if(key===liveErrorKey)return;liveErrorKey=key;showError($('live-error'),e);}
-function liveReset(){liveSamples=[];liveStartingSince=null;liveErrorKey='';liveShown.clear();$('live-grid').replaceChildren();$('live-error').replaceChildren();renderLive(null);}
+function liveReset(){liveSamples=[];liveStartingSince=null;liveErrorKey='';$('live-grid').replaceChildren();$('live-error').replaceChildren();renderLive(null);}
 // the sidebar Live item carries a dot while a session is running
 function setLiveDot(on){const top=$('top-live');if(top)top.hidden=!on;const nav=$('side-live');if(!nav)return;let dot=nav.querySelector('.nav-live-dot');
  if(on&&!dot){dot=document.createElement('span');dot.className='nav-live-dot';dot.setAttribute('role','img');dot.setAttribute('aria-label','Live session in progress');nav.append(dot);}
@@ -512,7 +503,7 @@ async function livePoll(){const id=liveId;if(!id)return;
  try{const s=await request('/live/'+id);if(id!==liveId)return;
   if(liveFails){liveFails=0;if(!liveTimer)liveTimer=setInterval(livePoll,2000);}
   liveState=s.status;renderLive(s);
-  s.clips.forEach((c,i)=>{if(liveShown.has(i))return;liveShown.add(i);$('live-grid').prepend(liveCard(c));});
+  if(window.LiveSettings)LiveSettings.recent(s.clips);
   if(LIVE_OVER.includes(s.status)){$('live-start').disabled=false;if(!s.pending)liveFollow();}
   updatePrimary();}
  catch(e){if(id!==liveId)return;
@@ -537,6 +528,12 @@ $('live-stop').onclick=async()=>{const id=liveId;if(!id)return;try{await request
 // ---- Creators: a list of streamers that Pegao watches and clips automatically when they go live.
 const creatorOpts=()=>({cam_auto:$('cam-auto')?.checked??!rectEdited,layout:makeLayout(),aspect:$('aspect').value,resolution:Number($('resolution').value),fps:Number($('fps').value),cam:rect.cam,game:rect.game,top:Number($('top').value)/100,caption_style:style,...(({before,after,captions,hook_mode,hook_text})=>({before,after,captions,hook_mode,hook_text}))(window.__liveOpts?.()||{})});
 let creatorSig='';const creatorFeedOpen=new Set();
+// copy for the language select comes from the inbox string table; it loads after this file, so the first draw may come without it
+const lvLang=()=>{try{return BandejaCore.currentLang(localStorage.getItem('pegao-lang'),document.documentElement.lang,false);}catch(e){return 'es';}};
+const lvT=key=>window.BandejaCore?BandejaCore.t(key,lvLang()):'';
+function creatorLanguageChoices(saved){const out=[['',lvT('creator.language_pc')],['auto',lvT('creator.language_auto')]];
+ for(const o of $('language').options)if(o.value&&o.value!=='auto')out.push([o.value,o.textContent]);
+ if(saved&&!out.some(([v])=>v===saved))out.push([saved,saved]);return out;}
 function agoText(t){if(!t)return 'never';const m=Math.round((Date.now()/1000-t)/60);return m<1?'just now':m<60?m+' min ago':Math.round(m/60)+' h ago';}
 function miniCard(clip){const d=document.createElement('div');d.className='mk';d.dataset.file=clip.id;
  const v=document.createElement('video');v.src='/media/'+clip.id;v.controls=true;lazyVideo(v);
@@ -557,7 +554,7 @@ function chipFor(c){const s=document.createElement('span');s.className='chip';
  return s;}
 async function loadCreators(force){
  const r=await request('/creators');
- const sig=JSON.stringify(r.creators.map(c=>[c.id,c.status,c.auto,c.clips,c.waiting,c.session,!!c.paused_until,Math.floor((c.checked||0)/30)]));
+ const sig=JSON.stringify([lvT('creator.language'),r.creators.map(c=>[c.id,c.status,c.auto,c.clips,c.waiting,c.session,!!c.paused_until,Math.floor((c.checked||0)/30),c.opts?.live_language||''])]);
  const act=await request('/live-active').catch(()=>null);if(act){setLiveDot(!!act.live);if(act.live&&!liveId)attachLive(act.live);}
  if(!force&&sig===creatorSig)return;creatorSig=sig;
  const host=$('creator-list');host.replaceChildren();
@@ -586,8 +583,20 @@ async function loadCreators(force){
     catch(error){cadence.value=savedCadence;showError($('creator-note'),error);}
   };
   acts.append(cadence);
+  if(window.BandejaCore){
+    const speech=document.createElement('label');speech.className='creator-lang';speech.append(document.createTextNode(lvT('creator.language')+' '));
+    const pick=document.createElement('select');pick.setAttribute('aria-label',lvT('creator.language')+' · '+c.name);
+    const savedLang=c.opts?.live_language||'';
+    creatorLanguageChoices(savedLang).forEach(([value,text])=>{const option=document.createElement('option');option.value=value;option.textContent=text;pick.append(option);});
+    pick.value=savedLang;
+    pick.onchange=async()=>{
+      try {await request('/creators/'+c.id+'/language',{live_language:pick.value});$('creator-note').textContent=lvT('creator.language')+': '+pick.selectedOptions[0].textContent+' · '+c.name;await loadCreators(true);}
+      catch(error){pick.value=savedLang;$('creator-note').textContent='⚠ '+error.message;}
+    };
+    speech.append(pick);acts.append(speech);
+  }
   if(c.session)mk('Open live view',async()=>{showLiveControls();attachLive(c.session);$('live-box').scrollIntoView({behavior:'smooth'});});
-  mk('Remove',async()=>{if(!confirm('Remove '+c.name+' from your list? Their clips stay in My clips.'))return;await request('/creators/'+c.id+'/remove',{});document.dispatchEvent(new Event('creator-watchlist-change'));await loadCreators(true);});
+  mk('Remove',async()=>{if(!confirm('Remove '+c.name+' from your list? Their saved clips stay in My clips; unreviewed live clips stay in the Bandeja.'))return;await request('/creators/'+c.id+'/remove',{});document.dispatchEvent(new Event('creator-watchlist-change'));await loadCreators(true);});
   const det=document.createElement('details');det.className='creator-feed';const sm=document.createElement('summary');sm.textContent='Clips from '+c.name+' ('+c.clips+')';const grid=document.createElement('div');grid.className='make-grid';
   det.append(sm,grid);det.open=creatorFeedOpen.has(c.id);if(det.open)fillCreatorFeed(c.id,grid).catch(()=>{});
   det.ontoggle=()=>{if(det.open){creatorFeedOpen.add(c.id);fillCreatorFeed(c.id,grid).catch(()=>{});}else creatorFeedOpen.delete(c.id);};

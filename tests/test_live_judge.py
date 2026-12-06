@@ -119,6 +119,42 @@ class LiveJudge(Judged):
         self.assertEqual(self.render({'why': 'mira https://a.b/c esto'})[0]['title'], 'mira esto')
 
 
+class PostStyle(Judged):
+    def prompt(self):
+        self.complete.reset_mock()
+        self.render()
+        return self.complete.call_args.args[1]['prompt']
+
+    def style(self, **kw):
+        self.store.set_setting('post_style', json.dumps({'on': True, 'instruction': 'corto', 'examples': ['Ejemplo A'], **kw}))
+
+    def test_saved_style_reaches_the_live_prompt(self):
+        plain = self.prompt()
+        self.style()
+        prompt = self.prompt()
+        self.assertNotIn('POST STYLE', plain)
+        self.assertIn('POST STYLE: write title, description and hashtags in this style. corto', prompt)
+        self.assertIn('1) Ejemplo A', prompt)
+        self.assertEqual(prompt.count('Ejemplo A'), 1)
+
+    def test_style_off_keeps_the_plain_prompt(self):
+        plain = self.prompt()
+        self.style(on=False)
+        self.assertEqual(self.prompt(), plain)
+        self.store.set_setting('post_style', 'not json')
+        self.assertEqual(self.prompt(), plain)
+
+    def test_style_text_is_capped(self):
+        self.style(instruction='  ' + 'z' * 5000, examples=['a  b\n' + 'y' * 5000, 'dos', 'tres', 'Ejemplo cuarto'])
+        prompt = self.prompt()
+        self.assertIn(' ' + 'z' * 500 + '\n', prompt)
+        self.assertNotIn('z' * 501, prompt)
+        self.assertIn('1) a b ' + 'y' * 596 + '\n', prompt)
+        self.assertNotIn('y' * 597, prompt)
+        self.assertIn('3) tres', prompt)
+        self.assertNotIn('Ejemplo cuarto', prompt)
+
+
 class AiMeter(Judged):
     def test_limit_clears_after_a_good_call(self):
         A = self.A

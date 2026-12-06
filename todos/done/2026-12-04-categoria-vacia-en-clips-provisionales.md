@@ -4,6 +4,8 @@ titulo: "Los clips en vivo que no vienen del repaso con IA quedan sin categoría
 area: product
 origen: "revisión final de la rama live-s4s5, 2026-12-04"
 prioridad: P2
+cerrado: 2026-12-05
+estado: "completado — la bandeja muestra la pestaña Sin categoría tras las cinco categorías y la cuenta aparte (`tests/test_live_inbox.py` test_category_filter_counts_and_none_tab); Regenerar texto le pone categoría al clip (`tests/test_live_settings.py` test_regenerate_rewrites_record_text); 750 pruebas OK en d1d4612 de live-s6"
 ---
 
 ## Problema

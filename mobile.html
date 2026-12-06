@@ -69,6 +69,8 @@ button:disabled{opacity:.45}.row{display:flex;gap:8px}.row>*{flex:1}
     <div class="clips" id="clips"></div>
     <div class="muted" id="none">Clips appear here by themselves while the stream is live, or when you press “Clip now”.</div>
   </div>
+
+  <div class="card hide" id="inbox-card"><a href="/m/bandeja" style="display:block;padding:11px 0;color:inherit;text-decoration:none"><b id="inbox-label"></b></a></div>
 </div>
 
 <script>
@@ -122,6 +124,11 @@ $('start').onclick=async()=>{
 };
 $('stop').onclick=async()=>{if(!liveId)return;try{await api('/live/'+liveId+'/stop',{});}catch(e){}poll();};
 $('now').onclick=async()=>{if(!liveId)return;try{await api('/live/'+liveId+'/clip-now',{seconds:length||30});$('live-stats').textContent='Cutting the last '+(length||30)+' s…';}catch(e){$('live-err').textContent=e.message;}};
-async function boot(){try{const a=await api('/live-active');if(a.live)attach(a.live);else follow();}catch(e){}}
-(async()=>{try{const a=await api('/live-active');show(true);if(a.live)attach(a.live);else follow();}catch(e){show(false);}})();
+// Inbox card: the count of clips waiting for review, checked at boot and every 15 s, with or without a session. Quiet while the PIN is missing.
+let inboxTimer=null;
+async function inboxCount(){try{const r=await fetch('/live/inbox?tab=new',{credentials:'same-origin'});if(!r.ok)return;const n=(await r.json()).counts.new;let en=false;try{en=localStorage.getItem('pegao-lang')==='en'}catch(e){}
+  $('inbox-label').textContent=en?'📥 Inbox · '+n+' new':'📥 Bandeja · '+n+(n===1?' nuevo':' nuevos');$('inbox-card').classList.remove('hide');}catch(e){}}
+function watchInbox(){inboxCount();if(!inboxTimer)inboxTimer=setInterval(inboxCount,15000);}
+async function boot(){watchInbox();try{const a=await api('/live-active');if(a.live)attach(a.live);else follow();}catch(e){}}
+(async()=>{try{const a=await api('/live-active');show(true);watchInbox();if(a.live)attach(a.live);else follow();}catch(e){show(false);}})();
 </script></body></html>

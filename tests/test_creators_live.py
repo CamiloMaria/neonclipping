@@ -90,6 +90,24 @@ class CreatorsLive(unittest.TestCase):
         self.assertEqual(self.row()['opts']['live_language'], 'auto')
         self.assertEqual(self.row()['opts']['before'], 12)
 
+    def test_language_route_sets_and_clears(self):
+        self.seed(opts={'before': 12})
+        for value in ('en', 'auto', 'hinglish'):
+            r = self.pc.post('/creators/c1/language', json={'live_language': value})
+            self.assertEqual(r.status_code, 200, r.text)
+            self.assertEqual(self.row()['opts'], {'before': 12, 'live_language': value})
+        r = self.pc.post('/creators/c1/language', json={'live_language': ''})      # "like the PC": the key goes away
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(self.row()['opts'], {'before': 12})
+        self.assertEqual(self.pc.post('/creators/nope/language', json={'live_language': 'en'}).status_code, 404)
+
+    def test_language_route_rejects_unknown(self):
+        self.seed(opts={'live_language': 'en'})
+        for bad in ({'live_language': 'xx'}, {'live_language': 5}, {'live_language': None}, {}):
+            with self.subTest(bad=bad):
+                self.assertEqual(self.pc.post('/creators/c1/language', json=bad).status_code, 400)
+        self.assertEqual(self.row()['opts'], {'live_language': 'en'})
+
     def test_bad_creator_options_are_refused_when_saved(self):
         for bad in ({'before': 'x'}, {'after': 'x'}, {'live_language': 'xx'}, {'hook_mode': 'loud'}):
             with self.subTest(bad=bad):
