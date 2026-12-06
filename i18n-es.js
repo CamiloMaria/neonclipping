@@ -1235,6 +1235,7 @@
     'Invalid time range.': 'Rango de tiempo no válido.',
     'Check start and end times.': 'Revisa los tiempos de inicio y fin.',
     'Choose a clip shorter than 10 minutes.': 'Elige un clip de menos de 10 minutos.',
+    'Choose Auto or a language from the list.': 'Elige Automático o un idioma de la lista.',
     'Choose Auto, Hinglish or a language from the list.': 'Elige Automático, Hinglish o un idioma de la lista.',
     'Choose a valid layout.': 'Elige un diseño válido.',
     'Choose a valid caption style.': 'Elige un estilo de subtítulos válido.',

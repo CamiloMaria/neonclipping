@@ -528,7 +528,7 @@ $('live-stop').onclick=async()=>{const id=liveId;if(!id)return;try{await request
 
 // ---- Creators: a list of streamers that Pegao watches and clips automatically when they go live.
 const creatorOpts=()=>({cam_auto:$('cam-auto')?.checked??!rectEdited,layout:makeLayout(),aspect:$('aspect').value,resolution:Number($('resolution').value),fps:Number($('fps').value),cam:rect.cam,game:rect.game,top:Number($('top').value)/100,caption_style:style,...(({before,after,captions,hook_mode,hook_text})=>({before,after,captions,hook_mode,hook_text}))(window.__liveOpts?.()||{})});
-let creatorSig='';const creatorFeedOpen=new Set();
+let creatorSig='',creatorLangSeq=0;const creatorFeedOpen=new Set();
 // copy for the language select comes from the inbox string table; it loads after this file, so the first draw may come without it
 const lvLang=()=>{try{return BandejaCore.currentLang(localStorage.getItem('pegao-lang'),document.documentElement.lang,false);}catch(e){return 'es';}};
 const lvT=key=>window.BandejaCore?BandejaCore.t(key,lvLang()):'';
@@ -585,14 +585,17 @@ async function loadCreators(force){
   };
   acts.append(cadence);
   if(window.BandejaCore){
-    const speech=document.createElement('label');speech.className='creator-lang';speech.dataset.i18n='off';speech.append(document.createTextNode(lvT('creator.language')+' '));
-    const pick=document.createElement('select');pick.setAttribute('aria-label',lvT('creator.language')+' · '+c.name);
+    // only the inbox's own Spanish is kept out of the translator; the caption-language names are the page's English source and stay translated
+    const speech=document.createElement('label');speech.className='creator-lang';const seq='cl-'+(creatorLangSeq++);
+    const label=document.createElement('span'),who=document.createElement('span');label.id=seq+'-t';who.id=seq+'-n';who.hidden=true;label.dataset.i18n=who.dataset.i18n='off';
+    label.textContent=lvT('creator.language')+' ';who.textContent=c.name;speech.append(label,who);
+    const pick=document.createElement('select');pick.setAttribute('aria-labelledby',label.id+' '+who.id);
     const savedLang=c.opts?.live_language||'';
-    creatorLanguageChoices(savedLang).forEach(([value,text])=>{const option=document.createElement('option');option.value=value;option.textContent=text;pick.append(option);});
+    creatorLanguageChoices(savedLang).forEach(([value,text])=>{const option=document.createElement('option');option.value=value;option.textContent=text;if(value===''||value==='auto')option.dataset.i18n='off';pick.append(option);});
     pick.value=savedLang;
     pick.onchange=async()=>{
       try {await request('/creators/'+c.id+'/language',{live_language:pick.value});$('creator-note').textContent=lvT('creator.language')+': '+pick.selectedOptions[0].textContent+' · '+c.name;await loadCreators(true);}
-      catch(error){pick.value=savedLang;$('creator-note').textContent='⚠ '+error.message;}
+      catch(error){pick.value=savedLang;showError($('creator-note'),error);}
     };
     speech.append(pick);acts.append(speech);
   }
