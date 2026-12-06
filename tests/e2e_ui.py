@@ -810,6 +810,8 @@ def open_live_state(page, name):
     page.evaluate("clearInterval(liveTimer)")  # the test drives the polls from here on
     for _ in range(polls):  # each poll adds a ten-second window to the barcode
         page.evaluate("livePoll()")
+    if not polls:  # the first poll can land before the panel's clip titles are mounted; the next one (two seconds later in the app) fills them
+        page.evaluate("livePoll()")
     if name == "starting-stuck":
         page.evaluate("liveStartingSince = Date.now() - 95000; livePoll()")
     located(page, "wait_for_selector", f'#live-card[data-phase="{phase}"]', state="attached")
@@ -1741,8 +1743,8 @@ JS_LIVE_CARD = """() => { const q = id => document.getElementById(id), card = q(
     cutH: Math.max(0, ...[...q('live-barcode').querySelectorAll('i.cut')].map(b => parseFloat(b.style.height))),
     normalMax: Math.max(0, ...[...q('live-barcode').querySelectorAll('i:not(.cut)')].map(b => parseFloat(b.style.height))),
     startOff: q('live-start').disabled, primary: [...document.querySelectorAll('#live-start, #live-now')].filter(b => b.classList.contains('primary')).map(b => b.id),
-    errors: q('live-error').querySelectorAll('.error-box').length, failedClips: q('live-grid').querySelectorAll('.mk .error-box').length,
-    clips: q('live-grid').children.length, cutting: q('lv-cutting').hidden ? '' : o(q('lv-cutting')).trim(),
+    errors: q('live-error').querySelectorAll('.error-box').length, 
+    clips: q('live-grid').querySelectorAll('li').length, cutting: q('lv-cutting').hidden ? '' : o(q('lv-cutting')).trim(),
     dot: !!document.querySelector('#side-live .nav-live-dot'), boxShown: __e2e.shown(q('live-box')),
     mode: [...document.querySelectorAll('#input-seg button')].filter(b => b.getAttribute('aria-pressed') === 'true').map(b => b.dataset.mode) }; }"""
 NOT_STARTED = dict(nowOff=True, stopOff=False, startOff=True, primary=[])
@@ -1761,7 +1763,7 @@ LIVE_CARD_WANT = {
                              hypeInfo="12 comments in the last 30 s (usual 3 per 10 s) · chat: pytchat is not installed (pip install pytchat)", **CAN_CUT),
     "no-finder": dict(chip="Recording", line="The clip finder has not reported yet. Clip now still works.", clips=0, errors=0, **CAN_CUT),
     "reconnecting": dict(chip="Reconnecting", line="Connection to the stream dropped. Reconnecting (2/5)", **CAN_CUT),
-    "failed-clip": dict(chip="Recording", line=AI_LINE, cuts=1, clips=2, failedClips=1, errors=0, **CAN_CUT),
+    "failed-clip": dict(chip="Recording", line=AI_LINE, cuts=1, clips=2, errors=0, **CAN_CUT),
     "stopped": dict(chip="Stopped", clips=1, **OVER),
     "ended-with-pending": dict(chip="Ended", line="The stream ended.", cutting="Cutting 2…", **dict(OVER, stopOff=True)),
     "error": dict(chip="Error", line="", errors=1, clips=1, **OVER),
@@ -1818,10 +1820,10 @@ def check_live_card(args):
                     failures.append({"step": name, "problem": "the server sentence is not translated", "shown": got["lineShown"]})
                 if name == "recording" and got["chipShown"] != "Grabando":
                     failures.append({"step": name, "problem": "chip not in Spanish", "shown": got["chipShown"]})
-                if name == "recording":  # the reason and the score labels of a clip card are the app's words, the hook is the person's
-                    card = page.evaluate("(() => { const d = document.querySelector('#live-grid .mk'); return { meta: d.querySelector('small').textContent.trim(), score: d.querySelector('.viral').textContent.replace(/\\s+/g, ' ').trim() }; })()")
-                    if card["meta"] != 'Pico del chat: 14 mensajes/10 s frente a 3 normales · "esto se puso pegao"' or "IA 70" not in card["score"]:
-                        failures.append({"step": name, "problem": "the clip card reason or score label is not in Spanish", "card": card})
+                if name == "recording":  # the panel lists the session's last titles as the person's own text; the clip itself is reviewed in the Bandeja
+                    titles = page.evaluate("[...document.querySelectorAll('#live-grid li')].map(li => li.textContent.trim())")
+                    if titles != ["Pleito en vivo"]:
+                        failures.append({"step": name, "problem": "the live panel does not list the clip title", "titles": titles})
             # a reload re-attaches to the running session, in live mode, with the sidebar dot on
             ctx.close()
             ctx, page = live_ctx(browser, mode="video")
