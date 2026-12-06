@@ -1,5 +1,5 @@
-/* Inbox view. Tokens below are a scoped copy of the Pegao dark values; when the shared stylesheet lands, delete this block and the same names resolve from it. */
-.lv-root{
+/* Inbox view. The phone page loads only this file, so its tokens are a scoped copy of the Pegao dark values there; inside the desktop app they come from pegao.css and follow the theme. */
+.lv-root.lv-phone{
   --brand:#FF8A1F;          /* the one primary button per state, the brand mark, active accents: fills only */
   --brand-ink:#1A1208;      /* text on --brand: 7.85:1 on #FF8A1F, 5.50:1 on #E06A00 (white would be 2.4:1) */
   --text-on-media:#B9B0A5;  /* text on --media, which is dark in both themes: 9.12:1 on #0E0C0B (8.74:1 on the dark shell #141210) */
@@ -11,12 +11,14 @@
   --dur:180ms;--ease:cubic-bezier(.2,.7,.2,1);
 }
 
+/* border of inputs and selected tabs: 3.94:1 on the dark --sunken, 3.61:1 on --panel-bg; 4.85:1 on white and 3.98:1 on the light --sunken */
+.lv-root{--control-line:#7A7064}
+
 /* dark theme: the default */
-.lv-root{
+.lv-root.lv-phone{
   color-scheme:dark;
   --shell:#141210;--panel-bg:#1C1916;--sunken:#110F0D;--raised:#25211C;--media:#0E0C0B;
   --hairline:#2E2923;--line-strong:#443D34;
-  --control-line:#7A7064;   /* border of inputs and selected tabs: 3.94:1 on --sunken, 3.61:1 on --panel-bg */
   --text:#F3EEE8;--text-2:#CFC7BD;--text-muted:#A39A8F;
   --brand-text:#FFB25C;--accent-text:#FFC857;
   --brand-soft:rgba(255,138,31,.14);
