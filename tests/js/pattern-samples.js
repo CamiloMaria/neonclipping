@@ -40,7 +40,7 @@ module.exports = {
   '^(.+) is not live right now\\.$': 'foo is not live right now.',
   '^Saved your current layout, facecam boxes and caption style for (.+)\\.$': 'Saved your current layout, facecam boxes and caption style for foo.',
   '^Automatic clip interval for (.+)$': 'Automatic clip interval for foo',
-  '^Remove (.+) from your list\\? Their clips stay in My clips\\.$': 'Remove foo from your list? Their clips stay in My clips.',
+  '^Remove (.+) from your list\\? Their saved clips stay in My clips; unreviewed live clips stay in the Bandeja\\.$': 'Remove foo from your list? Their saved clips stay in My clips; unreviewed live clips stay in the Bandeja.',
   '^Clips from (.+) \\((\\d+)\\)$': 'Clips from foo (5)',
   '^Download (\\d+) clips \\+ subtitles ZIP$': 'Download 5 clips + subtitles ZIP',
   '^(\\d+) video\\(s\\) saved to the local processing queue\\.$': '5 video(s) saved to the local processing queue.',

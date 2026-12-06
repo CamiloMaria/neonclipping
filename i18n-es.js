@@ -1760,7 +1760,7 @@
       [/^(.+) is not live right now\.$/, '$1 no está en vivo ahora mismo.'],
       [/^Saved your current layout, facecam boxes and caption style for (.+)\.$/, 'Se guardaron tu diseño actual, las cajas de la cámara y el estilo de subtítulos para $1.'],
       [/^Automatic clip interval for (.+)$/, 'Intervalo de clips automático para $1'],
-      [/^Remove (.+) from your list\? Their clips stay in My clips\.$/, '¿Quitar a $1 de tu lista? Sus clips se quedan en Mis clips.'],
+      [/^Remove (.+) from your list\? Their saved clips stay in My clips; unreviewed live clips stay in the Bandeja\.$/, '¿Quitar a $1 de tu lista? Sus clips guardados se quedan en Mis clips; los clips en vivo sin revisar se quedan en la Bandeja.'],
       [/^Clips from (.+) \((\d+)\)$/, 'Clips de $1 ($2)'],
       [/^Download (\d+) clips \+ subtitles ZIP$/, 'Descargar ZIP con $1 clips y subtítulos'],
       [/^(\d+) video\(s\) saved to the local processing queue\.$/, '$1 video(s) guardado(s) en la cola de procesamiento local.'],
